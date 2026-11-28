@@ -89,15 +89,15 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-11-27",
-    "fetched": 10429,
-    "kept": 5458,
+    "date": "2026-11-28",
+    "fetched": 10309,
+    "kept": 5412,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 8,
-     "deed covers several properties": 477,
-     "no matching property record": 2087,
-     "nominal price (under $10,000)": 2024,
-     "not a residential home type": 375
+     "deed covers several properties": 470,
+     "no matching property record": 2064,
+     "nominal price (under $10,000)": 1984,
+     "not a residential home type": 371
     }
    },
    "Latest sale per property record": {
@@ -111,14 +111,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-11-27",
-    "fetched": 7849,
-    "kept": 6970,
+    "date": "2026-11-28",
+    "fetched": 7796,
+    "kept": 6931,
     "rejected": {
      "already in the deeds file under another document": 1,
      "condo (the city's records do not identify condo sales consistently)": 15,
      "deed covers several properties": 76,
-     "older than the newest deeds (the deeds file is the record for those months)": 719,
+     "older than the newest deeds (the deeds file is the record for those months)": 705,
      "sheriff's deed (forced sale)": 68
     }
    }
