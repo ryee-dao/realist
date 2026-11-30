@@ -1,11 +1,11 @@
 {
  "city": "philadelphia",
  "kind": "read",
- "readAt": "2026-11-29T17:57:55+00:00",
- "runId": "20261129T175750Z",
+ "readAt": "2026-11-30T10:30:28+00:00",
+ "runId": "20261130T103022Z",
  "samples": [
   {
-   "readAt": "2026-11-29T17:57:52+00:00",
+   "readAt": "2026-11-30T10:30:24+00:00",
    "records": [
     {
      "address": "1838 Mountain St",
@@ -491,7 +491,7 @@
    "source": "Deed transfers + property records"
   },
   {
-   "readAt": "2026-11-29T17:57:55+00:00",
+   "readAt": "2026-11-30T10:30:28+00:00",
    "records": [
     {
      "address": "3323 Glenview St",
