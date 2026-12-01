@@ -6,8 +6,9 @@ import { monthLabel, num, pct, usd, usdCompact } from '../lib/format'
 import { rentLines, yieldRange } from '../lib/rent'
 import { activityPercentiles, change5Range, gradeHollow, hollowStyle, hollowTip, shrunkGrowth, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradedYield, gradeOf, weightLink, gradeStyle, percentiles, rankPool, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
-import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from '../components/bits'
+import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
+import { listingsHref, useWatchlist } from '../lib/areaPick'
 
 // The 1-year change is a weightable data point, off (0) in every goal: much of an area's one-year change in median is
 // the luck of which homes sold (tools/area_stress.py), so it is shrunk toward the middle by its engine weight
@@ -109,6 +110,9 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
   const [allTiers, setAllTiers] = useState(false)
+  // the watchlist: starred areas, kept in this browser, carried to New listings (lib/areaPick.ts)
+  const [watchlist, toggleWatch, clearWatch] = useWatchlist(city.id)
+  const [watchOnly, setWatchOnly] = useState(false)
   // The controls answer at once; the scoring, tier list, map and table follow from these deferred copies, so a slider
   // drag or typing a price skips the in-between results instead of queueing a full re-render for each.
   const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
@@ -170,6 +174,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
     }
   }, [data, scored, hidden, ramp, theme])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  const markedIdx = useMemo(() => (data?.areas ?? []).flatMap((a, i) => (watchlist.includes(a.key) ? [i] : [])), [data, watchlist])
   const rows = useMemo(() => {
     if (sort.key === 'rank') return sort.dir === 1 ? scored : [...scored].reverse()
     if (sort.key === 'name') return [...scored].sort((a, b) => a.area.name.localeCompare(b.area.name) * sort.dir)
@@ -181,6 +186,8 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
       return (y - x) * sort.dir
     })
   }, [scored, sort])
+  const showOnlyWatch = watchOnly && watchlist.length > 0
+  const listed = useMemo(() => (showOnlyWatch ? rows.filter((s) => watchlist.includes(s.area.key)) : rows), [rows, showOnlyWatch, watchlist])
 
   if (!data) return <div className="loading">Loading areas…</div>
 
@@ -194,6 +201,12 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
   const flat1 = ((data as { cityGrowth?: { spread1?: number | null } }).cityGrowth?.spread1 ?? 1) <= SPREAD_FLOOR_SD
   const onSort = (key: string) => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))
 
+  const watched = (a: Area) => watchlist.includes(a.key)
+  const starButton = (a: Area, className = 'f-star') => {
+    const on = watched(a)
+    return <button className={`${className} ${on ? 'on' : ''}`} aria-pressed={on} aria-label={on ? `Remove ${a.name} from watchlist` : `Add ${a.name} to watchlist`} title={on ? 'Watching' : 'Watch'}
+      onClick={(e) => { e.stopPropagation(); toggleWatch(a.key) }}>{on ? '★' : '☆'}</button>
+  }
   const tierBadge = (t: Tier, size = '') => <span className={`f-tier ${size}`} style={tierStyle(t, ramp)} aria-label={`${t} tier`}>{t}</span>
   // the grade square's instant popover: what a letter is ranked on, or why N/A (with the count); `more` adds the cell's
   // own detail (a range, rent lines)
@@ -248,6 +261,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
         <section className="card f-tierlist">
           <header className="card-head">
             <div><h3>By tier</h3></div>
+            {watchlist.length === 0 && <span className="f-watch-hint">☆ Watch areas to see their listings</span>}
             {scored.length > 60 && <button className="ghost small" aria-expanded={allTiers} onClick={() => setAllTiers(!allTiers)}>{allTiers ? 'Show less' : 'Show all'}</button>}
           </header>
           <div className={`f-tiers ${scored.length > 60 && !allTiers ? 'capped' : ''}`}>
@@ -259,9 +273,12 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                   <div className="f-chips">
                     {list.length === 0 && <span className="muted">none</span>}
                     {list.map((s) => (
-                      <button key={s.area.key} className={`f-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} onClick={() => { setPicked(s.area.key); requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) }} title={`#${s.rank} · score ${s.score}`}>
-                        {s.area.name}
-                      </button>
+                      <span key={s.area.key} className={`f-chip-pair ${watched(s.area) ? 'watched' : ''}`}>
+                        {starButton(s.area, 'f-chip-star')}
+                        <button className={`f-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} onClick={() => { setPicked(s.area.key); requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) }} title={`#${s.rank} · score ${s.score}`}>
+                          {s.area.name}
+                        </button>
+                      </span>
                     ))}
                   </div>
                 </div>
@@ -274,12 +291,13 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
       <div className="f-split">
         <section className="card">
           {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} height={window.innerWidth < 600 ? 300 : 420}
-              selected={sel ? data.areas.indexOf(sel.area) : null}
+              selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
               onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) { setPicked(a.key); revealOnPhone(detailRef.current) } }} />
             : <div className="map loading" style={{ height: window.innerWidth < 600 ? 300 : 420 }}>Loading the map…</div>}
           <div className="map-legend">
             {TIERS.map((t) => <span key={t}><i className="key-box" style={{ background: ramp[TIER_SEQ[t]].bg }} />{t} tier</span>)}
             <span><i className="key-box f-key-out" />Left out</span>
+            {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Watchlist</span>}
           </div>
         </section>
 
@@ -319,17 +337,23 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
               })}
             </div>
             {sel.area.listings && <ListingLine l={sel.area.listings} />}
-            <a className="ghost small f-more" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed View</a>
+            <div className="f-detail-actions">
+              <WatchButton on={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)} />
+              <a className="ghost small f-more" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed View</a>
+            </div>
           </> : <p className="muted">No area selected.</p>}
         </section>
       </div>
 
       <section className="card f-rank">
-        <header className="card-head"><div><h3>{scored.length} areas ranked</h3></div></header>
+        <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} on watchlist` : `${scored.length} areas ranked`}</h3></div>
+          {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Watchlist ({watchlist.length})</button>}
+        </header>
         {scored.length === 0 ? <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p> : (
           <div className="table-scroll f-table">
             <table className="data compact">
               <thead><tr>
+                <th className="f-star-h" title="Watchlist" aria-label="Watchlist">★</th>
                 <SortHead id="rank" label="#" sort={sort} onSort={onSort} />
                 <SortHead id="name" label={city.areaNoun} sort={sort} onSort={onSort} />
                 <SortHead id="score" label="Tier · score" sort={sort} onSort={onSort} />
@@ -338,10 +362,11 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                   : <SortHead key={f.id} id={f.id} label={f.id === 'crime' ? 'Violent / 1k' : f.id === 'yield' ? 'Gross yield' : f.short} sort={sort} onSort={onSort} num className={f.id === 'crime' ? 'f-inc-h' : undefined} />)}
               </tr></thead>
               <tbody>
-                {rows.map((s) => {
+                {listed.map((s) => {
                   const sub = [s.area.group, s.area.zips.join(' ')].filter(Boolean).join(' · ')
                   return (
                     <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => { setPicked(s.area.key); revealOnPhone(detailRef.current) }}>
+                      <td className="f-star-c">{starButton(s.area)}</td>
                       <td className="rank">{s.rank}</td>
                       <td className="f-name" title={`${s.area.name}${sub ? ` · ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
                       <td><span className="f-ts">{tierBadge(s.tier)}<b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
@@ -362,6 +387,11 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
         )}
       </section>
 
+      {watchlist.length > 0 && <div className="f-pickbar" role="region" aria-label="Watchlist">
+        <b>★ {watchlist.length} on watchlist</b>
+        <button className="f-clear" onClick={() => { clearWatch(); setWatchOnly(false) }}>Clear</button>
+        <a className="ghost small f-go" href={listingsHref(city.id, [], { watch: true })}>See listings →</a>
+      </div>}
     </div>
   )
 }

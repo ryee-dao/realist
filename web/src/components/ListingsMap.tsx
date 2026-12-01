@@ -22,18 +22,20 @@ interface Props {
   onPick: (id: string) => void
   height: number | string
   visible: boolean   // re-measured when a hidden map is shown (phone Map/List toggle)
+  fitKey?: string    // the map re-fits its pins when this changes (the areas filter)
 }
 
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 
 /** Price pins for listings. Age is shown by the pin's fill pattern (solid, light, hatched outline), not by colour alone. */
-export default function ListingsMap({ center, zoom, pins, active, focus, onHover, onPick, height, visible }: Props) {
+export default function ListingsMap({ center, zoom, pins, active, focus, onHover, onPick, height, visible, fitKey }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const layer = useRef<L.LayerGroup | null>(null)
   const markers = useRef(new Map<string, L.Marker>())
   const made = useRef(new Map<string, string>())   // id -> what its marker was built from
   const fitted = useRef(false)
+  useEffect(() => { fitted.current = false }, [fitKey])   // before the pins effect below, so it re-fits in the same render
   // Pins of the current page keep their price label unless it would overlap one placed before it (they come first);
   // the rest shrink to a dot of the same age style, and hover shows the price. The active pin always sits on top.
   const declutter = useRef(() => {
@@ -101,7 +103,7 @@ export default function ListingsMap({ center, zoom, pins, active, focus, onHover
     markers.current = next   // in pin order: the page's pins first, so declutter labels them first
     if (!fitted.current && pins.length && map.current) {
       fitted.current = true
-      map.current.fitBounds(L.latLngBounds(pins.map((p) => [p.lat, p.lon] as [number, number])), { padding: [24, 24], maxZoom: 14 })
+      map.current.fitBounds(L.latLngBounds(pins.map((p) => [p.lat, p.lon] as [number, number])), { padding: [24, 24], maxZoom: 14, animate: false })   // no animation: a refit can come just before the page closes
     }
     declutter.current()
   }, [pins])

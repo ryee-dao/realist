@@ -146,6 +146,20 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(n("157-59 19th Ave #2Fam, Whitestone, NY 11357", "nyc")[2], "")
         self.assertIsNone(n("Lot 4 Main St"))
 
+    def test_a_direction_or_suffix_word_that_is_the_streets_name(self):
+        n = la.normalize_address
+        self.assertEqual(n("2002 South St Philadelphia, PA 19146"), ("2002", "SOUTH ST", "", "19146"))
+        self.assertEqual(n("2002 South Street, 3")[:3], ("2002", "SOUTH ST", "3"))
+        self.assertEqual(n("1 W South St")[:2], ("1", "W SOUTH ST"))
+        self.assertEqual(n("12 North St #2")[:3], ("12", "NORTH ST", "2"))
+        self.assertEqual(n("1258 E Pike St Philadelphia, PA 19124")[:3], ("1258", "E PIKE ST", ""))
+        self.assertEqual(n("1 N Park Ave, Chicago, IL 60614", "chicago")[:3], ("1", "N PARK AVE", ""))
+        # a direction before a name, or after it, is still abbreviated; units after the suffix still read as units
+        self.assertEqual(n("1214 South 21st Street")[:2], ("1214", "S 21 ST"))
+        self.assertEqual(n("100 West End Avenue, New York, NY 10023", "nyc")[:2], ("100", "W END AVE"))
+        self.assertEqual(n("680 N Lake Shore Dr 519", "chicago")[:3], ("680", "N LAKE SHORE DR", "519"))
+        self.assertEqual(n("5 Park Row 3B", "nyc")[:3], ("5", "PARK ROW", "3B"))
+
     def test_match_sales_after_listing(self):
         listings = [{"address": "946 N 2nd St #3 Philadelphia, PA 19123", "date": "2026-11-01", "url": "a"},
                     {"address": "10 Elm St Philadelphia, PA 19123", "date": "2026-11-01", "url": "b"}]

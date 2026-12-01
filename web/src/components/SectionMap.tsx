@@ -14,17 +14,19 @@ export interface SectionFill { color: string; opacity?: number }
  * `fillOf` and `tipOf` take an index into areas.json; return null from `fillOf` to leave an area unfilled.
  * Memoise both (they are effect dependencies) and include the theme in their inputs so colours follow it.
  */
-export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected, onSelect, className = '', height }: {
+export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected, onSelect, marked, className = '', height }: {
   city: City; theme: Theme; grid: Grid
   fillOf: (areaIndex: number) => SectionFill | null
   tipOf: (areaIndex: number) => string   // HTML; escape any text with escapeHtml
   selected: number | null; onSelect: (areaIndex: number) => void
+  marked?: number[]   // areas outlined in a dashed line (the watchlist)
   className?: string; height?: number
 }) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const fill = useRef<L.LayerGroup | null>(null)
   const outline = useRef<L.LayerGroup | null>(null)
+  const marks = useRef<L.LayerGroup | null>(null)
   const renderer = useRef<L.Canvas | null>(null)
   const select = useRef(onSelect)
   select.current = onSelect
@@ -42,6 +44,7 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     touchFriendly(m)
     renderer.current = L.canvas({ padding: 0.5 })
     fill.current = L.layerGroup().addTo(m)
+    marks.current = L.layerGroup().addTo(m)
     outline.current = L.layerGroup().addTo(m)
     map.current = m
     const g = grid.columns
@@ -89,25 +92,42 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     const group = outline.current!
     group.clearLayers()
     if (selected == null) return
-    const g = grid.columns
-    const s = grid.cell
-    const h = s / 2
-    const key = (la: number, lo: number) => `${Math.round(la / s)},${Math.round(lo / s)}`
-    const mine = new Set<string>()
-    for (let i = 0; i < g.lat.length; i++) if (g.area[i] === selected) mine.add(key(g.lat[i], g.lon[i]))
-    const segs: L.LatLngTuple[][] = []
-    for (let i = 0; i < g.lat.length; i++) {
-      if (g.area[i] !== selected) continue
-      const la = g.lat[i], lo = g.lon[i]
-      if (!mine.has(key(la + s, lo))) segs.push([[la + h, lo - h], [la + h, lo + h]])
-      if (!mine.has(key(la - s, lo))) segs.push([[la - h, lo - h], [la - h, lo + h]])
-      if (!mine.has(key(la, lo + s))) segs.push([[la - h, lo + h], [la + h, lo + h]])
-      if (!mine.has(key(la, lo - s))) segs.push([[la - h, lo - h], [la + h, lo - h]])
-    }
+    const segs = edges(grid, [selected])
     if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: cssVar('--text'), weight: 2.5, interactive: false }).addTo(group)
   }, [grid, selected, theme])
 
+  const markKey = (marked ?? []).join(',')
+  useEffect(() => {
+    const group = marks.current!
+    group.clearLayers()
+    if (!marked?.length) return
+    const segs = edges(grid, marked)
+    if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: cssVar('--warn'), weight: 2.5, dashArray: '5 4', interactive: false }).addTo(group)
+  }, [grid, markKey, theme])   // eslint-disable-line react-hooks/exhaustive-deps
+
   return <div ref={el} className={`map ${className}`} style={height ? { height } : undefined} />
+}
+
+/** The cell edges of these areas that border another area (each area outlined on its own). */
+function edges(grid: Grid, areas: number[]): L.LatLngTuple[][] {
+  const g = grid.columns
+  const s = grid.cell
+  const h = s / 2
+  const want = new Set(areas)
+  const key = (ai: number, la: number, lo: number) => `${ai}:${Math.round(la / s)},${Math.round(lo / s)}`
+  const mine = new Set<string>()
+  for (let i = 0; i < g.lat.length; i++) if (want.has(g.area[i])) mine.add(key(g.area[i], g.lat[i], g.lon[i]))
+  const segs: L.LatLngTuple[][] = []
+  for (let i = 0; i < g.lat.length; i++) {
+    const ai = g.area[i]
+    if (!want.has(ai)) continue
+    const la = g.lat[i], lo = g.lon[i]
+    if (!mine.has(key(ai, la + s, lo))) segs.push([[la + h, lo - h], [la + h, lo + h]])
+    if (!mine.has(key(ai, la - s, lo))) segs.push([[la - h, lo - h], [la - h, lo + h]])
+    if (!mine.has(key(ai, la, lo + s))) segs.push([[la - h, lo + h], [la + h, lo + h]])
+    if (!mine.has(key(ai, la, lo - s))) segs.push([[la - h, lo - h], [la + h, lo - h]])
+  }
+  return segs
 }
 
 export { escapeHtml } from '../lib/safeUrl'

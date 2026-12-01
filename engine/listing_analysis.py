@@ -380,11 +380,15 @@ def normalize_address(address, city=""):
         if seen_suffix:  # a token after the street suffix is a unit (Chicago store form)
             unit_words = words[i:]
             break
-        w = _DIRS.get(w, w)
+        nxt, after = (words[i + 1:i + 2] or [""])[0], words[i + 2:]
+        named = (w in _DIRS and all(x in _DIRS.values() for x in out) and (nxt in _SUFFIX or nxt in _SUFFIXES)
+                 and (not after or after[0] in _UNIT_WORDS or re.search(r"\d", after[0])))
+        if not named:                 # "2002 South St": South is the street's name, not a direction
+            w = _DIRS.get(w, w)
         w = _SUFFIX.get(w, w)
         w = re.sub(r"^(\d+)(?:ST|ND|RD|TH)$", r"\1", w)
         out.append(w)
-        if w in _SUFFIXES and len(out) > 1:
+        if w in _SUFFIXES and len(out) > 1 and not (nxt in _SUFFIX or nxt in _SUFFIXES):   # "E Pike St": Pike is a name
             seen_suffix = True
         i += 1
     if unit_words and not unit:

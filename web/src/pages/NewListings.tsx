@@ -12,6 +12,7 @@ import { Breakdown, Card, CardsDoc, CropImage, EstChip, estimateLabel, FactsLine
 import { InfoTip } from '../components/InfoTip'
 import { safeUrl } from '../lib/safeUrl'
 import { cardTags, TagChips } from '../components/listingTags'
+import { areasFromParam, areasParam, rawHashParam, useWatchlist } from '../lib/areaPick'
 
 // ---- area tiers: the Areas page's own (lib/grades.ts areaStandings), so a listing never shows a different tier ----
 const PER_PAGE = 10
@@ -26,8 +27,9 @@ function writeJSON(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
 // ---- filters and sort, kept in the hash query (#/city/listings?min=…&sort=…) ----
-type Filters = { min: string; max: string; beds: string; baths: string; tier: string; cond: string; est: string; sort: string; page: string; home: string }
-const DEFAULTS: Filters = { min: '', max: '', beds: '', baths: '', tier: '', cond: '', est: '', sort: 'new', page: '1', home: '' }
+// `areas` is kept as written in the link (lib/areaPick.ts areasParam: encoded keys joined by commas); `watch` is the watchlist toggle
+type Filters = { min: string; max: string; beds: string; baths: string; tier: string; cond: string; est: string; sort: string; page: string; home: string; areas: string; watch: string }
+const DEFAULTS: Filters = { min: '', max: '', beds: '', baths: '', tier: '', cond: '', est: '', sort: 'new', page: '1', home: '', areas: '', watch: '' }
 const SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['plo', 'Price: low to high'], ['phi', 'Price: high to low']]
 /** The harvested feed is what the listing readers found, not the whole market. */
 /** Only where the price model is tested (Philadelphia): homes asking below the usual range first. */
@@ -37,11 +39,13 @@ function readFilters(): Filters {
   const f = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, q.get(k) ?? v])) as Filters
   if (f.sort === 'gap') f.sort = 'below'                    // the old "Most under estimate" link
   if (!['', 'under', 'over', 'in'].includes(f.est)) f.est = ''
+  f.areas = areasParam(areasFromParam(rawHashParam('areas') ?? ''))
   return f
 }
 function hashFor(f: Filters) {
-  const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => v !== DEFAULTS[k as keyof Filters]))
-  return `${window.location.hash.split('?')[0]}${q.toString() ? `?${q}` : ''}`
+  const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => k !== 'areas' && v !== DEFAULTS[k as keyof Filters]))
+  const qs = [q.toString(), f.areas ? `areas=${f.areas}` : ''].filter(Boolean).join('&')
+  return `${window.location.hash.split('?')[0]}${qs ? `?${qs}` : ''}`
 }
 function writeFilters(f: Filters) {
   try {
@@ -97,6 +101,11 @@ export default function NewListings({ city }: { city: City }) {
   const [f, setF] = useState<Filters>(readFilters)
   const [drawer, setDrawer] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
+  const [watchlist] = useWatchlist(city.id)
+  const areaKeys = useMemo(() => areasFromParam(f.areas), [f.areas])
+  const setAreas = (keys: string[]) => set({ areas: areasParam(keys) })
+  const [allChips, setAllChips] = useState(false)
+  const CHIPS_SHOWN = 5   // a long list (e.g. 25 sent from Find areas) folds to its first few and "+N"
   const [title, setTitle] = useState<Element | null>(null)
 
   useEffect(() => writeJSON(HIDE_KEY(city.id), hidden), [hidden, city.id])
@@ -119,12 +128,19 @@ export default function NewListings({ city }: { city: City }) {
   const hiddenCount = (data?.cards ?? []).filter((c) => hiddenSet.has(c.id)).length
   // the filter fields only: paging and opening a home must not re-filter (and so re-pin the map)
   const { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, sort: fSort } = f
+  // the areas filter: the chosen chips, plus the watchlist when its toggle is on
+  const watchOn = f.watch === '1'
+  const areaSet = useMemo(() => {
+    const keys = [...areaKeys, ...(watchOn ? watchlist : [])]
+    return keys.length || watchOn ? new Set(keys) : null
+  }, [areaKeys, watchOn, watchlist])
   const filtered = useMemo(() => {
     const f = { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, sort: fSort }
     const min = +f.min || 0, max = +f.max || Infinity
     const tierMax = f.tier ? TIERS.indexOf(f.tier as Tier) : 4
     const out = (data?.cards ?? []).filter((c) => {
       if (!showHidden && hiddenSet.has(c.id)) return false
+      if (areaSet && !(c.area && areaSet.has(c.area.key))) return false
       if ((f.min || f.max) && (c.price == null || c.price < min || c.price > max)) return false
       if (f.beds && !((c.facts.beds ?? -1) >= +f.beds)) return false
       if (f.baths && !((c.facts.baths ?? -1) >= +f.baths)) return false
@@ -148,7 +164,7 @@ export default function NewListings({ city }: { city: City }) {
       },
     }[f.sort] ?? (() => 0)
     return out.sort(by)
-  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, tiers, hiddenSet, showHidden])
+  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, tiers, hiddenSet, showHidden, areaSet])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PER_PAGE))
   const page = Math.min(pages, Math.max(1, +f.page || 1))
@@ -202,7 +218,7 @@ export default function NewListings({ city }: { city: City }) {
   const cardProps = { city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome }
   const tested = data.model != null          // a tested price model (Philadelphia); elsewhere area figures only
   const sorts = tested ? [...SORTS, BELOW_SORT] : SORTS
-  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est'] as const).filter((k) => f[k]).length
+  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k]).length + (watchOn ? 1 : 0)
 
   return <div className="lc">
     {badge}
@@ -245,13 +261,26 @@ export default function NewListings({ city }: { city: City }) {
             <option value="in">Inside</option><option value="under">Below</option>
             <option value="over">Above</option></select></label>}
       </div>
+      <div className="lc-areas" aria-label={`${city.areaNoun}s`}>
+        {(watchlist.length > 0 || watchOn) && <button className={`f-chip lc-watch ${watchOn ? 'on' : ''}`} aria-pressed={watchOn} onClick={() => set({ watch: watchOn ? '' : '1' })}>
+          ★ My watchlist ({watchlist.length})</button>}
+        {(allChips || areaKeys.length <= CHIPS_SHOWN + 1 ? areaKeys : areaKeys.slice(0, CHIPS_SHOWN)).map((k) => {
+          const name = areasDoc?.areas.find((a) => a.key === k)?.name ?? data.cards.find((c) => c.area?.key === k)?.area?.name ?? k.split('|')[0]
+          return <button key={k} className="f-chip on lc-achip" title="Remove" aria-label={`Remove ${name}`} onClick={() => setAreas(areaKeys.filter((x) => x !== k))}>{name}<span aria-hidden="true">×</span></button>
+        })}
+        {areaKeys.length > CHIPS_SHOWN + 1 && <button className="f-chip lc-more-chip" aria-expanded={allChips} onClick={() => setAllChips(!allChips)}>
+          {allChips ? 'Less' : `+${areaKeys.length - CHIPS_SHOWN}`}</button>}
+        <AreaAdd noun={city.areaNoun} chosen={areaKeys} onAdd={(k) => setAreas([...areaKeys, k])}
+          options={(areasDoc?.areas ?? []).map((a) => ({ key: a.key, name: a.name, n: data.cards.filter((c) => c.area?.key === a.key).length }))} />
+        {areaKeys.length > 0 && <button className="lc-link" onClick={() => setAreas([])}>Clear</button>}
+      </div>
     </section>
 
     <div className={`lc-split view-${view}`}>
       <div className="lc-mapcol">
         {mapOn && <Suspense fallback={<div className="map lc-map" style={{ height: 'var(--lc-map-h)' }} />}>
           <ListingsMap center={city.center} zoom={city.zoom} pins={pins} active={active} focus={picked} onHover={setHover} onPick={(id) => { pick(id); openHome(id) }}
-            height="var(--lc-map-h)" visible={view === 'map'} />
+            height="var(--lc-map-h)" visible={view === 'map'} fitKey={`${f.areas}|${watchOn}`} />
         </Suspense>}
         <div className="map-legend lc-legend" aria-label="Pin style by days on market">
           <span><i className="lc-pin a0">$</i>&lt; 30 days</span><span><i className="lc-pin a1">$</i>30–90</span><span><i className="lc-pin a2">$</i>90+</span>
@@ -269,6 +298,36 @@ export default function NewListings({ city }: { city: City }) {
       areas={areasDoc?.areas ?? []} tier={openCard.area ? tiers.get(openCard.area.key) : undefined} ramp={ramp}
       cityGrowth={data.cityFigures?.growth1 ?? null} photoCity={data.photoTagging} hidden={hiddenSet.has(openCard.id)}
       daysSince={daysSince} onHide={() => toggleHide(openCard.id)} onClose={closeHome} />}
+  </div>
+}
+
+/** "+ Neighborhood": a small searchable list of areas, with how many homes each has listed. */
+function AreaAdd({ noun, options, chosen, onAdd }: { noun: string; options: { key: string; name: string; n: number }[]; chosen: string[]; onAdd: (key: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', out)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const needle = q.trim().toLowerCase()
+  const list = options.filter((o) => !chosen.includes(o.key) && (!needle || o.name.toLowerCase().includes(needle)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return <div className="lc-add" ref={box}>
+    <button className="ghost small" aria-expanded={open} onClick={() => { setOpen(!open); setQ('') }}>+ {noun}</button>
+    {open && <div className="lc-add-pop">
+      <input autoFocus placeholder="Search" value={q} aria-label={`Search ${noun.toLowerCase()}s`} onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && list[0]) { onAdd(list[0].key); setOpen(false) } }} />
+      <ul role="listbox">
+        {list.map((o) => <li key={o.key}><button className={o.n ? '' : 'none'} onClick={() => { onAdd(o.key); setOpen(false) }}>
+          <span>{o.name}</span><span className="muted">{o.n}</span></button></li>)}
+        {!list.length && <li className="muted lc-add-empty">No match</li>}
+      </ul>
+    </div>}
   </div>
 }
 

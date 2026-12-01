@@ -9,7 +9,8 @@ import { rentLines, rentMuted, rentValue, yieldRange } from '../lib/rent'
 import MapView, { classOf, MapPoint, quintiles, SCALE } from '../components/MapView'
 import LineChart from '../charts/LineChart'
 import Sparkline from '../charts/Sparkline'
-import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from '../components/bits'
+import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
+import { useWatchlist } from '../lib/areaPick'
 import { InfoTip } from '../components/InfoTip'
 import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, growthSure, growth1Sure, gradedYield, gradeOf, gradeHollow, gradeStyle, Graded, hollowLine, hollowStyle, hollowTip, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, propertyHead, gradeTip, whyThin, Ramp, SPREAD_FLOOR_SD, Standing, Tier, TIER_TIP, tierStyle, useRamp, yieldNotes } from '../lib/grades'
 
@@ -278,6 +279,7 @@ function useDomains(areas: Area[]) {
 }
 
 function AreaDetail({ area, data, city, ramp, standing, onClose }: { area: Area; data: AreasData; city: City; ramp: Ramp; standing?: Standing; onClose: () => void }) {
+  const [watchlist, toggleWatch] = useWatchlist(city.id)
   const [open, setOpen] = useState<string | null>(null)
   const dom = useDomains(data.areas)
   const cx = city.context
@@ -375,7 +377,7 @@ function AreaDetail({ area, data, city, ramp, standing, onClose }: { area: Area;
       <header className="card-head">
         <div><h3>{area.name}{area.group ? ` · ${area.group}` : ''}</h3>
           <p>{(area.zips ?? []).length > 0 && <>ZIP {(area.zips ?? []).join(', ')} · </>}{area.topTypeShare}% {area.topType.toLowerCase()} homes</p></div>
-        <div className="a-tier-head"><TierMark tier={standing?.tier ?? null} ramp={ramp} /><button className="ghost small" onClick={onClose}>Close</button></div>
+        <div className="a-tier-head"><TierMark tier={standing?.tier ?? null} ramp={ramp} /><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /><button className="ghost small" onClick={onClose}>Close</button></div>
       </header>
       <div className="a-rows">
         {[...rows.filter((r) => PLAIN_ROWS.includes(r.id)), ...rows.filter((r) => !PLAIN_ROWS.includes(r.id))].map((r, i) => {

@@ -82,7 +82,11 @@ NO_ESTIMATE = {               # why a card has no estimate, one short plain line
     "city": "No estimates in this city yet",
     "area": "Not placed in a neighborhood",
     "condo": "Condos are not estimated",
-    "no_record": "No city record matched this address",
+    "no_address": "Listing gives no street address",
+    "no_parcel": "No city property record for this address",
+    "no_unit": "No city property record for this unit",
+    "span": "City record covers a larger lot",
+    "no_record": "Could not match this address to city records",
     "several": "Several city records at this address",
     "record_condo": "City record lists it as a condo",
     "not_home": "City record lists another kind of property",
@@ -231,8 +235,10 @@ class ParcelIndex:
             if row["parcel"] not in seen or row["date"] > seen[row["parcel"]]["date"]:
                 seen[row["parcel"]] = row
 
-    def match(self, address, zip_code=None):
-        """(sale row, property record) when the address names exactly one parcel; else (None, None)."""
+    def match(self, address, zip_code=None, point=None):
+        """(sale row, property record) when the address names exactly one parcel; else (None, None). With the
+        publisher's coordinates (`point`), a parcel whose recorded sale has a position further than MATCH_NEAR_KM
+        from them is not the listing's (a flipped direction names another real home); no position: no check."""
         key = normalize_address(address, self.city)
         if not key or not self.by_address:
             return None, None
@@ -243,6 +249,8 @@ class ParcelIndex:
         if len(hits) != 1:
             return None, None
         row = next(iter(hits.values()))
+        if _far({"lat": _float(row.get("lat")), "lon": _float(row.get("lon"))}, point):
+            return None, None
         return row, self.lookup[row["parcel"]]
 
 
@@ -270,8 +278,11 @@ def model_features(cfg, sale, record, today):
 
 
 ADDRESS_REFRESH_DAYS = 30      # a cached address lookup (found or not) is asked again after this many days
-ADDRESS_CACHE_VERSION = 2      # 2: parcels carry their position and every category; an older entry is asked again
+ADDRESS_CACHE_VERSION = 4      # 2: parcels carry their position and every category; 4: "near" holds the second try's
+                               # answer by ZIP. An older entry is asked again
 PIN_SPREAD_KM = 0.15           # parcels at one street address further apart than this give no pin (which one?)
+MATCH_NEAR_KM = 0.1            # a parcel matched by the second try, or in another ZIP, must lie this close to the
+                               # publisher's coordinates when it gives some (the 22 real second-try matches: <25 m)
 
 
 def address_cache_path(store, city):
@@ -279,25 +290,60 @@ def address_cache_path(store, city):
     return Path(root, "_lookups", f"{city}_address_records.json") if root else None
 
 
+def _near_entry(n):
+    """A cached second-try answer, or None when it is not one."""
+    return (n if isinstance(n, dict) and isinstance(n.get("parcels"), list) and isinstance(n.get("rival"), bool)
+            and isinstance(n.get("street"), bool) else None)
+
+
+def _far(p, point):
+    """True when the publisher's coordinates and the parcel's position are both known and further apart than
+    MATCH_NEAR_KM (an exact match is checked only then; with either missing it stands)."""
+    return (point is not None and type(p.get("lat")) is float and type(p.get("lon")) is float
+            and _km(point[0], point[1], p["lat"], p["lon"]) > MATCH_NEAR_KM)
+
+
+def _close(p, point):
+    """True when no coordinates are given, or the parcel has a position within MATCH_NEAR_KM of them."""
+    if point is None:
+        return True
+    return (type(p.get("lat")) is float and type(p.get("lon")) is float
+            and _km(point[0], point[1], p["lat"], p["lon"]) <= MATCH_NEAR_KM)
+
+
 class AddressRecords:
     """Property records by street address, for listings whose address matches no recorded sale (a home that has not
     sold within the stored sales), and parcel positions, for listings whose publisher gave no coordinates. One batched
     query per ~100 new addresses; answers, including "no such parcel", are cached in the store for
-    ADDRESS_REFRESH_DAYS. A failed lookup is logged once and the cards are built without it."""
+    ADDRESS_REFRESH_DAYS. A failed lookup is logged once and the cards are built without it.
+
+    An address the exact query does not find in the listing's ZIP gets a second try where the city has one
+    (characteristics.phl_near_lookup): the same house number and street name in that ZIP, whatever direction or
+    suffix the publisher printed, kept only when nothing else in the ZIP could be the home. Its answer is cached in the
+    entry's "near", by ZIP: {"parcels", "rival" (something in the ZIP could be the home), "street" (the listing's
+    street, as printed, exists in the ZIP)}. The second try's parcels are used only when the exact query found no
+    parcel at all; "rival" and "street" also decide whether an exact parcel in another ZIP is the listing's."""
 
     def __init__(self, store, city, client, today, log=print):
         from .characteristics import CITIES
         self.city, self.client, self.today, self.log = city, client, today, log
         self.spec = (CITIES.get(city) or {}).get("by_address")
         self.path = address_cache_path(store, city)
-        self.entries = {}          # normalised street address "1214 S 21 ST" -> {"v", "fetched": date, "parcels": [...]}
+        self.entries = {}          # normalised street address "1214 S 21 ST" -> {"v", "fetched": date, "parcels": [...],
+                                   # "near": {zip: second-try answer} (when asked)}
         self.index = {}            # normalize_address key[:3] -> {parcel: entry}, single and multi family parcels
         self.points = {}           # street address -> [(unit, parcel)] for every parcel with a position
+        self.near_index = {}       # (key[:3], zip) -> {parcel: entry}, from the second try
+        self.near_points = {}      # (street address, zip) -> [(unit, parcel)], from the second try
         cached = read_json(self.path) if self.path else None
         oldest = (datetime.fromisoformat(today).date() - timedelta(days=ADDRESS_REFRESH_DAYS)).isoformat()
         for street, e in ((cached or {}).get("addresses") or {}).items():
             if (isinstance(e, dict) and e.get("v") == ADDRESS_CACHE_VERSION and isinstance(e.get("parcels"), list)
                     and str(e.get("fetched") or "") >= oldest):
+                near = {z: n for z, n in (e.get("near") or {}).items() if _near_entry(n)} if isinstance(e.get("near"), dict) else {}
+                e.pop("near", None)
+                if near:
+                    e["near"] = near
                 self.entries[street] = e
         self.fetched = 0
 
@@ -305,18 +351,33 @@ class AddressRecords:
     def street(key):
         return f"{key[0]} {key[1]}"
 
+    def _parcel_key(self, p):
+        """A parcel's normalize_address key, its unit printed as a listing's is ("#0601E" -> "601E"); None when its
+        location does not normalise."""
+        return normalize_address(str(p.get("location") or "") + (f" #{p['unit']}" if p.get("unit") else ""), self.city)
+
     def prepare(self, addresses):
-        """Look up every address not answered in the cache (as few queries as practical), then index the answers."""
+        """Look up every address not answered in the cache (as few queries as practical), then index the answers.
+        `addresses`: street addresses, or (address, ZIP) pairs (the ZIP the listing gives beside its address)."""
         if not self.spec:
             return self
-        wanted = {}
-        for address in addresses:
+        wanted, asks = {}, []
+        for item in addresses:
+            address, zip_code = item if isinstance(item, tuple) else (item, None)
             key = normalize_address(address, self.city)
             loc = self.spec["location"](key) if key else None
-            if loc and self.street(key) not in self.entries:
+            if not loc:
+                continue
+            if self.street(key) not in self.entries:
                 wanted.setdefault(loc, self.street(key))
+            zip_code = str(zip_code or key[3] or "")[:5]
+            ask = (self.spec["near_ask"](key, address)
+                   if self.spec.get("near_ask") and re.fullmatch(r"[0-9]{5}", zip_code) else None)
+            if ask:
+                asks.append((self.street(key), zip_code, ask))
         locs = sorted(wanted) if self.client is not None else []
         chunk = self.spec.get("chunk") or 100
+        asked = 0
         try:
             for i in range(0, len(locs), chunk):
                 part = locs[i:i + chunk]
@@ -327,10 +388,13 @@ class AddressRecords:
                     self.entries[wanted[loc]] = {"v": ADDRESS_CACHE_VERSION, "fetched": self.today,
                                                  "parcels": found.get(loc, [])}
                 self.fetched += len(part)
+            asked = self._near(asks)
         except Exception as exc:   # noqa: BLE001  the cards never depend on this lookup
-            self.log(f"{self.city}: property records by address not looked up for {len(locs) - self.fetched} "
-                     f"listings ({type(exc).__name__}: {str(exc)[:120]}); they keep the area comparison")
-        if self.fetched and self.path:
+            self.log(f"{self.city}: property records by address not looked up for "
+                     f"{max(len(locs) - self.fetched, 0) or 'some'} listings "
+                     f"({type(exc).__name__}: {str(exc)[:120]}); they keep the area comparison")
+            asked = asked or self._asked
+        if (self.fetched or asked) and self.path:
             try:
                 write_json(self.path, {"about": "OPA property records and parcel positions by street address for "
                                                 "current listings "
@@ -342,28 +406,102 @@ class AddressRecords:
             for p in e["parcels"]:
                 if not isinstance(p, dict) or not p.get("p"):
                     continue
-                key = normalize_address(str(p.get("location") or "") + (f" #{p['unit']}" if p.get("unit") else ""),
-                                        self.city)
+                key = self._parcel_key(p)
                 if not key or self.street(key) != street:
                     continue
                 if type(p.get("lat")) is float and type(p.get("lon")) is float:
                     self.points.setdefault(street, []).append((key[2], p))
                 if isinstance(p.get("rec"), dict):        # single and multi family: a record the model can price
                     self.index.setdefault(key[:3], {})[p["p"]] = p
+            number, _, name = street.partition(" ")
+            for zip_code, n in (e.get("near") or {}).items():
+                for p in n["parcels"]:
+                    if not isinstance(p, dict) or not p.get("p") or (p.get("zip") or "")[:5] != zip_code:
+                        continue
+                    key = self._parcel_key(p)
+                    if not key:
+                        continue
+                    if type(p.get("lat")) is float and type(p.get("lon")) is float:
+                        self.near_points.setdefault((street, zip_code), []).append((key[2], p))
+                    if isinstance(p.get("rec"), dict):
+                        self.near_index.setdefault(((number, name, key[2]), zip_code), {})[p["p"]] = p
         return self
+
+    _asked = 0
+
+    def _near(self, asks):
+        """The second try for every address whose exact answer has no parcel in the listing's ZIP and whose ZIP was not
+        tried yet; returns how many were answered. Raises like the fetch functions (prepare logs it); a chunk is
+        cached only when all its queries were answered."""
+        if self.client is None or not self.spec.get("near"):
+            return 0
+        todo, seen = [], set()
+        for street, zip_code, ask in asks:
+            e = self.entries.get(street)
+            if (not e or (street, zip_code) in seen or zip_code in (e.get("near") or {})
+                    or any(isinstance(p, dict) and (p.get("zip") or "")[:5] == zip_code for p in e["parcels"])):
+                continue
+            seen.add((street, zip_code))
+            todo.append((street, zip_code, ask))
+        chunk = self.spec.get("near_chunk") or 40
+        self._asked = 0
+        for i in range(0, len(todo), chunk):
+            part = todo[i:i + chunk]
+            answers = self.spec["near"](self.client, [(a, z) for _, z, a in part])
+            for (street, zip_code, _), n in zip(part, answers):
+                self.entries[street].setdefault("near", {})[zip_code] = n
+            self._asked += len(part)
+        return self._asked
+
+    def _near_info(self, street, zip_code):
+        return _near_entry(((self.entries.get(street) or {}).get("near") or {}).get(zip_code))
+
+    def _cross_ok(self, street, zip_code, parcels, point):
+        """An exact parcel whose ZIP is not the listing's is the listing's home only when the listing's street, as
+        printed, also runs through the listing's ZIP (the address sits near a ZIP line), nothing in the listing's ZIP
+        could be the home, and it lies near the publisher's coordinates when there are some. 252 GATES ST (19128 to
+        the city, 19127 to a publisher; Gates St runs through both) passes; "1317 N 22nd St, 19146" does not: N 22nd
+        St is not in 19146, and 1317 S 22ND ST is."""
+        n = self._near_info(street, zip_code)
+        return bool(n) and not n["rival"] and n["street"] and all(_close(p, point) for p in parcels)
+
+    def _pick(self, key, zip_code, point=None):
+        """The single and multi family parcels a key names (a dict by parcel): the exact answer (the listing's ZIP
+        chooses among several; one in another ZIP must pass _cross_ok), else, when the exact query found no parcel at
+        all, the second try's (every one near the publisher's coordinates, when it gives some)."""
+        street = self.street(key)
+        hits = self.index.get(key[:3]) or {}
+        if len(hits) > 1 and zip_code:
+            hits = {p: e for p, e in hits.items() if (e.get("zip") or "")[:5] == zip_code}
+        if len(hits) == 1 and zip_code:
+            p = next(iter(hits.values()))
+            if (p.get("zip") or "")[:5] not in ("", zip_code) and not self._cross_ok(street, zip_code, [p], point):
+                return {}
+        if any(_far(p, point) for p in hits.values()):
+            return {}                  # an exact parcel far from the publisher's coordinates is another home
+        if hits or not zip_code or (self.entries.get(street) or {}).get("parcels"):
+            return hits
+        hits = self.near_index.get((key[:3], zip_code)) or {}
+        return hits if all(_close(p, point) for p in hits.values()) else {}
 
     def position(self, address, zip_code=None, bounds=None):
         """(lat, lon) of the parcel at a listing's address, or None. The listing's unit picks its own parcel when there
         is one; otherwise every parcel at the street address (a condo building's units, say) must lie within
         PIN_SPREAD_KM of each other, and their centre is used. A parcel in another ZIP than the listing's, or outside
-        `bounds` (south, north, west, east), is never used. Any category: a position is only a pin, never an estimate."""
+        `bounds` (south, north, west, east), is never used. Any category: a position is only a pin, never an estimate.
+        The second try's parcels are used when the exact query found no parcel."""
         key = normalize_address(address, self.city)
         if not key:
             return None
         zip_code = (zip_code or key[3] or "")[:5]
-        hits = [(unit, p) for unit, p in self.points.get(self.street(key)) or []
-                if not (zip_code and p.get("zip") and p["zip"][:5] != zip_code)
-                and (not bounds or (bounds[0] <= p["lat"] <= bounds[1] and bounds[2] <= p["lon"] <= bounds[3]))]
+
+        def usable(points):
+            return [(unit, p) for unit, p in points or []
+                    if not (zip_code and p.get("zip") and p["zip"][:5] != zip_code)
+                    and (not bounds or (bounds[0] <= p["lat"] <= bounds[1] and bounds[2] <= p["lon"] <= bounds[3]))]
+        hits = usable(self.points.get(self.street(key)))
+        if not hits and zip_code and not (self.entries.get(self.street(key)) or {}).get("parcels"):
+            hits = usable(self.near_points.get((self.street(key), zip_code)))
         own = [h for h in hits if key[2] and h[0] == key[2]]
         pts = [(p["lat"], p["lon"]) for _, p in own or hits]
         if not pts:
@@ -373,48 +511,77 @@ class AddressRecords:
             return None
         return lat, lon
 
-    def match(self, address, zip_code=None, parcels=None):
-        """(sale row or None, property record) when the address names exactly one parcel after ZIP disambiguation
-        and that parcel is not a condo (the model is fitted without condos); else (None, None). A parcel with a stored
-        sale and property record is returned as ParcelIndex would; any other carries its record and OPA home type."""
+    def match(self, address, zip_code=None, parcels=None, point=None):
+        """(sale row or None, property record) when the address names exactly one parcel (see _pick; `point` is the
+        publisher's (lat, lon), when it gives one) and that parcel is a single or multi family home, not a condo (the
+        model is fitted without condos), and not a "span" (a range of house numbers the listing did not give, 2342-44
+        for "2342": it may hold more than the listed home); else (None, None). A parcel with a stored sale and
+        property record is returned as ParcelIndex would; any other carries its record and OPA home type."""
         key = normalize_address(address, self.city)
         if not key:
             return None, None
-        hits = self.index.get(key[:3]) or {}
-        zip_code = (zip_code or key[3] or "")[:5]
-        if len(hits) > 1 and zip_code:
-            hits = {p: e for p, e in hits.items() if e.get("zip", "")[:5] == zip_code}
+        hits = self._pick(key, (zip_code or key[3] or "")[:5], point)
         if len(hits) != 1:
             return None, None
         p = next(iter(hits.values()))
-        if p.get("type") not in (SINGLE, MULTI):
+        if p.get("type") not in (SINGLE, MULTI) or p.get("span"):
             return None, None
         if parcels is not None and p["p"] in parcels.by_parcel:
             sale = parcels.by_parcel[p["p"]]
+            if _far({"lat": _float(sale.get("lat")), "lon": _float(sale.get("lon"))}, point):
+                return None, None
             return sale, parcels.lookup[sale["parcel"]]
         return None, {**p["rec"], "type": p["type"]}
 
-    def why_not(self, address, zip_code=None):
-        """Why match() found no record the model can price, as a NO_ESTIMATE key: "several" (more than one parcel and
-        no ZIP to choose), "record_condo" / "not_home" (the parcels at the address are condos, or another kind of
-        property), else "no_record" (no parcel at the address, or the address was not looked up)."""
+    def why_not(self, address, zip_code=None, point=None):
+        """Why match() found no record the model can price, as a NO_ESTIMATE key:
+        "no_address"    no house number in the listing's address;
+        "no_parcel"     the lookups answered, the listing's street runs through its ZIP, and nothing there is at
+                        that number (nor a range holding it);
+        "no_unit"       the listing names a unit the building's records do not have;
+        "several"       several parcels and nothing to choose between them (no ZIP, or units and no unit given);
+        "span"          the one parcel is a range of house numbers the listing did not give (2342-44 for "2342");
+        "record_condo" / "not_home"  the parcels at the address are condos, or another kind of property;
+        "no_record"     anything else: not looked up, the lookup failed, far from the publisher's coordinates, a
+                        rival street or side of the street, a parcel in another ZIP..."""
         key = normalize_address(address, self.city)
         if not key:
-            return "no_record"
-        hits = self.index.get(key[:3]) or {}
+            return "no_address"
         zip_code = (zip_code or key[3] or "")[:5]
-        if len(hits) > 1 and zip_code:
-            hits = {p: e for p, e in hits.items() if e.get("zip", "")[:5] == zip_code}
+        hits = self._pick(key, zip_code, point)
         if len(hits) > 1:
             return "several"
-        if hits:
-            return "record_condo" if next(iter(hits.values())).get("type") == "Condo" else "not_home"
-        parcels = [p for p in (self.entries.get(self.street(key)) or {}).get("parcels") or [] if isinstance(p, dict)]
-        own = [p for p in parcels if key[2] and str(p.get("unit") or "").upper() == key[2]]
+        if hits:     # one parcel: a condo, or a home under a range of numbers the listing did not give
+            p = next(iter(hits.values()))
+            return "record_condo" if p.get("type") == "Condo" else "span" if p.get("span") else "no_record"
+        street = self.street(key)
+        entry = self.entries.get(street) or {}
+        exact = [p for p in entry.get("parcels") or [] if isinstance(p, dict) and not _far(p, point)]
+        parcels = [p for p in exact if not zip_code or (p.get("zip") or "")[:5] in ("", zip_code)]
+        near = None
+        if not parcels and exact:
+            parcels = exact if self._cross_ok(street, zip_code, exact, point) else []
+        elif not exact and zip_code:
+            near = self._near_info(street, zip_code)
+            parcels = (near or {}).get("parcels") or []
+            parcels = parcels if all(_close(p, point) for p in parcels) else []
+        if not parcels:
+            return ("no_parcel" if near and not near["parcels"] and not near["rival"] and near["street"]
+                    and not near.get("similar", True) and not entry.get("parcels") else "no_record")
+        units = {(self._parcel_key(p) or ("", "", ""))[2] for p in parcels}
+        own = [p for p in parcels if key[2] and (self._parcel_key(p) or ("", "", ""))[2] == key[2]]
         types = {p.get("type") for p in own or parcels}
-        if not types or types & {SINGLE, MULTI}:
-            return "no_record"
-        return "record_condo" if types == {"Condo"} else "not_home"
+        if types == {"Condo"}:
+            return "record_condo"
+        if not types & {SINGLE, MULTI}:
+            return "not_home"
+        if key[2] and not own:
+            return "no_unit"
+        if not key[2] and len(units - {""}) > 1:
+            return "several"
+        if all(p.get("span") for p in own or parcels):
+            return "span"
+        return "no_record"
 
 
 def _driver_text(name, level, pct, features, predictor):
@@ -692,6 +859,7 @@ def card_for(row, ctx):
     sqft = _num(row.get("sqft")) or _num(((tag or {}).get("compare") or {}).get("sqft"))
     home_type = infer_type(row, city) or ((tag or {}).get("compare") or {}).get("type")
     lat, lon = publisher_position(row)
+    point = (lat, lon) if lat is not None else None     # the publisher's own coordinates: a matched parcel must be near
     links = []
     for s in row.get("sources") or [{"source": row.get("source"), "url": row.get("url")}]:
         if s.get("url") and s["url"] not in [x["url"] for x in links]:
@@ -700,9 +868,9 @@ def card_for(row, ctx):
             "price": price, "source": row.get("source"), "links": links,
             "facts": {k: v for k, v in (("beds", _num(row.get("beds"))), ("baths", _num(row.get("baths"))),
                                         ("sqft", sqft), ("type", row.get("type")), ("homeType", home_type)) if v is not None}}
-    sale, record = ctx["parcels"].match(row.get("address"), row.get("zip")) if ctx["parcels"] else (None, None)
+    sale, record = ctx["parcels"].match(row.get("address"), row.get("zip"), point) if ctx["parcels"] else (None, None)
     if record is None and ctx.get("addresses") and home_type not in CONDO_TYPES:   # not sold within our sales
-        sale, record = ctx["addresses"].match(row.get("address"), row.get("zip"), ctx["parcels"])
+        sale, record = ctx["addresses"].match(row.get("address"), row.get("zip"), ctx["parcels"], point)
     pin_from = None      # absent: the publisher's own coordinates; "sale" / "parcel": from the city's records
     if lat is None:
         lat, lon, pin_from = fallback_position(row, sale, ctx)
@@ -761,7 +929,9 @@ def card_for(row, ctx):
         why = "area"
     elif record is None:
         why = ("condo" if home_type in CONDO_TYPES
-               else ctx["addresses"].why_not(row.get("address"), row.get("zip")) if ctx.get("addresses") else "no_record")
+               else "no_address" if not normalize_address(row.get("address"), city)
+               else ctx["addresses"].why_not(row.get("address"), row.get("zip"), point) if ctx.get("addresses")
+               else "no_record")
     else:
         features = model_features(ctx["parcels"].cfg, sale, record, ctx["today"])
         est = model_estimate(predictor, features, card["area"]["key"], card["area"]["name"]) if features else None
@@ -1069,10 +1239,11 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
     if parcels is not None and (parcels.cfg or {}).get("by_address"):
         asked = []    # no recorded sale to price from (not condos), or no pin from the publisher or a recorded sale
         for r in rows:
-            sale, record = parcels.match(r.get("address"), r.get("zip"))
+            lat, lon = publisher_position(r)
+            sale, record = parcels.match(r.get("address"), r.get("zip"), (lat, lon) if lat is not None else None)
             if ((record is None and infer_type(r, city) not in CONDO_TYPES)
                     or (publisher_position(r)[0] is None and not sale_position(sale, _listing_zip(r), ctx["bounds"]))):
-                asked.append(r.get("address"))
+                asked.append((r.get("address"), r.get("zip")))
         ctx["addresses"] = AddressRecords(store, city, client, ctx["today"], log).prepare(asked)
     cards = [card_for(r, ctx) for r in rows]
     details = {}

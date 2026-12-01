@@ -119,13 +119,19 @@ def phl_records_by_location(client, locations):
     if not locations or any(not isinstance(loc, str) or not PHL_LOCATION_OK.fullmatch(loc) for loc in locations):
         raise ValueError("refusing an address outside the allowed characters")
     quoted = ", ".join("'" + loc.replace("'", "''") + "'" for loc in locations)   # no quote can pass the check; belt and braces
-    rows = client.get_json(PHL_API, {"q": PHL_BY_LOCATION_SQL.format(locations=quoted)}).get("rows")
+    return _phl_parcels(client.get_json(PHL_API, {"q": PHL_BY_LOCATION_SQL.format(locations=quoted)}).get("rows"))
+
+
+def _phl_parcels(rows):
+    """The parcels phl_records_by_location returns, from the rows PHL_BY_LOCATION_SQL (or PHL_NEAR_SQL) selects. A row
+    without a parcel number and location raises FetchError: an answer that cannot be read is never taken (and cached)
+    as "no parcel here"."""
     if not isinstance(rows, list):
         raise FetchError("opa_properties_public: unexpected response")
     out = []
     for row in rows:
-        if not isinstance(row, dict) or not row.get("p") or not row.get("loc"):
-            continue
+        if not isinstance(row, dict) or not row.get("p") or not isinstance(row.get("loc"), str) or not row["loc"].strip():
+            raise FetchError("opa_properties_public: unreadable row")
         cat = " ".join(str(row.get("cat") or "").upper().split())
         condo = "CONDO" in f"{row.get('bdesc') or ''} {row.get('bdesc_old') or ''}".upper()
         p = {"p": str(row["p"]), "location": " ".join(str(row["loc"]).upper().split()),
@@ -137,6 +143,223 @@ def phl_records_by_location(client, locations):
             p.update(type=CONDO if cat == "SINGLE FAMILY" and condo else PHL_RESIDENTIAL[cat], rec=phl_record(row))
         out.append(p)
     return out
+
+
+# ---- the second try: same house number and street name, in the listing's ZIP, whatever the direction or suffix -----
+#
+# Publishers print some addresses differently from the assessor: a direction the city does not use ("4815 E Howell
+# St" is 4815 HOWELL ST) or one they leave out ("5219 Roosevelt Blvd" is 5219 E ROOSEVELT BLVD), another suffix
+# ("5502 Belmar Ter" is 5502 BELMAR ST), a range ("5116-18 Wakefield St", "1001 13 Chestnut St" is 1001-13 CHESTNUT
+# ST). For an address the exact query does not find in the listing's ZIP, two more queries ask for the parcels in that
+# ZIP with the same house number (or a range starting with it), and for the ZIP's streets of the same name with their
+# ranges of house numbers. phl_pick_near keeps a location only when nothing else in the ZIP could be the home (see
+# there). A wrong match prices the wrong home, so anything less certain is no match.
+
+PHL_DIRS = {"N", "S", "E", "W", "NE", "NW", "SE", "SW"}
+PHL_SUFFIXES = {"ST", "AVE", "RD", "LN", "DR", "PL", "BLVD", "SQ", "TER", "WAY", "CT", "CIR", "PIKE", "WALK", "PKWY",
+                "PLZ", "MEWS", "CRESCENT", "CRES", "ALY", "MALL", "HTS", "PATH", "ROW", "PIER", "HWY", "EXPY", "TPKE",
+                "LOOP", "PARK", "TRL", "OVAL", "CLOSE"}
+PHL_NEAR_NUMBER = re.compile(r"[0-9]{1,6}[A-Z]?")
+PHL_NEAR_CORE = re.compile(r"[0-9A-Z]{1,30}(?: [0-9A-Z]{1,30}){0,5}")
+PHL_ZIP = re.compile(r"[0-9]{5}")
+PHL_NEAR_SQL = " ".join(("""
+select parcel_number p, location loc, unit, zip_code zip, category_code_description cat,
+       ST_Y(the_geom) lat, ST_X(the_geom) lng, """ + PHL_FIELDS + """
+from opa_properties_public
+where {conditions}
+""").split())
+# every street of a name in a ZIP, and the ranges of house numbers on it ("207-09"; NULL for a single number)
+PHL_STREETS_SQL = ("select distinct zip_code zip, regexp_replace(location, '^[^ ]+ ', '') street, "
+                   "case when location ~ '^[0-9]+-[0-9]+ ' then split_part(location, ' ', 1) end span "
+                   "from opa_properties_public where {conditions}")
+PHL_NEAR_CHUNK = 40            # addresses per query: ~3.5 kB of URL
+
+
+def phl_street_core(street):
+    """The street name without its direction and suffix: "S 21ST ST" -> "21ST", "E ROOSEVELT BLVD" -> "ROOSEVELT",
+    "SOUTH ST" -> "SOUTH". A one-word name keeps its word ("ST" stays "ST")."""
+    words = street.split()
+    if len(words) > 1 and words[0] in PHL_DIRS:
+        words = words[1:]
+    if len(words) > 1 and words[-1] in PHL_SUFFIXES:
+        words = words[:-1]
+    return " ".join(words)
+
+
+def phl_near_ask(key, address):
+    """What the second try asks for a listing_analysis.normalize_address key: {"number", "end" (a range's second
+    number, or ""), "street" (as phl_location prints it, without the number), "core"}; None when any part falls
+    outside the allowed characters. The range's second number comes from the listing's text ("5116-18 Wakefield St";
+    normalize_address keeps the first) or from a bare number before the street's name ("1001 13 Chestnut St")."""
+    loc = phl_location(key)
+    if not loc:
+        return None
+    number, _, street = loc.partition(" ")
+    m = re.match(r"\s*0*" + re.escape(number) + r"-(\d{1,4})\b", str(address or "").upper())
+    end = m.group(1) if m else ""
+    words = street.split()
+    bare = re.fullmatch(r"(\d{1,2})(?:ST|ND|RD|TH)", words[0]) if len(words) > 2 else None
+    if bare and words[1] not in PHL_DIRS | PHL_SUFFIXES and str(address or "").upper().split()[1:2] == [bare.group(1)]:
+        end, street = end or bare.group(1), " ".join(words[1:])     # "1001 13 CHESTNUT ST": a range, 1001-13
+    core = phl_street_core(street)
+    if not (PHL_NEAR_NUMBER.fullmatch(number) and PHL_NEAR_CORE.fullmatch(core) and PHL_LOCATION_OK.fullmatch(f"1 {street}")
+            and (not end or end.isdigit()) and core not in PHL_DIRS | PHL_SUFFIXES):
+        return None
+    return {"number": number, "end": end, "street": street, "core": core}
+
+
+def _near_check(asks):
+    """(number, core, zip) or (core, zip) tuples, each part checked against its pattern; ValueError otherwise."""
+    for ask in asks:
+        *number, core, zip_code = ask
+        if (any(not isinstance(n, str) or not PHL_NEAR_NUMBER.fullmatch(n) for n in number)
+                or not isinstance(core, str) or not PHL_NEAR_CORE.fullmatch(core)
+                or not isinstance(zip_code, str) or not PHL_ZIP.fullmatch(zip_code)):
+            raise ValueError("refusing an address outside the allowed characters")
+
+
+def phl_records_near(client, asks):
+    """Parcels in a ZIP whose location starts with a house number (or a range starting with it), for
+    [(number, core, zip)] (the core is only checked: phl_pick_near chooses the street), one Carto query. Same output as
+    phl_records_by_location. Every part is checked against its pattern first (ValueError), so nothing else reaches the
+    query, and none of them can hold a quote or a LIKE wildcard."""
+    asks = list(asks)
+    if not asks:
+        return []
+    _near_check(asks)
+    conditions = " or ".join(sorted({f"(zip_code = '{z}' and (location like '{n} %' or location like '{n}-%'))"
+                                     for n, c, z in asks}))
+    return _phl_parcels(client.get_json(PHL_API, {"q": PHL_NEAR_SQL.format(conditions=conditions)}).get("rows"))
+
+
+def phl_streets_near(client, asks):
+    """Every street (without house number) in a ZIP whose name contains a given name, with the ranges of house numbers
+    on it, for [(core, zip)], one query: {zip: {street: {"207-09", ...}}}. A ZIP with no such street is absent. Checked
+    like phl_records_near; an unreadable row raises FetchError (never read as "no such street")."""
+    asks = list(asks)
+    if not asks:
+        return {}
+    _near_check(asks)
+    conditions = " or ".join(sorted({f"(zip_code = '{z}' and location like '%{c}%')" for c, z in asks}))
+    rows = client.get_json(PHL_API, {"q": PHL_STREETS_SQL.format(conditions=conditions)}).get("rows")
+    if not isinstance(rows, list):
+        raise FetchError("opa_properties_public: unexpected response")
+    out = {}
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("street"), str) or not row["street"].strip()
+                or not isinstance(row.get("zip"), str) or not PHL_ZIP.fullmatch(row["zip"].strip()[:5])
+                or not (row.get("span") is None or isinstance(row["span"], str))):
+            raise FetchError("opa_properties_public: unreadable street row")
+        spans = out.setdefault(row["zip"].strip()[:5], {}).setdefault(" ".join(row["street"].upper().split()), set())
+        if row.get("span"):
+            spans.add(row["span"].strip())
+    return out
+
+
+def one_letter_off(a, b):
+    """True when two street names of letters (and spaces) differ by exactly one letter added or dropped, past the first
+    letter, in names of 5+ letters with no one-letter word: "VICE ADMIRAL" / "VICE ADMIRALS", "BONAFFON" /
+    "BONNAFFON". Never a changed letter (CLIFTON and CLINTON, HARMER and HARPER are real street pairs), never digits
+    (21ST and 31ST are different streets), never a trailing direction (CENTENNIAL SQ E / N)."""
+    if (a == b or a[:1] != b[:1] or min(len(a), len(b)) < 5 or not re.fullmatch(r"[A-Z ]+", a + b)
+            or any(len(w) == 1 for w in a.split() + b.split())):
+        return False
+    short, long_ = sorted((a, b), key=len)
+    if len(long_) - len(short) != 1:
+        return False
+    i = next((k for k, (x, y) in enumerate(zip(short, long_)) if x != y), len(short))
+    return i > 0 and short[i:] == long_[i + 1:]
+
+
+def _span(number):
+    """(first, last) house numbers of a range "207-09" -> (207, 209); None for anything else."""
+    m = re.fullmatch(r"(\d+)-(\d+)", number)
+    if not m:
+        return None
+    a, b = m.groups()
+    last = int(a[:max(len(a) - len(b), 0)] + b)
+    return (int(a), last) if last > int(a) else None
+
+
+def _covers(number, n):
+    """True when the range `number` holds house number n on its side of the street (first < n <= last, same parity)."""
+    s = _span(number)
+    return bool(s) and s[0] < n <= s[1] and (n - s[0]) % 2 == 0
+
+
+def phl_pick_near(ask, zip_code, parcels, streets):
+    """What the second try found for one listing in its ZIP: {"parcels": the home's parcels or [], "rival": True when
+    anything in the ZIP could be the home (or the street list is unknown), "street": True when the listing's street,
+    as printed, exists in the ZIP, "similar": True when anything in the ZIP at that number (or a range holding it)
+    stands on a street of the listing's name or one letter off it, even one the pick may not use}.
+
+    Candidates: locations in the ZIP on a street whose name without direction and suffix is the listing's (or, only
+    when no street of the listing's name exists in the ZIP, one letter off it: one_letter_off) at the listing's house
+    number, a range starting with it, or a range holding it (207-09 holds 209; from `streets`). The home is taken
+    only when exactly ONE candidate location exists and it is the listing's number (or the listing's own range; a
+    range starting with the listing's number is marked "span", never priced), and, when it is printed differently from
+    the listing's street: the listing's street does not exist in the ZIP, and the ZIP has only one street of that name
+    (else N 22nd vs S 22nd, St vs Ave: which one?). `streets` is phl_streets_near's answer for the ZIP (None when
+    unknown: nothing is taken)."""
+    out = {"parcels": [], "rival": True, "street": False, "similar": True}
+    if streets is None:
+        return out
+    number, end, core = ask["number"], ask["end"], ask["core"]
+    out["street"] = ask["street"] in streets
+    named = {s for s in streets if phl_street_core(s) == core}
+    near_named = set() if named else {s for s in streets if one_letter_off(phl_street_core(s), core)}
+    ok_street = named or near_named
+    at = [p for p in parcels if isinstance(p, dict) and p.get("location") and (p.get("zip") or "")[:5] == zip_code
+          and p["location"].partition(" ")[2] in ok_street
+          and re.fullmatch(re.escape(number) + r"(?:-\d+)?", p["location"].partition(" ")[0])]
+    rivals = {p["location"] for p in at}
+    if number.isdigit():
+        rivals |= {f"{r} {s}" for s in ok_street for r in streets[s] if _covers(r, int(number))}
+    out["rival"] = bool(rivals)
+    similar = {s for s in streets if phl_street_core(s) == core or one_letter_off(phl_street_core(s), core)}
+    out["similar"] = bool(rivals) or any(
+        (p.get("zip") or "")[:5] == zip_code and p["location"].partition(" ")[2] in similar
+        and re.fullmatch(re.escape(number) + r"(?:-\d+)?", p["location"].partition(" ")[0])
+        for p in parcels if isinstance(p, dict) and p.get("location")) or (number.isdigit() and any(
+            _covers(r, int(number)) for s in similar for r in streets[s]))
+    home = f"{number}-{end}" if end else number
+    own = {loc for loc in rivals
+           if loc.partition(" ")[0] == home or (not end and re.fullmatch(re.escape(number) + r"-\d+", loc.partition(" ")[0]))}
+    if len(rivals) != 1 or len(own) != 1:
+        return out
+    loc = own.pop()
+    street = loc.partition(" ")[2]
+    if street != ask["street"] and (out["street"] or len({s for s in streets if phl_street_core(s) == phl_street_core(street)}) > 1):
+        return out
+    span = loc.partition(" ")[0] != home
+    out["parcels"] = [{**p, "span": True} if span else p for p in at if p["location"] == loc]
+    return out
+
+
+def phl_near_lookup(client, items):
+    """The second try for [(phl_near_ask answer, ZIP)]: one phl_pick_near answer per item, from two queries (the
+    parcels at the house numbers, the streets of those names with their ranges). The street list must name every
+    street a found parcel of a matching name stands on; when it does not, it cannot be trusted to say what else is in
+    the ZIP, and FetchError is raised (nothing is cached; the next build asks again)."""
+    items = list(items)
+    if not items:
+        return []
+    found = phl_records_near(client, sorted({(a["number"], a["core"], z) for a, z in items}))
+    cores = {}
+    for a, z in items:
+        cores.setdefault(z, set()).add(a["core"])
+    named = set()            # (street, its name, ZIP) of every found parcel on a street of a listing's name, or one letter off
+    for p in found:
+        street = p["location"].partition(" ")[2]
+        core = phl_street_core(street)
+        if (p["zip"] in cores and PHL_NEAR_CORE.fullmatch(core)
+                and any(core == c or one_letter_off(core, c) for c in cores[p["zip"]])):
+            named.add((street, core, p["zip"]))
+    streets = phl_streets_near(client, sorted({(c, z) for z, cs in cores.items() for c in cs}
+                                              | {(c, z) for _, c, z in named}))
+    if any(street not in streets.get(z, {}) for street, _, z in named):
+        raise FetchError("opa_properties_public: street list incomplete")
+    return [phl_pick_near(a, z, found, streets.get(z)) for a, z in items]
 
 
 def harvest_philadelphia(ctx, report, city="philadelphia"):
@@ -333,7 +556,9 @@ CITIES = {
         "harvest": harvest_philadelphia, "features": philadelphia_features, "spec": PHL_SPEC,
         # current listings whose home has not sold within the stored sales: its record, looked up by street address
         # (and its position, for a listing whose publisher gave none)
-        "by_address": {"location": phl_location, "fetch": phl_records_by_location, "chunk": PHL_LOCATION_CHUNK},
+        "by_address": {"location": phl_location, "fetch": phl_records_by_location, "chunk": PHL_LOCATION_CHUNK,
+                       # the second try, for an address the exact query does not find in the listing's ZIP
+                       "near_ask": phl_near_ask, "near": phl_near_lookup, "near_chunk": PHL_NEAR_CHUNK},
         "bounds": PHL_BOUNDS,     # a position from the city's records outside this box is not used for a pin
         "jobs": [("Property characteristics", "City of Philadelphia, OPA property records (opa_properties_public)",
                   harvest_philadelphia),

@@ -414,8 +414,22 @@ class FakeCarto:
         if self.fail:
             raise FetchError("phl.carto.com failed after 2 attempts: URLError")
         import re
-        inside = re.search(r"location in \((.*)\)$", params["q"]).group(1)
-        return {"rows": [r for loc in re.findall(r"'([^']*)'", inside) for r in self.parcels.get(loc, [])]}
+        q = params["q"]
+        exact = re.search(r"location in \((.*)\)$", q)
+        if exact:
+            return {"rows": [r for loc in re.findall(r"'([^']*)'", exact.group(1)) for r in self.parcels.get(loc, [])]}
+        like = lambda pat, text: re.fullmatch(".*".join(map(re.escape, pat.split("%"))), text) is not None
+        rows = [r for rs in self.parcels.values() for r in rs]
+        conds = re.findall(r"\(zip_code = '(\d{5})' and \(?location like '([^']*)'(?: or location like '([^']*)')?\)?\)", q)
+        hit = [r for r in rows if any(r["zip"] == z and (like(a, r["loc"]) or (b and like(b, r["loc"]))) for z, a, b in conds)]
+        if q.startswith("select distinct"):           # PHL_STREETS_SQL
+            span = lambda loc: loc.partition(" ")[0] if re.fullmatch(r"\d+-\d+", loc.partition(" ")[0]) else None
+            return {"rows": [{"zip": z, "street": s, "span": n} for z, s, n in
+                             sorted({(r["zip"], r["loc"].partition(" ")[2], span(r["loc"])) for r in hit}, key=str)]}
+        return {"rows": hit}
+
+    def exact(self):
+        return [q for q in self.queries if "location in (" in q]
 
 
 class RootedStore(FakeStore):
@@ -452,7 +466,7 @@ class AddressLookupTests(unittest.TestCase):
             phl_records_by_location(client, ["1 MAIN ST') OR ('1'='1"])
         self.assertEqual(client.queries, [])
         recs = self.records(client, ["1 Main St'); DROP TABLE opa_properties_public;--", "100 Main Street, Philadelphia, PA 19125"])
-        self.assertEqual(len(client.queries), 1)
+        self.assertEqual(len(client.exact()), 1)
         q = client.queries[0]
         self.assertIn("location in ('100 MAIN ST')", q)
         self.assertNotIn("DROP", q)
@@ -466,7 +480,7 @@ class AddressLookupTests(unittest.TestCase):
         client = FakeCarto({"5 OAK ST": [opa_row("P5", "5 OAK ST")]})
         addresses = [f"{n} Oak Street, Philadelphia, PA 19134" for n in range(1, 251)] + ["5 Oak St, Philadelphia, PA 19134"]
         recs = self.records(client, addresses)
-        self.assertEqual(len(client.queries), 3)                     # 250 distinct addresses, 100 per query
+        self.assertEqual(len(client.exact()), 3)                     # 250 distinct addresses, 100 per query
         sale, record = recs.match("5 Oak St, Philadelphia, PA 19134")
         self.assertIsNone(sale)
         self.assertEqual((record["sqft"], record["form"], record["type"]), ("1100", "Row", "Single family"))
@@ -487,7 +501,8 @@ class AddressLookupTests(unittest.TestCase):
         self.assertEqual(recs.why_not("7 Elm St"), "several")
         self.assertEqual(recs.why_not("9 Ash St #2"), "record_condo")
         self.assertEqual(recs.why_not("9 Ash St"), "record_condo")                    # the building's units
-        self.assertEqual(recs.why_not("11 Fir St"), "no_record")                       # homes, but which unit?
+        self.assertEqual(recs.why_not("11 Fir St"), "several")                         # homes, but which unit?
+        self.assertEqual(recs.why_not("11 Fir St #3"), "no_unit")                      # a unit the building has not
         self.assertEqual(recs.why_not("40 Nowhere St"), "no_record")                   # never looked up
         lot = self.records(FakeCarto({"1 LOT ST": [opa_row("V1", "1 LOT ST", cat="VACANT LAND")]}), ["1 Lot St"])
         self.assertEqual(lot.why_not("1 Lot St"), "not_home")
@@ -559,6 +574,326 @@ class AddressLookupTests(unittest.TestCase):
         self.assertIsNone(lc.model_features(cfg, None, {k: v for k, v in rec.items() if k != "type"}, self.today))
 
 
+class NearLookupTests(unittest.TestCase):
+    """The second try: an address the exact query misses, found by house number and street name in the listing's ZIP."""
+    setUp, tearDown, records = AddressLookupTests.setUp, AddressLookupTests.tearDown, AddressLookupTests.records
+
+    def test_a_direction_the_city_does_not_use_or_leaves_out(self):
+        client = FakeCarto({
+            "4815 HOWELL ST": [opa_row("H1", "4815 HOWELL ST", zip_code="19135")],
+            "5219 E ROOSEVELT BLVD": [opa_row("R1", "5219 E ROOSEVELT BLVD", zip_code="19124")],
+            "1421 S 21ST ST": [opa_row("S1", "1421 S 21ST ST", zip_code="19146")],
+            "1421 N 21ST ST": [opa_row("N1", "1421 N 21ST ST", zip_code="19121")],
+        })
+        recs = self.records(client, ["4815 E  Howell St, Philadelphia, PA 19135", "5219 Roosevelt Blvd, Philadelphia, PA 19124",
+                                     ("1421 21st Street, Philadelphia, PA 19146", "19146"), "1421 21st Street"])
+        self.assertEqual(recs.match("4815 E  Howell St, Philadelphia, PA 19135")[1]["type"], "Single family")
+        self.assertIsNotNone(recs.match("5219 Roosevelt Blvd, Philadelphia, PA 19124")[1])
+        self.assertIsNotNone(recs.match("1421 21st Street, Philadelphia, PA 19146")[1])   # the ZIP picks S 21st
+        self.assertEqual(recs.match("1421 21st Street"), (None, None))                    # no ZIP: N or S? no match
+        self.assertEqual(recs.position("4815 E Howell St, Philadelphia, PA 19135"), (39.99, -75.12))   # a pin too
+        self.assertIsNone(recs.position("4815 E Howell St, Philadelphia, PA 19111"))
+        near = [q for q in client.queries if "location in (" not in q]
+        self.assertTrue(near and all("zip_code = '" in q for q in near))
+        self.assertNotIn("1421 21ST", " ".join(near))                                      # no ZIP: never asked
+
+    def test_another_suffix_or_one_letter_off(self):
+        client = FakeCarto({
+            "5502 BELMAR ST": [opa_row("B1", "5502 BELMAR ST", zip_code="19143")],
+            "3006 VICE ADMIRALS WAY": [opa_row("V1", "3006 VICE ADMIRALS WAY", zip_code="19125")],
+            "2536 BONNAFFON ST": [opa_row("O1", "2536 BONNAFFON ST", zip_code="19142")],
+        })
+        recs = self.records(client, ["5502 Belmar Ter, Philadelphia, PA 19143", "3006 Vice Admiral Way, Philadelphia, PA 19125",
+                                     "2536 Bonaffon St, Philadelphia, PA 19142"])
+        for a in ("5502 Belmar Ter, Philadelphia, PA 19143", "3006 Vice Admiral Way, Philadelphia, PA 19125",
+                  "2536 Bonaffon St, Philadelphia, PA 19142"):
+            self.assertIsNotNone(recs.match(a)[1], a)
+        from engine.characteristics import one_letter_off
+        self.assertFalse(one_letter_off("21ST", "31ST"))          # digits: another street
+        self.assertFalse(one_letter_off("ELM", "ELMS"))           # too short to tell
+        self.assertFalse(one_letter_off("MASTER", "FASTER"))      # the first letter must agree
+        self.assertFalse(one_letter_off("BONAFFON", "BONNAFFONS"))
+        self.assertFalse(one_letter_off("CLIFTON", "CLINTON"))     # a changed letter: real street pairs
+        self.assertFalse(one_letter_off("HARMER", "HARPER"))
+        self.assertFalse(one_letter_off("CENTENNIAL SQ E", "CENTENNIAL SQ"))   # a trailing direction is not spelling
+        self.assertFalse(one_letter_off("CENTENNIAL SQ E", "CENTENNIAL SQ N"))
+        self.assertTrue(one_letter_off("VICE ADMIRAL", "VICE ADMIRALS"))
+
+    def test_never_crosses_to_another_street(self):
+        client = FakeCarto({
+            # both a Windsor St and a Windsor Ave answer at 5909 in the ZIP: which one?
+            "5909 WINDSOR ST": [opa_row("W1", "5909 WINDSOR ST", zip_code="19143")],
+            "5909 WINDSOR PL": [opa_row("W2", "5909 WINDSOR PL", zip_code="19143")],
+            # the listing's own street (Oak Ave) exists in the ZIP: 12 Oak St is a different home
+            "12 OAK ST": [opa_row("K1", "12 OAK ST", zip_code="19134")],
+            "14 OAK AVE": [opa_row("K2", "14 OAK AVE", zip_code="19134")],
+            # one letter off, but the listing's spelling is a street of its own in the ZIP
+            "20 MAPLES ST": [opa_row("M1", "20 MAPLES ST", zip_code="19134")],
+            "22 MAPLE ST": [opa_row("M2", "22 MAPLE ST", zip_code="19134")],
+            # the right street and number, in another ZIP
+            "30 BIRCH ST": [opa_row("Z1", "30 BIRCH ST", zip_code="19125")],
+        })
+        recs = self.records(client, ["5909 Windsor Ave, Philadelphia, PA 19143", "12 Oak Ave, Philadelphia, PA 19134",
+                                     "20 Maple St, Philadelphia, PA 19134", "30 W Birch St, Philadelphia, PA 19134"])
+        for a in ("5909 Windsor Ave, Philadelphia, PA 19143", "12 Oak Ave, Philadelphia, PA 19134",
+                  "20 Maple St, Philadelphia, PA 19134", "30 W Birch St, Philadelphia, PA 19134"):
+            self.assertEqual(recs.match(a), (None, None), a)
+            self.assertEqual(recs.why_not(a), "no_record", a)
+            self.assertIsNone(recs.position(a), a)
+
+    def test_ranges(self):
+        client = FakeCarto({
+            "5116-18 WAKEFIELD ST": [opa_row("G1", "5116-18 WAKEFIELD ST", zip_code="19144", cat="MULTI FAMILY")],
+            "1001-13 CHESTNUT ST": [opa_row("C1", "1001-13 CHESTNUT ST", unit="601E", zip_code="19107", bdesc="RES CONDO 5+ STY"),
+                                    opa_row("C2", "1001-13 CHESTNUT ST", unit="602E", zip_code="19107", bdesc="RES CONDO 5+ STY")],
+            "2342-44 E CUMBERLAND ST": [opa_row("U1", "2342-44 E CUMBERLAND ST", zip_code="19125", cat="MULTI FAMILY")],
+            "3029-33 JANNEY ST": [opa_row("J1", "3029-33 JANNEY ST", zip_code="19134")],
+        })
+        recs = self.records(client, ["5116-18 Wakefield St, Philadelphia, PA 19144", "1001 13 Chestnut St #601E Philadelphia, PA 19107",
+                                     "2342 E Cumberland St Philadelphia, PA 19125", "3029-31 Janney St, Philadelphia, PA 19134"])
+        self.assertEqual(recs.match("5116-18 Wakefield St, Philadelphia, PA 19144")[1]["type"], "Multi-family")
+        self.assertEqual(recs.why_not("1001 13 Chestnut St #601E Philadelphia, PA 19107"), "record_condo")
+        self.assertEqual(recs.match("1001 13 Chestnut St #601E Philadelphia, PA 19107"), (None, None))
+        # 2342 lies under 2342-44, which may hold more than the listed home: never priced, whatever the kinds
+        cumberland = "2342 E Cumberland St Philadelphia, PA 19125"
+        self.assertEqual(recs.match(cumberland), (None, None))
+        self.assertEqual(recs.why_not(cumberland), "span")
+        self.assertIsNotNone(recs.position(cumberland))                   # ... but it still gives a pin
+        self.assertEqual(recs.match("3029-31 Janney St, Philadelphia, PA 19134"), (None, None))   # another range
+
+    def test_the_street_named_south_and_garbage(self):
+        client = FakeCarto({"2002 SOUTH ST": [opa_row("S2", "2002 SOUTH ST", zip_code="19146", cat="MIXED USE")],
+                            "1601-03 S 2ND ST": [opa_row("D1", "1601-03 S 2ND ST", zip_code="19148")]})
+        recs = self.records(client, ["2002 South St Philadelphia, PA 19146", "1601 S 03 S 2nd St Philadelphia, PA 19148"])
+        self.assertIn("'2002 SOUTH ST'", client.queries[0])                 # found by the exact query
+        self.assertEqual(recs.why_not("2002 South St Philadelphia, PA 19146"), "not_home")
+        self.assertEqual(recs.match("1601 S 03 S 2nd St Philadelphia, PA 19148"), (None, None))
+        self.assertEqual(recs.why_not(", Philadelphia, PA 19134"), "no_address")
+        self.assertEqual(recs.why_not("[Address not provided], Philadelphia, PA 19134"), "no_address")
+
+    def test_hostile_text_never_reaches_the_second_query(self):
+        from engine.characteristics import phl_records_near, phl_streets_near
+        client = FakeCarto()
+        for bad in [("1", "OAK%", "19134"), ("1", "OAK", "1913'"), ("1 OR 1", "OAK", "19134"), ("1", "O_K", "19134"),
+                    ("1", "OAK') or ('1'='1", "19134")]:
+            with self.assertRaises(ValueError):
+                phl_records_near(client, [bad])
+            if bad[0] == "1":
+                with self.assertRaises(ValueError):
+                    phl_streets_near(client, [bad[1:]])
+        self.assertEqual(client.queries, [])
+        client = FakeCarto({"4815 HOWELL ST": [opa_row("H1", "4815 HOWELL ST", zip_code="19135")]})
+        recs = self.records(client, [("9 E Howell St", "1913'"), "4815 E Howell St, Philadelphia, PA 19135"])
+        self.assertIsNotNone(recs.match("4815 E Howell St, Philadelphia, PA 19135")[1])   # one bad ZIP stops nothing
+        self.assertNotIn("1913'", " ".join(client.queries))
+
+    def test_the_answer_is_cached_by_zip_and_a_failure_is_asked_again(self):
+        client = FakeCarto({"4815 HOWELL ST": [opa_row("H1", "4815 HOWELL ST", zip_code="19135")]})
+        self.records(client, ["4815 E Howell St, Philadelphia, PA 19135"])
+        cached = json.loads(Path(self.tmp.name, "_lookups", "philadelphia_address_records.json").read_text())["addresses"]
+        self.assertEqual([p["p"] for p in cached["4815 E HOWELL ST"]["near"]["19135"]["parcels"]], ["H1"])
+        again = FakeCarto(fail=True)
+        recs = self.records(again, ["4815 E Howell St, Philadelphia, PA 19135"], log=self.fail)
+        self.assertEqual(again.queries, [])
+        self.assertIsNotNone(recs.match("4815 E Howell St, Philadelphia, PA 19135")[1])
+
+        class NearFails(FakeCarto):
+            def get_json(self, url, params, headers=None):
+                if "location in (" not in params["q"]:
+                    from engine.http import FetchError
+                    raise FetchError("phl.carto.com failed")
+                return super().get_json(url, params, headers)
+        logs = []
+        recs = self.records(NearFails({}), ["9 E Howell St, Philadelphia, PA 19135"], log=logs.append)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(recs.match("9 E Howell St, Philadelphia, PA 19135"), (None, None))
+        cached = json.loads(Path(self.tmp.name, "_lookups", "philadelphia_address_records.json").read_text())["addresses"]
+        self.assertNotIn("near", cached["9 E HOWELL ST"])               # not answered: asked again next time
+
+
+class NearAuditTests(unittest.TestCase):
+    """The audit's findings: every way the second try could take a wrong parcel, and the guard against each."""
+    setUp, tearDown, records = AddressLookupTests.setUp, AddressLookupTests.tearDown, AddressLookupTests.records
+
+    def cached(self):
+        path = Path(self.tmp.name, "_lookups", "philadelphia_address_records.json")
+        return json.loads(path.read_text())["addresses"] if path.exists() else {}
+
+    def loudon(self):
+        # 19120 has 111 E and 111 W Loudon St; the E parcel is absent from the answers
+        return {"111 W LOUDON ST": [opa_row("W1", "111 W LOUDON ST", zip_code="19120")],
+                "113 E LOUDON ST": [opa_row("E3", "113 E LOUDON ST", zip_code="19120")]}
+
+    def test_1_a_street_list_that_cannot_be_read_takes_nothing_and_caches_nothing(self):
+        address = "111 E Loudon St, Philadelphia, PA 19120"
+        recs = self.records(FakeCarto(self.loudon()), [address])                     # a good answer: E and W, refused
+        self.assertEqual(recs.match(address), (None, None))
+        for bad in ({"rows": []}, {"rows": [{"zipcode": "x"}]}, {"rows": [{"zip": 19120, "street": "W LOUDON ST"}]},
+                    {"rows": None}, ["x"]):
+            class Bad(FakeCarto):
+                def get_json(self, url, params, headers=None, bad=bad):
+                    if params["q"].startswith("select distinct"):
+                        self.queries.append(params["q"])
+                        return bad
+                    return super().get_json(url, params, headers)
+            self.tmp.cleanup(); self.tmp = tempfile.TemporaryDirectory(); self.store = RootedStore(self.tmp.name)
+            logs = []
+            recs = self.records(Bad(self.loudon()), [address], log=logs.append)
+            self.assertEqual(recs.match(address), (None, None), bad)
+            self.assertEqual(len(logs), 1, bad)
+            self.assertNotIn("near", self.cached().get("111 E LOUDON ST", {}), bad)  # asked again next time
+
+    def test_1_parcel_rows_that_cannot_be_read_raise(self):
+        from engine.characteristics import _phl_parcels
+        from engine.http import FetchError
+        for rows in ([1], [None], [{"p": None, "loc": "1 A ST"}], [{"p": "1", "loc": 5}], [{"p": "1", "loc": " "}]):
+            with self.assertRaises(FetchError):
+                _phl_parcels(rows)
+
+        class Garbage(FakeCarto):
+            def get_json(self, url, params, headers=None):
+                if "location in (" not in params["q"]:
+                    self.queries.append(params["q"])
+                    return {"rows": [1, None, {"p": None}]}
+                return super().get_json(url, params, headers)
+        logs = []
+        self.records(Garbage({}), ["4815 E Howell St, Philadelphia, PA 19135"], log=logs.append)
+        self.assertEqual(len(logs), 1)
+        self.assertNotIn("near", self.cached()["4815 E HOWELL ST"])             # not cached as "no match"
+
+    def test_2_a_range_on_the_other_side_holding_the_number_is_a_rival(self):
+        client = FakeCarto({"209 E TABOR RD": [opa_row("T1", "209 E TABOR RD", zip_code="19120")],
+                            "207-09 W TABOR RD": [opa_row("T2", "207-09 W TABOR RD", zip_code="19120")],
+                            "316 E CLARKSON AVE": [opa_row("C1", "316 E CLARKSON AVE", zip_code="19120")],
+                            "312-18 W CLARKSON AVE": [opa_row("C2", "312-18 W CLARKSON AVE", zip_code="19120")],
+                            "315-17 W CLARKSON AVE": [opa_row("C3", "315-17 W CLARKSON AVE", zip_code="19120")]})
+        recs = self.records(client, ["209 Tabor Rd, Philadelphia, PA 19120", "316 Clarkson Ave, Philadelphia, PA 19120"])
+        self.assertEqual(recs.match("209 Tabor Rd, Philadelphia, PA 19120"), (None, None))
+        self.assertEqual(recs.match("316 Clarkson Ave, Philadelphia, PA 19120"), (None, None))
+        from engine.characteristics import _covers
+        self.assertTrue(_covers("207-09", 209))
+        self.assertTrue(_covers("312-18", 316))
+        self.assertFalse(_covers("315-17", 316))       # the other side of the street
+        self.assertFalse(_covers("207-09", 207))       # its own first number: a range starting with it
+
+    def test_4_a_differently_printed_street_is_refused_when_the_zip_has_two_of_that_name(self):
+        # 50 Mill St: the city has only 50 W MILL ST, but 19120 also has an E Mill St: which one is it?
+        client = FakeCarto({"50 W MILL ST": [opa_row("M1", "50 W MILL ST", zip_code="19120")],
+                            "12 E MILL ST": [opa_row("M2", "12 E MILL ST", zip_code="19120")],
+                            "60 DALE AVE": [opa_row("D1", "60 DALE AVE", zip_code="19120")],
+                            "14 DALE ST": [opa_row("D2", "14 DALE ST", zip_code="19120")]})
+        recs = self.records(client, ["50 Mill St, Philadelphia, PA 19120", "60 Dale Ter, Philadelphia, PA 19120"])
+        self.assertEqual(recs.match("50 Mill St, Philadelphia, PA 19120"), (None, None))
+        self.assertEqual(recs.match("60 Dale Ter, Philadelphia, PA 19120"), (None, None))   # Dale Ave or Dale St?
+
+    def test_5_a_match_far_from_the_publishers_coordinates_is_refused(self):
+        client = FakeCarto({"4815 HOWELL ST": [opa_row("H1", "4815 HOWELL ST", zip_code="19135", lat=40.0157, lng=-75.0592)],
+                            "4817 HOWELL ST": [opa_row("H2", "4817 HOWELL ST", zip_code="19135", lat=None, lng=None)]})
+        a, b = "4815 E Howell St, Philadelphia, PA 19135", "4817 E Howell St, Philadelphia, PA 19135"
+        recs = self.records(client, [a, b])
+        self.assertIsNotNone(recs.match(a, point=(40.0158, -75.0593))[1])          # ~15 m
+        self.assertIsNotNone(recs.match(a)[1])                                     # no coordinates: no check
+        self.assertEqual(recs.match(a, point=(40.0175, -75.0592)), (None, None))   # ~200 m
+        self.assertEqual(recs.why_not(a, point=(40.0175, -75.0592)), "no_record")
+        self.assertEqual(recs.match(b, point=(40.0158, -75.0593)), (None, None))   # the parcel has no position
+        self.assertIsNotNone(recs.match(b)[1])
+
+    def test_5_an_exact_parcel_in_another_zip(self):
+        client = FakeCarto({
+            # Gates St runs through 19127 and 19128; 252 is 19128 to the city, 19127 to the publisher
+            "252 GATES ST": [opa_row("G1", "252 GATES ST", zip_code="19128", lat=40.0301, lng=-75.2201)],
+            "200 GATES ST": [opa_row("G2", "200 GATES ST", zip_code="19127")],
+            # 1317 N 22nd St is in 19121; the listing's ZIP, 19146, holds 1317 S 22ND ST and no N 22nd St
+            "1317 N 22ND ST": [opa_row("N1", "1317 N 22ND ST", zip_code="19121")],
+            "1317 S 22ND ST": [opa_row("S1", "1317 S 22ND ST", zip_code="19146")],
+            # 9 Fern St: in 19111 to the city; the listing's ZIP has no Fern St at all
+            "9 FERN ST": [opa_row("F1", "9 FERN ST", zip_code="19111")],
+        })
+        gates, north, fern = ("252 Gates St, Philadelphia, PA 19127", "1317 N 22nd St, Philadelphia, PA 19146",
+                              "9 Fern St, Philadelphia, PA 19134")
+        recs = self.records(client, [gates, north, fern])
+        self.assertIsNotNone(recs.match(gates)[1])
+        self.assertIsNotNone(recs.match(gates, point=(40.0302, -75.2202))[1])
+        self.assertEqual(recs.match(gates, point=(40.0401, -75.2201)), (None, None))   # 1 km away
+        self.assertEqual(recs.match(north), (None, None))
+        self.assertEqual(recs.why_not(north), "no_record")
+        self.assertEqual(recs.match(fern), (None, None))
+        self.assertIsNotNone(recs.match("252 Gates St")[1])                             # no ZIP given: as before
+
+    def test_6_a_range_the_listing_did_not_give_is_never_priced(self):
+        client = FakeCarto({"2020-24 N BAMBREY ST": [opa_row("B1", "2020-24 N BAMBREY ST", zip_code="19121", cat="MULTI FAMILY")]})
+        recs = self.records(client, ["2020 N Bambrey St, Philadelphia, PA 19121"])
+        self.assertEqual(recs.match("2020 N Bambrey St, Philadelphia, PA 19121"), (None, None))
+        self.assertEqual(recs.why_not("2020 N Bambrey St, Philadelphia, PA 19121"), "span")
+
+
+class ExactNearCoordinatesTests(unittest.TestCase):
+    """Exact matches against the publisher's coordinates: checked only when both positions are known."""
+    setUp, tearDown, records = AddressLookupTests.setUp, AddressLookupTests.tearDown, AddressLookupTests.records
+
+    def test_the_city_record_path(self):
+        client = FakeCarto({"5 OAK ST": [opa_row("P5", "5 OAK ST", lat=39.99, lng=-75.12)],
+                            "7 OAK ST": [opa_row("P7", "7 OAK ST", lat=None, lng=None, cat="VACANT LAND")],
+                            "8 OAK ST": [opa_row("P8", "8 OAK ST", lat=None, lng=None)]})
+        recs = self.records(client, ["5 Oak St, Philadelphia, PA 19134", "7 Oak St, Philadelphia, PA 19134",
+                                     "8 Oak St, Philadelphia, PA 19134"])
+        a = "5 Oak St, Philadelphia, PA 19134"
+        self.assertIsNotNone(recs.match(a, point=(39.9905, -75.1205))[1])          # ~70 m: kept
+        self.assertEqual(recs.match(a, point=(39.9925, -75.12)), (None, None))     # ~280 m: another home
+        self.assertEqual(recs.why_not(a, point=(39.9925, -75.12)), "no_record")
+        self.assertIsNotNone(recs.match(a)[1])                                     # no coordinates: as before
+        self.assertIsNotNone(recs.match("8 Oak St, Philadelphia, PA 19134", point=(40.05, -75.0))[1])  # no position
+        self.assertEqual(recs.why_not("7 Oak St, Philadelphia, PA 19134", point=(40.05, -75.0)), "not_home")
+
+    def test_the_stored_sales_path(self):
+        store = FakeStore({"P1": {"sqft": "1500"}, "P2": {"sqft": "1500"}},
+                          [{"id": "s1", "date": "2025-06-01", "price": "1", "address": "100 Main St", "zip": "19125",
+                            "lat": "39.97", "lon": "-75.13", "parcel": "P1"},
+                           {"id": "s2", "date": "2025-06-01", "price": "1", "address": "102 Main St", "zip": "19125",
+                            "lat": "", "lon": "", "parcel": "P2"}])
+        idx = lc.ParcelIndex(store, "philadelphia")
+        self.assertIsNotNone(idx.match("100 Main St", "19125", (39.9702, -75.1302))[1])   # ~30 m
+        self.assertEqual(idx.match("100 Main St", "19125", (39.98, -75.13)), (None, None))  # ~1.1 km
+        self.assertIsNotNone(idx.match("100 Main St", "19125")[1])                         # no coordinates
+        self.assertIsNotNone(idx.match("102 Main St", "19125", (39.98, -75.13))[1])        # no recorded position
+
+
+class NoEstimateReasonTests(unittest.TestCase):
+    """The reason a home gets no estimate says what the city's records showed, when they showed it plainly."""
+    setUp, tearDown, records = AddressLookupTests.setUp, AddressLookupTests.tearDown, AddressLookupTests.records
+
+    def test_each_reason(self):
+        client = FakeCarto({
+            # E Wildey St runs through 19125, but nothing stands at 239 (241-43 holds 241 and 243, not 239)
+            "237 E WILDEY ST": [opa_row("W7", "237 E WILDEY ST", zip_code="19125")],
+            "241-43 E WILDEY ST": [opa_row("W1", "241-43 E WILDEY ST", zip_code="19125")],
+            # an apartment building with no unit records
+            "1900-34 JOHN F KENNEDY BLVD": [opa_row("J1", "1900-34 JOHN F KENNEDY BLVD", zip_code="19103", cat="MULTI FAMILY")],
+            # seven unit parcels, and the listing names none
+            "1724 N MARSHALL ST": [opa_row(f"M{u}", "1724 N MARSHALL ST", unit=u, zip_code="19122") for u in "ABC"],
+            "2342-44 E CUMBERLAND ST": [opa_row("U1", "2342-44 E CUMBERLAND ST", zip_code="19125", cat="MULTI FAMILY")],
+            "5 OAK ST": [opa_row("P5", "5 OAK ST", zip_code="19134", lat=39.99, lng=-75.12)],
+        })
+        a = {"wildey": "239 E Wildey St, Philadelphia, PA 19125", "jfk": "1900 John F Kennedy Blvd #803 Philadelphia, PA 19103",
+             "marshall": "1724 N Marshall St, Philadelphia, PA 19122", "cumberland": "2342 E Cumberland St Philadelphia, PA 19125",
+             "oak": "5 Oak St, Philadelphia, PA 19134", "elm": "9 Elm St, Philadelphia, PA 19134",
+             "nozip": "239 E Wildey St"}
+        recs = self.records(client, list(a.values()))
+        self.assertEqual(recs.why_not(a["wildey"]), "no_parcel")
+        self.assertEqual(recs.why_not(a["jfk"]), "no_unit")
+        self.assertEqual(recs.why_not(a["marshall"]), "several")
+        self.assertEqual(recs.why_not(a["cumberland"]), "span")
+        self.assertEqual(recs.why_not(a["oak"], point=(39.995, -75.12)), "no_record")     # far from the map point
+        self.assertEqual(recs.why_not(a["elm"]), "no_record")        # no Elm St in the ZIP: a misprint? can't tell
+        self.assertEqual(recs.why_not(a["nozip"]), "no_record")      # no ZIP: the second try was never asked
+        self.assertEqual(recs.why_not("1 Never Asked St, Philadelphia, PA 19134"), "no_record")
+        failed = lc.AddressRecords(RootedStore(self.tmp.name + "/x"), "philadelphia", FakeCarto(fail=True), self.today,
+                                   lambda *_: None).prepare([a["wildey"]])
+        self.assertEqual(failed.why_not(a["wildey"]), "no_record")                       # the lookup failed
+        for k in ("no_parcel", "no_unit", "span", "no_record", "no_address", "several"):
+            self.assertLessEqual(len(lc.NO_ESTIMATE[k].split()), 8, k)
+
+
 class AddressBuildTests(unittest.TestCase):
     """The card build with the lookup: 5 Oak St (Kensington) has not sold within the stored sales."""
     setUp, tearDown = BuildTests.setUp, BuildTests.tearDown
@@ -603,7 +938,7 @@ class AddressBuildTests(unittest.TestCase):
             row("https://x/1", "100 Main Street, Philadelphia, PA 19125", "2026-11-20", 250000, zip="19125"),
             row("https://x/5", "200 Main Street, Philadelphia, PA 19125", "2026-11-20", 250000, zip="19125"),
             row("https://x/6", "300 Main Street, Philadelphia, PA 19125", "2026-11-20", 250000, zip="19125",
-                lat=39.95, lon=-75.16)]})
+                lat=39.9702, lon=-75.1302)]})   # ~30 m from its sale
         client = FakeCarto({"100 MAIN ST": [opa_row("P1", "100 MAIN ST", zip_code="19125", lat=39.9, lng=-75.2)],
                             "200 MAIN ST": [opa_row("P2", "200 MAIN ST", zip_code="19125", lat=39.9, lng=-75.2)],
                             "300 MAIN ST": [opa_row("P3", "300 MAIN ST", zip_code="19125", lat=39.9, lng=-75.2)]})
@@ -619,7 +954,7 @@ class AddressBuildTests(unittest.TestCase):
         by = {c["url"]: c for c in doc["cards"]}
         self.assertEqual((by["https://x/1"]["lat"], by["https://x/1"]["pinFrom"]), (39.97123, "sale"))
         self.assertEqual((by["https://x/5"]["lat"], by["https://x/5"]["pinFrom"]), (39.9, "parcel"))   # sale rejected
-        self.assertEqual((by["https://x/6"]["lat"], by["https://x/6"]["lon"]), (39.95, -75.16))      # publisher wins
+        self.assertEqual((by["https://x/6"]["lat"], by["https://x/6"]["lon"]), (39.9702, -75.1302))  # publisher wins
         self.assertNotIn("pinFrom", by["https://x/6"])
         q = " ".join(client.queries)
         self.assertNotIn("100 MAIN ST", q)            # its recorded sale gave both the record and the pin
@@ -640,6 +975,26 @@ class AddressBuildTests(unittest.TestCase):
         c = by["https://x/2"]
         self.assertEqual(c["pinFrom"], "parcel")
         self.assertEqual((c["area"]["name"], c["area"]["mapping"]), ("Fishtown", "boundary"))
+
+    def test_the_second_try_prices_a_home_and_a_listing_without_an_address_says_so(self):
+        write(self.root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": [
+            row("https://x/7", "4815 E Oak St, Philadelphia, PA 19134", "2026-11-20", 150000, sqft=1100, type="Twin", zip="19134"),
+            row("https://x/8", ", Philadelphia, PA 19134", "2026-11-20", 150000, type="Twin", zip="19134"),
+            row("https://x/9", "4817 E Oak St, Philadelphia, PA 19134", "2026-11-20", 150000, sqft=1100, type="Twin", zip="19134")]})
+        client = FakeCarto({"4815 OAK ST": [opa_row("P7", "4815 OAK ST", lat=39.99, lng=-75.12)],
+                            "4817 OAK ST": [opa_row("P9", "4817 OAK ST", cat="VACANT LAND")]})
+        doc, by = self.build_with(client)
+        self.assertEqual(by["https://x/7"]["estimate"]["kind"], "model")
+        self.assertEqual(by["https://x/7"]["pinFrom"], "parcel")
+        self.assertEqual(by["https://x/8"]["noEstimate"], lc.NO_ESTIMATE["no_address"])
+        self.assertEqual(by["https://x/9"]["noEstimate"], lc.NO_ESTIMATE["not_home"])     # the usual rules still apply
+
+    def test_the_publishers_coordinates_reach_the_match(self):
+        write(self.root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": [
+            row("https://x/7", "4815 E Oak St, Philadelphia, PA 19134", "2026-11-20", 150000, sqft=1100, type="Twin",
+                zip="19134", lat=39.995, lon=-75.12)]})                         # ~550 m from the parcel
+        doc, by = self.build_with(FakeCarto({"4815 OAK ST": [opa_row("P7", "4815 OAK ST", lat=39.99, lng=-75.12)]}))
+        self.assertEqual(by["https://x/7"]["noEstimate"], lc.NO_ESTIMATE["no_record"])
 
     def test_a_network_failure_keeps_todays_cards(self):
         logs = []

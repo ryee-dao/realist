@@ -92,3 +92,8 @@ export function SortHeadTip<K extends string>({ tip, ...p }: Parameters<typeof S
     </th>
   )
 }
+
+/** The neighborhood card's watchlist button (also on the Neighborhoods page). */
+export function WatchButton({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return <button className={`ghost small f-watch-btn ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick}>{on ? '★ Watching' : '☆ Watch'}</button>
+}

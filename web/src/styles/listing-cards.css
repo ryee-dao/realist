@@ -319,3 +319,20 @@
 .lp-credit { margin: 0; font-size: 12px; color: var(--muted); }
 .lp-credit a { color: var(--brand-ink); }
 
+
+/* areas filter: removable chips, "+ Neighborhood" search, Clear (lib/areaPick.ts) */
+.lc-areas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; order: -1; }   /* desktop: beside Clear filters and Sort */
+@media (max-width: 760px) { .lc-areas { order: 1; flex-basis: 100%; } }
+.lc-achip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; }
+.lc-achip span { font-size: 14px; line-height: 1; opacity: 0.8; }
+.lc-achip:hover span { opacity: 1; }
+.lc-watch { padding: 3px 9px; }
+.lc-add { position: relative; }
+.lc-add-pop { position: absolute; z-index: 1200; top: calc(100% + 4px); left: 0; width: min(280px, calc(100vw - 40px)); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); padding: 6px; }
+.lc-add-pop input { width: 100%; box-sizing: border-box; font: 500 13px var(--font); color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; height: 32px; }
+.lc-add-pop ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.lc-add-pop li button { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; padding: 6px 8px; border-radius: 5px; text-align: left; font: 500 13px var(--font); color: var(--text); }
+.lc-add-pop li button:hover, .lc-add-pop li button:focus-visible { background: var(--surface-2); }
+.lc-add-pop li button.none { color: var(--muted); }
+.lc-add-empty { padding: 6px 8px; font-size: 12.5px; }
+.lc-more-chip { padding: 3px 9px; font-weight: 600; }
