@@ -2,47 +2,22 @@ import '../styles/finder.css'
 import '../styles/listing-cards.css'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Area, Areas, City, useData } from '../lib/data'
+import { Areas, City, useData } from '../lib/data'
 import { Theme } from '../lib/hooks'
 import { usdCompact } from '../lib/format'
-import { activityPercentiles, percentiles, rankPool, Tier, TIERS, tierStyle, useRamp } from '../lib/grades'
+import { areaStandings, Tier, TIER_TIP, TIERS, tierStyle, useRamp } from '../lib/grades'
 import type { ListingPin } from '../components/ListingsMap'
 import ListingPanel from '../components/ListingPanel'
-import { Breakdown, Card, CardsDoc, CropImage, Item, LOW_MSG, money, monthYear, shortDate, WarnMark } from '../components/listingParts'
+import { Breakdown, Card, CardsDoc, CropImage, EstChip, estimateLabel, FactsLine, LOW_MSG, modelEstimate, money, monthYear, RangeBar, shortDate, WarnMark } from '../components/listingParts'
+import { InfoTip } from '../components/InfoTip'
 import { safeUrl } from '../lib/safeUrl'
+import { cardTags, TagChips } from '../components/listingTags'
 
-// ---- area tiers: the Find areas factors and maths (lib/grades.ts), with this page's own saved weights ----
-type Factor = 'yield' | 'growth1' | 'growth5' | 'price' | 'activity' | 'crime'
-type Weights = Record<Factor, number>
-const FACTORS: { id: Factor; label: string }[] = [
-  { id: 'yield', label: 'Rental yield' }, { id: 'growth1', label: 'Growth, 1 yr' }, { id: 'growth5', label: 'Growth, 5 yr' },
-  { id: 'price', label: 'Lower price' }, { id: 'activity', label: 'Active market' }, { id: 'crime', label: 'Fewer incidents' },
-]
-const IDS = FACTORS.map((f) => f.id)
-const PRESETS: { id: string; label: string; w: Weights }[] = [
-  { id: 'rental', label: 'Rental income', w: { yield: 5, growth1: 1, growth5: 1, price: 1, activity: 2, crime: 1 } },
-  { id: 'growth', label: 'Price growth', w: { yield: 0, growth1: 4, growth5: 4, price: 0, activity: 2, crime: 1 } },
-  { id: 'entry', label: 'Low entry price', w: { yield: 2, growth1: 1, growth5: 0, price: 5, activity: 2, crime: 1 } },
-  { id: 'balanced', label: 'Balanced', w: { yield: 2, growth1: 2, growth5: 2, price: 2, activity: 2, crime: 2 } },
-]
+// ---- area tiers: the Areas page's own (lib/grades.ts areaStandings), so a listing never shows a different tier ----
 const PER_PAGE = 10
 const STALE_DAYS = 14   // a home no publisher's read has listed for this long may have sold
-const MIN_SALES = 30    // the Find areas default pool
-const SHOWN_ITEMS = 3   // plus or minus lines per card before "+N"
-function raw(a: Area, f: Factor): number | null {
-  switch (f) {
-    case 'yield': return a.yield
-    case 'growth1': return a.priceGrowth1 ?? a.medianYoY
-    case 'growth5': return a.priceGrowth5 ?? a.change5y
-    case 'price': return a.median12 == null ? null : -a.median12
-    case 'activity': return a.sales12
-    case 'crime': return a.violentRate == null || a.propertyRate == null ? null : -(a.violentRate * 3 + a.propertyRate)
-  }
-}
-const presetFor = (w: Weights) => PRESETS.find((p) => IDS.every((id) => p.w[id] === w[id]))
-
+const SHOWN_TAGS = 3    // description tag chips per card before "+N"
 // ---- browser storage (never required: a private window just forgets) ----
-const W_KEY = 'realist-listing-weights'
 const HIDE_KEY = (city: string) => `realist-hidden-listings:${city}`
 function readJSON<T>(key: string, fallback: T): T {
   try { const v = localStorage.getItem(key); return v ? JSON.parse(v) as T : fallback } catch { return fallback }
@@ -50,19 +25,19 @@ function readJSON<T>(key: string, fallback: T): T {
 function writeJSON(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
-function savedWeights(): Weights {
-  const w = readJSON<Partial<Weights> | null>(W_KEY, null)
-  return w && IDS.every((id) => Number.isInteger(w[id]) && w[id]! >= 0 && w[id]! <= 5) && IDS.some((id) => w[id]! > 0)
-    ? w as Weights : PRESETS[0].w
-}
-
 // ---- filters and sort, kept in the hash query (#/city/listings?min=…&sort=…) ----
-type Filters = { min: string; max: string; beds: string; baths: string; tier: string; cond: string; est: string; th: string; sort: string; page: string; home: string }
-const DEFAULTS: Filters = { min: '', max: '', beds: '', baths: '', tier: '', cond: '', est: '', th: '10', sort: 'new', page: '1', home: '' }
-const SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['plo', 'Price: low to high'], ['phi', 'Price: high to low'], ['gap', 'Most under estimate']]
+type Filters = { min: string; max: string; beds: string; baths: string; tier: string; cond: string; est: string; sort: string; page: string; home: string }
+const DEFAULTS: Filters = { min: '', max: '', beds: '', baths: '', tier: '', cond: '', est: '', sort: 'new', page: '1', home: '' }
+const SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['plo', 'Price: low to high'], ['phi', 'Price: high to low']]
+/** The harvested feed is what the listing readers found, not the whole market. */
+/** Only where the price model is tested (Philadelphia): homes asking below the usual range first. */
+const BELOW_SORT = ['below', 'Below range first']
 function readFilters(): Filters {
   const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
-  return Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, q.get(k) ?? v])) as Filters
+  const f = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, q.get(k) ?? v])) as Filters
+  if (f.sort === 'gap') f.sort = 'below'                    // the old "Most under estimate" link
+  if (!['', 'under', 'over', 'in'].includes(f.est)) f.est = ''
+  return f
 }
 function hashFor(f: Filters) {
   const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => v !== DEFAULTS[k as keyof Filters]))
@@ -103,7 +78,6 @@ export default function NewListings({ city }: { city: City }) {
   const { data: areasDoc } = useData<Areas>(`${city.id}/areas.json`)
   const theme = useDocTheme()
   const ramp = useRamp(theme)
-  const [w, setW] = useState<Weights>(savedWeights)
   const [hidden, setHidden] = useState<string[]>(() => readJSON<string[]>(HIDE_KEY(city.id), []))
   const [showHidden, setShowHidden] = useState(false)
   const [hover, setHover] = useState<string | null>(null)
@@ -125,7 +99,6 @@ export default function NewListings({ city }: { city: City }) {
   const listRef = useRef<HTMLDivElement>(null)
   const [title, setTitle] = useState<Element | null>(null)
 
-  useEffect(() => writeJSON(W_KEY, w), [w])
   useEffect(() => writeJSON(HIDE_KEY(city.id), hidden), [hidden, city.id])
   useEffect(() => writeFilters(f), [f])
   useEffect(() => setTitle(document.querySelector('.page-head .title-row')), [])
@@ -135,23 +108,20 @@ export default function NewListings({ city }: { city: City }) {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date())
   const daysSince = (d: string | null) => (d ? Math.round((Date.parse(today) - Date.parse(d)) / 86400000) : 0)
 
-  // area tiers under the current weights (same pool, factors and ranking as Find areas)
+  // area tiers exactly as the Areas page has them
   const tiers = useMemo(() => {
-    const list = (areasDoc?.areas ?? []).filter((a) => a.median12 != null && a.sales12 >= MIN_SALES)
-    const pc = FACTORS.map((x) => x.id === 'activity'
-      ? activityPercentiles(list, (a) => a.key, (a) => a.sales12, [(a) => a.listings?.active ?? null, (a) => a.listings?.newListings ?? null])
-      : percentiles(list, (a) => a.key, (a) => raw(a, x.id)))
-    const pool = list.map((a) => ({ key: a.key, pctl: Object.fromEntries(IDS.flatMap((id, i) => (pc[i].has(a.key) ? [[id, pc[i].get(a.key)]] : []))) as Partial<Record<Factor, number>> }))
-    return new Map(rankPool(pool, IDS, w).ranked.map((r) => [r.key, r.tier]))
-  }, [areasDoc, w])
+    const out = new Map<string, Tier>()
+    areaStandings(areasDoc?.areas ?? []).forEach((s, k) => { if (s.tier) out.set(k, s.tier) })
+    return out
+  }, [areasDoc])
 
   const hiddenSet = useMemo(() => new Set(hidden), [hidden])
   const hiddenCount = (data?.cards ?? []).filter((c) => hiddenSet.has(c.id)).length
   // the filter fields only: paging and opening a home must not re-filter (and so re-pin the map)
-  const { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, th: fTh, sort: fSort } = f
+  const { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, sort: fSort } = f
   const filtered = useMemo(() => {
-    const f = { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, th: fTh, sort: fSort }
-    const min = +f.min || 0, max = +f.max || Infinity, th = +f.th || 10
+    const f = { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, sort: fSort }
+    const min = +f.min || 0, max = +f.max || Infinity
     const tierMax = f.tier ? TIERS.indexOf(f.tier as Tier) : 4
     const out = (data?.cards ?? []).filter((c) => {
       if (!showHidden && hiddenSet.has(c.id)) return false
@@ -163,8 +133,7 @@ export default function NewListings({ city }: { city: City }) {
       if (f.cond === 'asis' && !hasSignal(c, 'as_is', 'needs_work', 'investor_special')) return false
       if (f.cond === 'renovated' && !hasSignal(c, 'renovated', 'new_construction')) return false
       if (f.cond === 'none' && c.photo) return false
-      if (f.est === 'under' && !(c.estimate && c.estimate.vsPct <= -th)) return false
-      if (f.est === 'over' && !(c.estimate && c.estimate.vsPct >= th)) return false
+      if (f.est && !(c.price && c.estimate?.position === f.est)) return false
       return true
     })
     const by = {
@@ -172,10 +141,14 @@ export default function NewListings({ city }: { city: City }) {
       old: (a: Card, b: Card) => (a.date ?? '').localeCompare(b.date ?? ''),
       plo: (a: Card, b: Card) => (a.price ?? Infinity) - (b.price ?? Infinity),
       phi: (a: Card, b: Card) => (b.price ?? -1) - (a.price ?? -1),
-      gap: (a: Card, b: Card) => (a.estimate?.vsPct ?? Infinity) - (b.estimate?.vsPct ?? Infinity),
+      // only homes asking below the usual range are ranked; the rest follow, newest first
+      below: (a: Card, b: Card) => {
+        const g = (c: Card) => (c.price && c.estimate?.position === 'under' ? c.estimate.vsPct ?? 0 : Infinity)
+        return g(a) - g(b) || (b.date ?? '').localeCompare(a.date ?? '')
+      },
     }[f.sort] ?? (() => 0)
     return out.sort(by)
-  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fTh, fSort, tiers, hiddenSet, showHidden])
+  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, tiers, hiddenSet, showHidden])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PER_PAGE))
   const page = Math.min(pages, Math.max(1, +f.page || 1))
@@ -223,10 +196,12 @@ export default function NewListings({ city }: { city: City }) {
   }, [])
   const openCard = (data?.cards ?? []).find((c) => c.id === f.home)
 
-  const badge = title && data ? createPortal(<span className="lc-count" aria-label={`${filtered.length} homes`}>{filtered.length}</span>, title) : null
+  const badge = title && data ? createPortal(<span className="lc-count" aria-label={`${filtered.length} homes`} >{filtered.length}</span>, title) : null
   if (!data) return <section className="card"><p className="muted">{error ? 'Listings could not be loaded.' : 'Loading listings…'}</p></section>
 
   const cardProps = { city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome }
+  const tested = data.model != null          // a tested price model (Philadelphia); elsewhere area figures only
+  const sorts = tested ? [...SORTS, BELOW_SORT] : SORTS
   const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est'] as const).filter((k) => f[k]).length
 
   return <div className="lc">
@@ -244,7 +219,7 @@ export default function NewListings({ city }: { city: City }) {
           {hiddenCount > 0 && <>Hidden ({hiddenCount}) · <button className="lc-link" onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'hide' : 'show'}</button></>}
         </span>}
         <label className="lc-f lc-sort"><span>Sort</span>
-          <select value={f.sort} onChange={(e) => set({ sort: e.target.value })}>{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <select value={f.sort} onChange={(e) => set({ sort: e.target.value })}>{sorts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       </div>
       <div className={`lc-filters ${drawer ? 'open' : ''}`}>
         <label className="lc-f"><span>Price</span>
@@ -265,28 +240,10 @@ export default function NewListings({ city }: { city: City }) {
             {data.photoTagging && <option value="defects">Defects noted</option>}
             <option value="asis">As-is / needs work</option><option value="renovated">Renovated / new</option>
             {data.photoTagging && <option value="none">Photos not analysed</option>}</select></label>
-        <label className="lc-f"><span>Vs estimate</span>
-          <span className="lc-range">
-            <select value={f.est} onChange={(e) => set({ est: e.target.value })}><option value="">Any</option>
-              <option value="under">Asking under</option><option value="over">Asking over</option></select>
-            {f.est && <select value={f.th} aria-label="By at least" onChange={(e) => set({ th: e.target.value })}>
-              {['5', '10', '20'].map((t) => <option key={t} value={t}>by {t}%+</option>)}</select>}
-          </span></label>
-        <details className="lc-weights">
-          <summary title={`Area tiers use: ${presetFor(w)?.label ?? 'custom weights'}`}>Tier weights</summary>
-          <div className="lc-weights-body">
-            <div className="segmented" role="group" aria-label="Weights">
-              {PRESETS.map((p) => <button key={p.id} className={presetFor(w)?.id === p.id ? 'on' : ''} onClick={() => setW(p.w)}>{p.label}</button>)}
-            </div>
-            <div className="weights f-weights">
-              {FACTORS.map((x) => <div className="weight" key={x.id}>
-                <label className="weight-top" htmlFor={`lw-${x.id}`}><b>{x.label}</b><span>{w[x.id] === 0 ? 'off' : w[x.id]}</span></label>
-                <input id={`lw-${x.id}`} type="range" min={0} max={5} step={1} value={w[x.id]}
-                  onChange={(e) => { const nw = { ...w, [x.id]: +e.target.value }; if (IDS.some((id) => nw[id] > 0)) setW(nw) }} />
-              </div>)}
-            </div>
-          </div>
-        </details>
+        {tested && <label className="lc-f"><span>Usual range</span>
+          <select value={f.est} onChange={(e) => set({ est: e.target.value })}><option value="">Any</option>
+            <option value="in">Inside</option><option value="under">Below</option>
+            <option value="over">Above</option></select></label>}
       </div>
     </section>
 
@@ -312,7 +269,6 @@ export default function NewListings({ city }: { city: City }) {
       areas={areasDoc?.areas ?? []} tier={openCard.area ? tiers.get(openCard.area.key) : undefined} ramp={ramp}
       cityGrowth={data.cityFigures?.growth1 ?? null} photoCity={data.photoTagging} hidden={hiddenSet.has(openCard.id)}
       daysSince={daysSince} onHide={() => toggleHide(openCard.id)} onClose={closeHome} />}
-    <p className="footnote">{data.photoTagging ? 'Photo notes come from an AI model and can be wrong.' : 'Photo analysis: Philadelphia only for now.'}</p>
   </div>
 }
 
@@ -338,35 +294,33 @@ interface CardProps {
 
 function ListingCard({ c, on, onHover, city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity, onOpen }: CardProps) {
   const t = c.area ? tiers.get(c.area.key) : undefined
-  const fx = c.facts
-  const facts = [fx.beds != null && `${fx.beds} bd`, fx.baths != null && `${fx.baths} ba`, fx.sqft && `${fx.sqft.toLocaleString('en-US')} sq ft`,
-    fx.homeType ?? fx.type].filter(Boolean).join(' · ')
   const isHidden = hiddenSet.has(c.id)
   const stale = c.lastSeen && daysSince(c.lastSeen) > STALE_DAYS
+  const e = modelEstimate(c)
   return <article className={`lc-card ${on ? 'on' : ''} ${isHidden ? 'is-hidden' : ''}`} data-id={c.id}
     onMouseEnter={() => onHover(c.id)} onMouseLeave={() => onHover(null)}
-    onClick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, input, select, .lc-pop')) onOpen(c.id) }}>
+    onClick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, input, select, .info-trig')) onOpen(c.id) }}>
     <div className="lc-top">
       <div>
-        <div className="lc-price"><small>Asking</small> {c.price ? money(c.price) : 'not given'}</div>
+        <div className="lc-price-row">
+          <div className="lc-price"><small>Asking</small> {c.price ? money(c.price) : 'not given'}</div>
+          {c.lastSale && <span className="chip lc-sold" title="Latest recorded sale of this address">Sold {usdCompact(c.lastSale.price)} in {monthYear(c.lastSale.date)}</span>}
+        </div>
         <div className="muted lc-small">{c.date ? <>Listed {shortDate(c.date)} · {ago(daysSince(c.date))}</> : 'List date not given'}</div>
-        {stale && <div className="muted lc-small">Last seen {shortDate(c.lastSeen!)} — may be off the market</div>}
+        {stale && <div className="muted lc-small">Last seen {shortDate(c.lastSeen!)}</div>}
       </div>
-      <Headline c={c} city={city} />
+      <Headline c={c} />
     </div>
     <div className="lc-addr"><button className="lc-open" onClick={() => onOpen(c.id)}>{c.address ?? 'Address not given'}</button>
       <a className="lc-ext" href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer" title={`Open on ${c.links[0]?.source ?? 'the publisher'}`} aria-label="Open the publisher's listing">↗</a></div>
-    {facts && <div className="muted lc-small">{facts}</div>}
+    <FactsLine c={c} />
     {c.area && <div className="lc-area">
-      {t ? <span className="f-tier" style={tierStyle(t, ramp)} aria-hidden="true">{t}</span> : null}
-      <span>{t ? `Tier ${t} · ` : ''}{c.area.name}</span>
+      {t ? <span className="f-tier" style={tierStyle(t, ramp)} title={TIER_TIP} aria-hidden="true">{t}</span> : null}
+      <span title={t ? TIER_TIP : undefined}>{t ? `Tier ${t} · ` : ''}Neighborhood: {c.area.name}</span>
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>
     </div>}
-    <PlusMinus c={c} />
-    {(c.lastSale || c.tags?.length) ? <div className="lc-tags">
-      {c.lastSale && <span className="chip" title="Latest recorded sale of this address">Sold {usdCompact(c.lastSale.price)} in {monthYear(c.lastSale.date)}</span>}
-      {c.tags?.map((x) => <span key={x} className="chip">{x}</span>)}
-    </div> : null}
+    {e && <RangeBar e={e} price={c.price!} />}
+    <TagChips tags={cardTags(c)} show="quote" max={SHOWN_TAGS} label="Description" />
     {photoCity && c.photo && <Photos c={c} />}
     <div className="lc-foot">
       <span className="lc-small">{c.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.source ?? 'Listing'} ↗</a></span>)}</span>
@@ -375,29 +329,12 @@ function ListingCard({ c, on, onHover, city, tiers, ramp, daysSince, hiddenSet, 
   </article>
 }
 
-function PlusMinus({ c }: { c: Card }) {
-  const [all, setAll] = useState(false)
-  // the home itself first (photos, description, price model), then the price against sales, then the area
-  const order = (k: Item['kind']) => ['photo', 'description', 'model', 'sold', 'area'].indexOf(k)
-  const byKind = (a: Item, b: Item) => order(a.kind) - order(b.kind)
-  const plus = [...c.plus].sort(byKind), minus = [...c.minus].sort(byKind)
-  const rows = [...(all ? plus : plus.slice(0, SHOWN_ITEMS)).map((x) => ({ ...x, s: '+' as const })),
-    ...(all ? minus : minus.slice(0, SHOWN_ITEMS)).map((x) => ({ ...x, s: '−' as const }))]
-  const more = plus.length + minus.length - rows.length
-  if (!rows.length) return null
-  return <ul className="lc-pm">
-    {rows.map((r, i) => <li key={i} className={r.s === '+' ? 'plus' : 'minus'} title={r.why}>
-      <b aria-label={r.s === '+' ? 'plus' : 'minus'}>{r.s}</b><span>{r.text}</span></li>)}
-    {more > 0 && <li><button className="lc-link" onClick={() => setAll(true)}>+{more} more</button></li>}
-  </ul>
-}
-
 function Photos({ c }: { c: Card }) {
   const p = c.photo!
   const href = safeUrl(p.creditUrl ?? c.url)
   const credit = p.credit ?? c.source ?? 'the publisher'
   return <div className="lc-photos">
-    <span className="lc-small" title="Photos can show a problem; they can't rule one out.">{p.findings ? `${p.findings} ${p.findings === 1 ? 'defect' : 'defects'} in photos` : 'No defects seen in photos'}{p.findings && p.allLow ? <> <WarnMark /></> : null}</span>
+    <span className="lc-small">{p.findings ? `${p.findings} ${p.findings === 1 ? 'defect' : 'defects'} in photos` : 'No defects seen in photos'}{p.findings && p.allLow ? <> <WarnMark /></> : null}</span>
     {p.crops.length > 0 && <span className="lc-crops">
       {p.crops.slice(0, 5).map((x) => <a key={x.src} href={href} target="_blank" rel="noopener noreferrer" title={`${x.label}${x.low ? ` (${LOW_MSG.toLowerCase()})` : ''}. Crop of a ${credit} photo; opens the listing.`}>
         <CropImage src={x.src} alt={`${x.label}, detected in a listing photo`} mark={x.mark} point={x.point} low={x.low} cover /></a>)}
@@ -406,29 +343,13 @@ function Photos({ c }: { c: Card }) {
   </div>
 }
 
-// ---- the headline number and its breakdown ----
-function Headline({ c, city }: { c: Card; city: City }) {
-  const [open, setOpen] = useState(false)
-  const [pinned, setPinned] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!pinned) return
-    const off = (ev: MouseEvent | TouchEvent) => { if (!box.current?.contains(ev.target as Node)) { setPinned(false); setOpen(false) } }
-    document.addEventListener('mousedown', off)
-    document.addEventListener('touchstart', off)
-    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('touchstart', off) }
-  }, [pinned])
-  const e = c.price ? c.estimate : undefined
-  const v = e ? Math.round(e.vsPct) : 0
-  const within = e && e.error != null && Math.abs(e.vsPct) <= e.error
-  const what = !e ? '' : e.kind === 'model' ? `est. ${usdCompact(e.value)}` : e.kind === 'ppsf' ? 'area $/sq ft' : 'area median'
-  return <div className="lc-head-num" ref={box} onMouseEnter={() => setOpen(true)} onMouseLeave={() => !pinned && setOpen(false)}>
-    <button className={`lc-score ${!e ? 'none' : within ? 'within' : v < 0 ? 'under' : 'over'}`} aria-expanded={open}
-      onClick={() => { setPinned(!pinned); setOpen(!pinned) }} onFocus={() => setOpen(true)} onBlur={() => !pinned && setOpen(false)}>
-      {e ? <><b>{v === 0 ? '≈ same' : `${Math.abs(v)}% ${v < 0 ? 'under' : 'over'}`}</b><small>{what}</small></> : <><b>No estimate</b><small>why?</small></>}
-    </button>
-    {open && <div className="lc-pop" role="dialog" aria-label="About this number">
-      {e ? <Breakdown c={c} e={e} city={city} /> : <p>{c.noEstimate ?? 'Not enough to compare.'}</p>}
-    </div>}
+// ---- the headline number and its breakdown (an instant popover on hover, focus or tap) ----
+function Headline({ c }: { c: Card }) {
+  const e = modelEstimate(c)
+  if (!e) return <div className="lc-head-num">
+    <InfoTip tip={c.noEstimate} label={c.noEstimate ? `No estimate: ${c.noEstimate}` : undefined}><span className="lc-score none"><b>No estimate</b></span></InfoTip>
+  </div>
+  return <div className="lc-head-num">
+    <InfoTip tip={<Breakdown c={c} e={e} />} tipClass="lc-est-tip" label={estimateLabel(e)}><EstChip e={e} price={c.price!} /></InfoTip>
   </div>
 }

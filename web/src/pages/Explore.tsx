@@ -577,7 +577,7 @@ export default function Explore({ city }: { city: City }) {
         </div>
       </details>
 
-      <p className="footnote">Recorded sales only: no asking prices. “Typical” means the median. Prices are as recorded and not adjusted for inflation. Everything runs on your device; nothing is sent anywhere.</p>
+      <p className="footnote">Recorded sales only · “typical” = median · not adjusted for inflation · runs on your device, nothing is sent</p>
     </div>
   )
 }

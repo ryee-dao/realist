@@ -19,17 +19,19 @@ Each home is placed in an area with the boundary file (point in polygon) when it
 in Philadelphia its recorded sale's or parcel's, marked on the card as pinFrom "sale" / "parcel") and the city has
 one, otherwise with listing_analysis.AreaIndex (same address among recorded sales, nearest recorded sale, ZIP code).
 
-The headline number compares the asking price with one of, best first:
-  "model"   the hedonic model's estimate for the parcel, when the listing's address names exactly one parcel with a
-            property record (Philadelphia): a recorded sale's parcel, else a single or multi family parcel found by
-            address (not condos, which the model is fitted without). A home with no recorded sale gets no lastSale.
-            Range and typical error come from the model's backtest.
-  "ppsf"    the area's recorded 12-month median $/sq ft times the listing's floor area (not for condos or co-ops,
-            whose sales carry no floor area).
-  "median"  the area's recorded 12-month median sale price (ignores size).
-Asking prices are only ever compared with recorded sales; they never enter the sold figures.
-
-Plus and minus items here do not depend on the page's area weights (the area tier is worked out in the browser).
+The headline number is the hedonic model's estimate for the parcel ("kind": "model"), when the listing's address names
+exactly one parcel with a property record (Philadelphia): a recorded sale's parcel, else a single or multi family parcel
+found by address (not condos, which the model is fitted without). A home with no recorded sale gets no lastSale. Every
+card without an estimate says why in "noEstimate" (NO_ESTIMATE): no price, no record matched, the record lacks floor
+area or year built, an asking price over twice the estimate, and so on. Its range is "8 in 10 similar homes sold
+between" from the model's later-sales test by band of the estimate (model.py sale_ranges), with "position" (in, under,
+over) and "vsPct" for the asking price against it. A "rough" estimate (under $100k, a pooled area, a record that
+disagrees with the listing, or an interior rating the range held under RANGE_HELD_MIN% of) says why in "roughReason";
+it keeps the range and position only where the model's confirmation sales show the range still held for at least
+ROUGH_RANGE_MIN% of such homes, and never where that was not measured.
+An asking price below the estimate is not a bargain signal: on sold homes the asking price predicted the sale price
+far better than the estimate did. Asking prices are only ever compared with recorded sales; they never enter the sold
+figures. The model's factors are listed with the estimate, not as plus or minus items.
 """
 import argparse
 import hashlib
@@ -38,6 +40,7 @@ import math
 import os
 import re
 import sys
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -45,20 +48,56 @@ from tempfile import NamedTemporaryFile
 from .analytics import area_label
 from .cities import CITIES as CITY_CFG
 from . import listings_intake
-from .listing_analysis import AreaIndex, infer_type, normalize_address, text_of
+from . import photo_condition
+
+# The photo-adjusted figure stays off the cards for now. It passed its blind test narrowly (and not without the homes
+# under $100k), most of its shift is the fit's level and price slope rather than the photos, and its own range is
+# untested. Turn on only after a pre-registered test on fresh homes.
+SHOW_PHOTO_ESTIMATE = False
+from .listing_analysis import _SIGNAL_RE, AreaIndex, infer_type, normalize_address, redact, text_of
 from .schema import MULTI, SINGLE
 
 CITY_IDS = ("philadelphia", "nyc", "chicago")
-MODEL_ITEM_PCT = 3.0          # a model driver worth at least this much (either way) becomes a plus or minus item
-PPSF_ITEM_PCT = 10.0          # asking $/sq ft this far from the area's recorded $/sq ft becomes an item
-GROWTH_ITEM_PTS = 2.0         # area price growth this many points from the city's becomes an item
-INCIDENT_ITEM_RATIO = 0.2     # incidents 20% above or below the city figure become an item
 PARTS_SHOWN = 8               # model contributions kept per card; the rest are summed into "Other features"
-NO_PPSF_TYPES = {"Condo", "Co-op"}
+CONDO_TYPES = {"Condo", "Co-op"}   # the model is fitted without them; their sales carry no floor area either
 ATYPICAL_RATIO = 2.0          # asking over this multiple of the estimate: the home is not what the estimate describes
+MIN_SHOWN = 100_000           # under this estimate the model misses more: the estimate is rough
+NEEDED = ("Floor area", "Age at sale")   # without these the model's "not recorded" terms swing the estimate wildly
+                              # (x7 for no floor area, x0.27 for no year built): no estimate at all
+MISMATCH_SQFT = 1.25          # listing and city record floor areas further apart than this ratio disagree
+MISMATCH_FIELDS = ("beds", "sqft", "type")   # a disagreement here makes the estimate rough (baths are shown only)
+RANGE_HELD_MIN = 75.0         # a rating's homes get a plain estimate only if the range held this share (%) of them on
+                              # the model's confirmation sales (when it has 50+ of them); otherwise it is rough
+ROUGH_RANGE_MIN = 65.0        # a rough estimate keeps its range only if the range held this share (%) of such homes on
+                              # the confirmation sales; a group the test cannot measure gets no range
+ROUGH = {                     # why an estimate is rough, after "Rough estimate: "
+    "cheap": "under $100k, where estimates miss more",
+    "pooled": "too few sales in this area",
+    "mismatch": "listing and city record differ",
+    "rating": "{rating}",
+    "untested": "untested at this price",
+}
+NO_ESTIMATE = {               # why a card has no estimate, one short plain line
+    "price": "No price listed",
+    "city": "No estimates in this city yet",
+    "area": "Not placed in a neighborhood",
+    "condo": "Condos are not estimated",
+    "no_record": "No city record matched this address",
+    "several": "Several city records at this address",
+    "record_condo": "City record lists it as a condo",
+    "not_home": "City record lists another kind of property",
+    "no_type": "City record has no home type",
+    "no_size": "City record has no size or year built",
+    "atypical": "Likely renovated or unusual for its city record",
+}
 PPSF_PLAUSIBLE = (1 / 3, 3.0)  # asking $/sq ft outside this multiple of the area's: the floor area is likely wrong
 RESALE_YEARS = 3              # a recorded sale this recent, well under the asking price, suggests work since
 RESALE_RATIO = 1.5
+
+DESCRIPTION_DAYS = 30         # a listing's description is published until its list date is this old (photo crops: same)
+DESCRIPTION_MAX = 8000        # characters; longer text is cut at a sentence end before this
+# Takedowns: one listing URL or publisher name per line ("#" comments). Listed homes get no description or highlights.
+DESCRIPTION_REMOVALS = Path(__file__).with_name("description-removals.txt")
 
 SIGNAL_ITEMS = {   # description signal -> (+1 plus, -1 minus, 0 tag only), short text
     "renovated": (1, "Renovated"), "new_construction": (1, "New construction"), "new_roof": (1, "New roof"),
@@ -355,6 +394,28 @@ class AddressRecords:
             return sale, parcels.lookup[sale["parcel"]]
         return None, {**p["rec"], "type": p["type"]}
 
+    def why_not(self, address, zip_code=None):
+        """Why match() found no record the model can price, as a NO_ESTIMATE key: "several" (more than one parcel and
+        no ZIP to choose), "record_condo" / "not_home" (the parcels at the address are condos, or another kind of
+        property), else "no_record" (no parcel at the address, or the address was not looked up)."""
+        key = normalize_address(address, self.city)
+        if not key:
+            return "no_record"
+        hits = self.index.get(key[:3]) or {}
+        zip_code = (zip_code or key[3] or "")[:5]
+        if len(hits) > 1 and zip_code:
+            hits = {p: e for p, e in hits.items() if e.get("zip", "")[:5] == zip_code}
+        if len(hits) > 1:
+            return "several"
+        if hits:
+            return "record_condo" if next(iter(hits.values())).get("type") == "Condo" else "not_home"
+        parcels = [p for p in (self.entries.get(self.street(key)) or {}).get("parcels") or [] if isinstance(p, dict)]
+        own = [p for p in parcels if key[2] and str(p.get("unit") or "").upper() == key[2]]
+        types = {p.get("type") for p in own or parcels}
+        if not types or types & {SINGLE, MULTI}:
+            return "no_record"
+        return "record_condo" if types == {"Condo"} else "not_home"
+
 
 def _driver_text(name, level, pct, features, predictor):
     """A few words for one model driver: "Bigger than typical", "Small lot", "Finished basement"."""
@@ -403,12 +464,65 @@ def band_error(predictor, method, value):
     return overall, None
 
 
+def sale_range(predictor, value):
+    """(low ratio, high ratio, held % on the confirmation sales) of the "8 in 10 similar homes sold between" range for
+    an estimate of `value` (engine/model.py sale_ranges, by band of the estimate), or None."""
+    for b in ((predictor.get("saleRanges") or {}).get("bands") or []):
+        if b["min"] <= value < b["max"]:
+            return b["low"], b["high"], b.get("confirmHeld")
+    return None
+
+
+def rating_held(predictor, rating):
+    """Share (%) of the confirmation sales with this interior rating that fell inside their range, or None."""
+    x = ((predictor.get("saleRanges") or {}).get("confirmByInterior") or {}).get(rating) or {}
+    return x.get("held") if (x.get("n") or 0) >= 50 else None
+
+
+def _baths_level(n):
+    return "3+" if n >= 3 else str(n)
+
+
+def record_vs_listing(facts, features, home_type):
+    """The listing's own beds, baths, size and type against the city record the estimate is built from. Returns
+    {"listing": {...}, "record": {...}, "differ": [fields]}; "differ" is empty when they agree (or cannot be compared).
+    Baths: they agree within half a bath (a listing's 1.5 against a record of 1 or 2: the record leaves out half
+    baths); a full bath apart (2 listed against 1 recorded) differs. The record's "3+" agrees with any 3 or more."""
+    rec_sqft = round(math.exp(features["Floor area"])) if features.get("Floor area") is not None else None
+    rec = {"beds": features.get("Bedrooms"), "baths": features.get("Bathrooms"), "sqft": rec_sqft,
+           "type": features.get("Home type")}
+    lst = {"beds": facts.get("beds"), "baths": facts.get("baths"), "sqft": facts.get("sqft"), "type": home_type}
+    differ = []
+    if lst["beds"] and rec["beds"]:
+        n = int(lst["beds"])
+        if n >= 1 and ("5+" if n >= 5 else str(n)) != rec["beds"]:
+            differ.append("beds")
+    if lst["baths"] and rec["baths"] and lst["baths"] >= 1:
+        b = lst["baths"]
+        top = rec["baths"] == "3+"                       # the record's top level: any listed count of 3 or more agrees
+        r = 3 if top else float(rec["baths"])
+        if not (top and b >= 3) and abs(b - r) > 0.5:
+            differ.append("baths")
+    if lst["sqft"] and rec_sqft and abs(math.log(lst["sqft"] / rec_sqft)) > math.log(MISMATCH_SQFT):
+        differ.append("sqft")
+    if lst["type"] in (SINGLE, MULTI) and rec["type"] and lst["type"] != rec["type"]:
+        differ.append("type")
+    return {"listing": {k: v for k, v in lst.items() if v is not None},
+            "record": {k: v for k, v in rec.items() if v is not None}, "differ": differ}
+
+
 def model_estimate(predictor, features, area_key, area_name):
     """The model's estimate for one home, with each driver's contribution in %. None if the inputs are unusable.
 
     log price = intercept + market level + neighbourhood + sum of driver terms. The parts are given against a
     reference home (every driver at its reference level, floor and lot area at the city's typical size) in the
-    sales-weighted average neighbourhood, so they multiply out to the estimate."""
+    sales-weighted average neighbourhood, so they multiply out to the estimate.
+
+    None when floor area or year built is missing (NEEDED): the model's "not recorded" terms for them are not a fair
+    stand-in for the home's real size and age."""
+    if any(features.get(name) is None for name in NEEDED
+           if name in (predictor.get("log") or {}) or name in (predictor.get("cat") or {})):
+        return None
     terms = []
     for name, p in (predictor.get("log") or {}).items():
         v = features.get(name)
@@ -436,39 +550,11 @@ def model_estimate(predictor, features, area_key, area_name):
         parts.append({"label": f"{_plural(len(rest), 'other feature')}", "pct": pct(sum(math.log1p(p['pct'] / 100) for p in rest)),
                       "driver": "other"})
     hood = pct(area - predictor["areaMean"])
-    return {"value": value, "base": math.exp(base), "area": {"label": "Neighbourhood", "name": area_name, "pct": hood},
+    return {"value": value, "base": math.exp(base), "area": {"label": "Neighborhood", "name": area_name, "pct": hood},
             "parts": parts}
 
 
 # ---------------------------------------------------------------------------- one card
-
-def _growth(area):
-    return _num(area.get("priceGrowth1")) if _num(area.get("priceGrowth1")) is not None else _num(area.get("medianYoY"))
-
-
-def _incident_index(violent, prop):
-    return violent * 3 + prop if violent is not None and prop is not None else None   # as the Find areas page weighs them
-
-
-def area_items(area, city_fig):
-    """Area facts that do not depend on the page's weights: price trend and incidents against the city."""
-    plus, minus = [], []
-    g, cg = _growth(area), city_fig.get("growth1")
-    if g is not None and cg is not None and abs(g - cg) >= GROWTH_ITEM_PTS:
-        text = f"Prices here {f'{g:+.0f}%' if round(g) else 'flat'} in a year (city {cg:+.0f}%)"
-        (plus if g > cg else minus).append({"text": text, "kind": "area",
-                                            "why": "Recorded sales, 12 complete months, against the year before"})
-    v, p = _num(area.get("violentRate")), _num(area.get("propertyRate"))
-    idx, cidx = _incident_index(v, p), _incident_index(city_fig.get("violentRate"), city_fig.get("propertyRate"))
-    if idx is not None and cidx:
-        ratio = idx / cidx - 1
-        if abs(ratio) >= INCIDENT_ITEM_RATIO:
-            item = {"text": f"{'More' if ratio > 0 else 'Fewer'} incidents than the city figure", "kind": "area",
-                    "why": f"Police-reported incidents per 1,000 residents a year: violent {v:.1f}, property {p:.1f} "
-                           f"(city {city_fig['violentRate']:.1f}, {city_fig['propertyRate']:.1f})"}
-            (minus if ratio > 0 else plus).append(item)
-    return plus, minus
-
 
 def signal_items(signals):
     plus, minus, tags = [], [], []
@@ -509,6 +595,22 @@ def _low(f):
     if "lowConfidence" in f:
         return bool(f["lowConfidence"])
     return type(f.get("confidence")) in (int, float) and f["confidence"] < LOW_CONFIDENCE
+
+
+def finding_places(f):
+    """Where each crop was seen: [{"room", "n", "unsure"?, "crops": [indexes]}] (listing_analysis.room_places).
+    Tags published before rooms were told apart get one place, the finding's room, holding every crop."""
+    room = str(f.get("room") or "").replace("_", " ")
+    crops = f.get("crops") or []
+    places = []
+    for p in f.get("places") or []:
+        keep = [i for i in p.get("crops") or [] if isinstance(i, int) and 0 <= i < len(crops)]
+        if keep:
+            places.append({"room": room, "n": p.get("n"), **({"unsure": True} if p.get("unsure") else {}), "crops": keep})
+    if places:
+        return places
+    unsure = {"unsure": True} if room in ("bedroom", "bathroom") else {}   # which one is not known
+    return [{"room": room, "n": None, **unsure, "crops": list(range(len(crops)))}]
 
 
 def finding_label(f):
@@ -553,6 +655,35 @@ def photo_summary(photo):
     return out, minus
 
 
+def place_against(estimate, price, predictor):
+    """Set the range and where the asking price sits on a model estimate, and whether the estimate is rough.
+
+    The range is "8 in 10 similar homes sold between low and high" for the estimate's band (engine/model.py
+    sale_ranges). "position" is "in" (inside it), "under" or "over" (outside it), with vsPct, the asking price against
+    the estimate. The estimate is "rough" (with "roughReason", ROUGH) when it is under MIN_SHOWN, in a pooled area,
+    built from a record that disagrees with the listing, or for an interior rating the range held under
+    RANGE_HELD_MIN% of on the model's confirmation sales. A rough estimate keeps the range and position only when every
+    reason it is rough has a measured hold of at least ROUGH_RANGE_MIN% on those sales: the band's own for "cheap",
+    the rating's for "rating"; "pooled" and "mismatch" were never measured there, so they get none."""
+    value = estimate["value"]
+    rng = sale_range(predictor or {}, value)
+    rating = estimate.get("rating")
+    held = rating_held(predictor or {}, rating) if rating else None
+    differ = set((estimate.get("compare") or {}).get("differ") or []) & set(MISMATCH_FIELDS)
+    why = [k for k, on in (("mismatch", differ), ("pooled", estimate.get("pooled")), ("cheap", value < MIN_SHOWN),
+                           ("rating", held is not None and held < RANGE_HELD_MIN), ("untested", not rng)) if on]
+    if why:                   # the first reason named: the unmeasured ones first, as they are why a range is missing
+        estimate["rough"] = True
+        estimate["roughReason"] = ROUGH[why[0]].format(rating=(rating or "").lower())
+    measured = {"cheap": rng[2] if rng else None, "rating": held}
+    if not rng or any((measured.get(k) or 0) < ROUGH_RANGE_MIN for k in why):
+        return estimate
+    estimate.update(low=nice(value * rng[0]), high=nice(value * rng[1]))
+    estimate["vsPct"] = round(100 * (price / value - 1), 1)
+    estimate["position"] = "in" if estimate["low"] <= price <= estimate["high"] else "under" if price < estimate["low"] else "over"
+    return estimate
+
+
 def card_for(row, ctx):
     """One home: facts, area, sold comparison, estimate and the weight-free plus and minus items."""
     city, price = ctx["city"], _num(row.get("price"))
@@ -570,7 +701,7 @@ def card_for(row, ctx):
             "facts": {k: v for k, v in (("beds", _num(row.get("beds"))), ("baths", _num(row.get("baths"))),
                                         ("sqft", sqft), ("type", row.get("type")), ("homeType", home_type)) if v is not None}}
     sale, record = ctx["parcels"].match(row.get("address"), row.get("zip")) if ctx["parcels"] else (None, None)
-    if record is None and ctx.get("addresses") and home_type not in NO_PPSF_TYPES:   # not sold within our sales
+    if record is None and ctx.get("addresses") and home_type not in CONDO_TYPES:   # not sold within our sales
         sale, record = ctx["addresses"].match(row.get("address"), row.get("zip"), ctx["parcels"])
     pin_from = None      # absent: the publisher's own coordinates; "sale" / "parcel": from the city's records
     if lat is None:
@@ -597,7 +728,6 @@ def card_for(row, ctx):
     if area is None and tag and (tag.get("compare") or {}).get("area"):
         area, mapping = ctx["areas_by_name"].get(tag["compare"]["area"]), tag["compare"].get("mapping", "tags")
     plus, minus, notes = [], [], []
-    no_estimate = None
     last = None   # the home's latest recorded sale (never mixed with the asking price, only shown beside it)
     if sale:
         last = {"date": sale["date"], "price": _to_int(sale.get("price"))}
@@ -612,70 +742,65 @@ def card_for(row, ctx):
         card["area"] = {"key": area["key"], "name": label, "mapping": mapping}
         sold = {"ppsf12": _num(area.get("ppsf12")), "median12": _num(area.get("median12")), "sales12": area.get("sales12"),
                 "topType": area.get("topType"), "topTypeShare": area.get("topTypeShare")}
-        if price and sqft and sold["ppsf12"] and home_type not in NO_PPSF_TYPES:
+        if price and sqft and sold["ppsf12"] and home_type not in CONDO_TYPES:
             ratio = price / sqft / sold["ppsf12"]
             if PPSF_PLAUSIBLE[0] <= ratio <= PPSF_PLAUSIBLE[1]:
                 sold["vsPpsfPct"] = round(100 * (ratio - 1), 1)
-            else:
-                no_estimate = "Floor area on the listing looks wrong"
         if price and sold["median12"]:
             sold["vsMedianPct"] = round(100 * (price / sold["median12"] - 1), 1)
         card["sold"] = {k: v for k, v in sold.items() if v is not None}
-        p, m = area_items(area, ctx["cityFigures"])
-        plus += p
-        minus += m
-        vs = sold.get("vsPpsfPct")
-        if vs is not None and abs(vs) >= PPSF_ITEM_PCT:
-            item = {"text": f"$/sq ft {abs(vs):.0f}% {'under' if vs < 0 else 'over'} sold homes here",
-                    "kind": "sold", "why": f"${price / sqft:,.0f} asking vs ${sold['ppsf12']:,.0f} median sold, 12 complete months"}
-            (plus if vs < 0 else minus).append(item)
+        # no area-level pluses or minuses: incidents and the price trend live only in the panel's Area tab, with their
+        # counts and the city's figures beside them
 
-    # the headline estimate
+    # the headline estimate: the price model's, with its tested range; otherwise the reason there is none
     predictor = ctx["predictor"]
-    estimate = None
-    if predictor and record is not None and area:
+    estimate, est, why = None, None, None
+    if not predictor:
+        why = "city"
+    elif not area:
+        why = "area"
+    elif record is None:
+        why = ("condo" if home_type in CONDO_TYPES
+               else ctx["addresses"].why_not(row.get("address"), row.get("zip")) if ctx.get("addresses") else "no_record")
+    else:
         features = model_features(ctx["parcels"].cfg, sale, record, ctx["today"])
         est = model_estimate(predictor, features, card["area"]["key"], card["area"]["name"]) if features else None
+        why = None if est else "no_type" if not features else "no_size"
         if est:
-            err, band = band_error(predictor, "model", est["value"])
-            estimate = {"kind": "model", "value": nice(est["value"]), "base": nice(est["base"]), "area": est["area"],
-                        "parts": est["parts"], "error": err, "errorBand": band}
+            # the parts are what the estimate already counts: the panel lists them ("What the estimate allows for"),
+            # never as plus or minus items on the card
             for part in est["parts"]:
-                if part.get("notRecorded") or part["driver"] == "other" or abs(part["pct"]) < MODEL_ITEM_PCT:
-                    continue
-                (plus if part["pct"] > 0 else minus).append({"text": part["label"], "kind": "model",
-                                                              "why": f"Price model: {part['pct']:+.0f}% on the estimate"})
-    if estimate is None and area and card["sold"].get("vsPpsfPct") is not None:
-        value = card["sold"]["ppsf12"] * sqft
-        err, band = band_error(predictor, "ppsf", value) if predictor else (None, None)
-        estimate = {"kind": "ppsf", "value": nice(value), "ppsf": card["sold"]["ppsf12"], "sqft": sqft, "error": err,
-                    "errorBand": band}
-    # the median ignores size, so it is offered only for the home type that dominates the area's sales
-    if (estimate is None and area and card["sold"].get("vsMedianPct") is not None and home_type
-            and home_type == area.get("topType")):
-        estimate = {"kind": "median", "value": card["sold"]["median12"], "error": None}
+                if part["driver"] == "Home type" and part["label"] == "Multi-family" and home_type not in (None, "Multi-family"):
+                    part["label"] = "Multi-family in city records"     # the listing says otherwise: name whose word this is
+            estimate = {"kind": "model", "value": nice(est["value"]), "base": nice(est["base"]), "area": est["area"],
+                        "parts": est["parts"],
+                        "compare": record_vs_listing(card["facts"], features, home_type),
+                        "rating": features.get("Interior condition"),
+                        "pooled": card["area"]["key"] not in (predictor.get("areas") or {})}
     # An asking price over twice the estimate says the estimate is describing a different home (typically a full
-    # renovation in a low-priced area, which neither the property record nor the area's sales capture), so no
-    # number is shown. Far-below asking prices are kept: those are the homes the page exists to surface.
+    # renovation in a low-priced area, which the property record does not capture), so no number is shown.
     if estimate and price and price > ATYPICAL_RATIO * estimate["value"]:
-        estimate, no_estimate = None, no_estimate or "Likely renovated or atypical"
-    if estimate is None or not price:
-        card["noEstimate"] = ("No asking price" if not price else no_estimate if no_estimate
-                              else "Not placed in an area" if not area
-                              else "No sold homes of this type nearby to compare" if home_type in NO_PPSF_TYPES
-                              else "No floor area listed" if not sqft
-                              else "No sold homes of this type nearby to compare")
-    if estimate and price:
-        e = estimate["error"]
-        if e is not None and estimate["kind"] != "median":
-            k = 1 + e / 100
-            estimate.update(low=nice(estimate["value"] / k), high=nice(estimate["value"] * k))
-        estimate["vsPct"] = round(100 * (price / estimate["value"] - 1), 1)
-        card["estimate"] = estimate
+        estimate, why = None, "atypical"
+    if not price:
+        estimate, why = None, "price"
+    if estimate:
+        card["estimate"] = place_against(estimate, price, predictor)
+        # a second, quieter figure: the estimate with the photos' overall condition priced in (photo_condition.py).
+        # The value, range and position above stay the current estimate's: the range was tested for it alone.
+        if SHOW_PHOTO_ESTIMATE and tag and ctx["photoCity"] and tag.get("photo"):
+            adj, _ = photo_condition.adjustment(tag["photo"], ctx.get("photoCoef"), est["value"])
+            if adj:
+                estimate["photo"] = {"value": nice(est["value"] * math.exp(adj["log"])), "pct": adj["pct"],
+                                     "condition": adj["condition"]}
+    else:
+        card["noEstimate"] = NO_ESTIMATE[why]
 
     # description and photos
     if tag:
         card["signals"] = sorted(tag.get("signals") or {})
+        quotes = {k: q for k, q in (tag.get("signals") or {}).items() if isinstance(q, str)}
+        if quotes:
+            card["quotes"] = quotes          # the listing's words behind each tag (the chips' popovers)
         p, m, t = signal_items(tag.get("signals"))
         plus += p
         minus += m
@@ -750,6 +875,10 @@ def detail_for(card, row, tag, sale, ctx):
     if signals:
         out["quotes"] = [{"signal": k, "label": SIGNAL_ITEMS.get(k, (0, k.replace("_", " ")))[1], "quote": q}
                          for k, q in signals.items() if isinstance(q, str)]
+    text = published_description(card, row, ctx)
+    if text:
+        out["description"] = text
+        out["matches"] = description_matches(text, card.get("signals") or [])
     photo = (tag or {}).get("photo") if ctx["photoCity"] else None
     if photo:
         out["photo"] = {
@@ -758,7 +887,8 @@ def detail_for(card, row, tag, sale, ctx):
                           "confidence": f.get("confidence"), "lowConfidence": _low(f), "caption": finding_caption(f),
                           "evidence": f.get("evidence"), "crops": f.get("crops") or [],
                           "marks": [m for _, m in zip(f.get("crops") or [], (f.get("marks") or []) + [None] * 99)],
-                          "points": [p for _, p in zip(f.get("crops") or [], (f.get("points") or []) + [None] * 99)]}
+                          "points": [p for _, p in zip(f.get("crops") or [], (f.get("points") or []) + [None] * 99)],
+                          "places": finding_places(f)}
                          for f in photo.get("findings") or []],
             "missing": (photo.get("coverage") or {}).get("missing") or [],
             "coverage": (photo.get("coverage") or {}).get("rating"),
@@ -782,6 +912,83 @@ def detail_for(card, row, tag, sale, ctx):
     if comps:
         out["comps"] = comps
     return out
+
+
+def read_removals(path=None):
+    """Lower-cased listing URLs and publisher names whose descriptions must not be published (takedowns)."""
+    try:
+        lines = Path(path or DESCRIPTION_REMOVALS).read_text().splitlines()
+    except OSError:
+        return set()
+    return {ln.split("#", 1)[0].strip().lower() for ln in lines} - {""}
+
+
+def published_description(card, row, ctx):
+    """The publisher's description as the detail panel shows it, or None: only for listings within DESCRIPTION_DAYS
+    of their list date, never for a removed URL or publisher, credential-like runs redacted, at most DESCRIPTION_MAX
+    characters. Only the site's detail files carry it; the stores, tag history and the other site files do not."""
+    text = row.get("description")
+    if not isinstance(text, str) or not text.strip() or not card.get("date"):
+        return None
+    try:
+        age = (datetime.fromisoformat(ctx["today"]) - datetime.fromisoformat(str(card["date"])[:10])).days
+    except ValueError:
+        return None
+    if age > DESCRIPTION_DAYS:
+        return None
+    removed = ctx.get("removals") or set()
+    names = {str(x).lower() for x in [card.get("url"), card.get("source")]
+             + [v for link in card.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
+    if names & removed:
+        return None
+    text = redact(text.strip())
+    if len(text) > DESCRIPTION_MAX:
+        cut = text.rfind(". ", 0, DESCRIPTION_MAX)
+        text = text[:cut + 1 if cut > DESCRIPTION_MAX // 2 else DESCRIPTION_MAX].rstrip() + " …"
+    return text
+
+
+def _utf16(text, i):
+    """A Python string index as a JavaScript (UTF-16) one: they differ after characters outside the BMP (emoji)."""
+    return len(text[:i].encode("utf-16-le")) // 2
+
+
+def description_matches(text, signals):
+    """[{signal, label, start, end}]: where each of the card's text signals matched in ``text`` (first match, the same
+    pattern that made the tag), as UTF-16 offsets for the browser, in reading order."""
+    out = []
+    for name in signals:
+        rx = _SIGNAL_RE.get(name)
+        m = rx.search(text) if rx else None
+        if m:
+            out.append({"signal": name, "label": SIGNAL_ITEMS.get(name, (0, name.replace("_", " ")))[1],
+                        "start": _utf16(text, m.start()), "end": _utf16(text, m.end())})
+    return sorted(out, key=lambda x: x["start"])
+
+
+def remove_description(root, entry, path=None, log=print):
+    """Takedown: add a listing URL or publisher to the removal list and strip the description and highlights from the
+    detail files already written under ``root`` (the next build leaves them out as well). Returns files changed."""
+    path = Path(path or DESCRIPTION_REMOVALS)
+    entry = entry.strip()
+    if entry.lower() not in read_removals(path):
+        with open(path, "a") as f:
+            f.write(f"{entry}\n")
+    key, changed = entry.lower(), 0
+    for city in CITY_IDS:
+        doc = read_json(Path(root) / city / "listing-cards.json") or {}
+        for c in doc.get("cards") or []:
+            names = {str(x).lower() for x in [c.get("url"), c.get("source")]
+                     + [v for link in c.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
+            detail = Path(root) / city / "listing-detail" / f"{c.get('detail')}.json"
+            d = read_json(detail) if key in names and c.get("detail") else None
+            if d and ("description" in d or "matches" in d):
+                d.pop("description", None)
+                d.pop("matches", None)
+                write_json(detail, d)
+                changed += 1
+    log(f"description removal: {entry} recorded in {path.name}; {changed} detail files changed")
+    return changed
 
 
 # ---------------------------------------------------------------------------- the city file
@@ -849,7 +1056,9 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
            "label": lambda key: area_label(CITY_CFG.get(city) or {"area_by": "area"}, key)[0],
            "index": AreaIndex(areas_doc, sales_doc_overview(root, city), sales_doc, city),
            "sold": SoldIndex(sales_doc, areas_doc.get("areas") or []),
-           "cityFigures": city_figures(root, city), "photoCity": bool(tags_doc.get("photoTagging"))}
+           "cityFigures": city_figures(root, city), "photoCity": bool(tags_doc.get("photoTagging")),
+           "removals": read_removals(),
+           "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None}
     rows = [r for r in listings["rows"] if isinstance(r, dict) and r.get("url")]
     seen = {u for r in rows for u in [r["url"]] + [s.get("url") for s in r.get("sources") or []]}
     # homes kept by the tag store past the 7-day snapshot (photo findings live 30 days) still get a card
@@ -861,7 +1070,7 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
         asked = []    # no recorded sale to price from (not condos), or no pin from the publisher or a recorded sale
         for r in rows:
             sale, record = parcels.match(r.get("address"), r.get("zip"))
-            if ((record is None and infer_type(r, city) not in NO_PPSF_TYPES)
+            if ((record is None and infer_type(r, city) not in CONDO_TYPES)
                     or (publisher_position(r)[0] is None and not sale_position(sale, _listing_zip(r), ctx["bounds"]))):
                 asked.append(r.get("address"))
         ctx["addresses"] = AddressRecords(store, city, client, ctx["today"], log).prepare(asked)
@@ -881,12 +1090,19 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
         "sold": {"through": areas_doc.get("through"), "basis": "recorded sales, 12 complete months"},
         "model": {"basis": predictor.get("basis"), "level": predictor.get("level", {}).get("quarters"),
                   "error": (predictor.get("error") or {}).get("model", {}).get("mdape"),
-                  "ppsfError": (predictor.get("error") or {}).get("ppsf", {}).get("mdape")} if predictor else None,
+                  "ranges": [{k: b.get(k) for k in ("label", "low", "high", "confirmHeld")}
+                             for b in (predictor.get("saleRanges") or {}).get("bands") or []]} if predictor else None,
         "cityFigures": ctx["cityFigures"], "photoTagging": ctx["photoCity"], "retentionDays": tags_doc.get("retentionDays"),
         "summary": {"cards": len(cards), "withPin": sum(1 for c in cards if "lat" in c),
                     "withSqft": sum(1 for c in cards if c["facts"].get("sqft")), "withArea": sum(1 for c in cards if c.get("area")),
-                    "estimates": {k: sum(1 for c in cards if (c.get("estimate") or {}).get("kind") == k) for k in ("model", "ppsf", "median")},
-                    "modelled": len(models), "withFindings": sum(1 for c in cards if (c.get("photo") or {}).get("findings"))},
+                    "estimates": {"model": len(models), "rough": sum(1 for c in models if c["estimate"].get("rough")),
+                                  "withRange": sum(1 for c in models if c["estimate"].get("low"))},
+                    "modelled": len(models), "withPhotoEstimate": sum(1 for c in models if c["estimate"].get("photo")),
+                    "withFindings": sum(1 for c in cards if (c.get("photo") or {}).get("findings")),
+                    "position": {k: sum(1 for c in models if c["estimate"].get("position") == k)
+                                 for k in ("in", "under", "over")},
+                    "rough": dict(Counter(c["estimate"]["roughReason"] for c in models if c["estimate"].get("rough"))),
+                    "noEstimate": dict(Counter(c["noEstimate"] for c in cards if c.get("noEstimate")))},
         "cards": cards,
         "_details": details,
     }
@@ -936,7 +1152,12 @@ def main(argv=None):
                                                        "file itself need not be published with the site)")
     parser.add_argument("--offline", action="store_true", help="do not look up property records by address; "
                                                                "use only the store and the cached lookups")
+    parser.add_argument("--remove-description", metavar="URL_OR_PUBLISHER",
+                        help="takedown: stop publishing this listing's (or publisher's) description, now and on rebuilds")
     args = parser.parse_args(argv)
+    if args.remove_description:
+        remove_description(args.output, args.remove_description)
+        return 0
     from .store import Store
     store = Store(args.store) if os.path.isdir(args.store) else None
     client = lookup_client() if store is not None and not args.offline else None

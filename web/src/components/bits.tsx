@@ -1,5 +1,6 @@
 import { ReactNode } from 'react'
 import { pct } from '../lib/format'
+import { InfoTip } from './InfoTip'
 
 /** Phones stack the detail panel away from the map and table that select it: bring it into view after a pick.
  *  'nearest' leaves it alone when it is already on screen. */
@@ -30,7 +31,7 @@ export function Delta({ value, suffix, points, short }: {
   )
 }
 
-export function StatTile({ label, value, children, hero }: { label: string; value: string; children?: ReactNode; hero?: boolean }) {
+export function StatTile({ label, value, children, hero }: { label: ReactNode; value: string; children?: ReactNode; hero?: boolean }) {
   return (
     <div className={`tile ${hero ? 'hero' : ''}`}>
       <div className="tile-label">{label}</div>
@@ -60,15 +61,34 @@ export const TYPE_COLOR: Record<string, string> = {
   'Multi-family': 'var(--type-4)',
 }
 
-export function SortHead<K extends string>({ id, label, sort, onSort, num }: {
-  id: K; label: string; sort: { key: K; dir: 1 | -1 }; onSort: (k: K) => void; num?: boolean
+export function SortHead<K extends string>({ id, label, sort, onSort, num, className }: {
+  id: K; label: string; sort: { key: K; dir: 1 | -1 }; onSort: (k: K) => void; num?: boolean; className?: string
 }) {
   const on = sort.key === id
   return (
-    <th className={num ? 'num' : ''} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+    <th className={[num ? 'num' : '', className ?? ''].filter(Boolean).join(' ')} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
       <button className="sort" onClick={() => onSort(id)}>
         {label}<span className="sort-mark">{on ? (sort.dir === 1 ? '↑' : '↓') : ''}</span>
       </button>
+    </th>
+  )
+}
+
+/** "N/A" where a figure is too thin to work out (too few sales, residents or incidents), in the muted N/A style, with
+ *  the reason in an instant popover (InfoTip; `hover` inside a button whose tap does something else). */
+export function NAVal({ title, hover }: { title?: string | null; hover?: boolean }) {
+  return <InfoTip tip={title ?? 'Too few to tell'} mode={hover ? 'hover' : 'full'}><span className="na-val">N/A</span></InfoTip>
+}
+
+/** A sortable column header whose label carries a definition in an instant popover (shown on hover, and on focus, so
+ *  a tap that sorts also shows it). */
+export function SortHeadTip<K extends string>({ tip, ...p }: Parameters<typeof SortHead<K>>[0] & { tip: string }) {
+  const on = p.sort.key === p.id
+  return (
+    <th className={[p.num ? 'num' : '', p.className ?? ''].filter(Boolean).join(' ')} aria-sort={on ? (p.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+      <InfoTip tip={tip} mode="hover"><button className="sort" onClick={() => p.onSort(p.id)} aria-description={tip}>
+        {p.label}<span className="sort-mark">{on ? (p.sort.dir === 1 ? '↑' : '↓') : ''}</span>
+      </button></InfoTip>
     </th>
   )
 }

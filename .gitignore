@@ -13,3 +13,7 @@ web/dist/
 
 # Private, short-term photo holding area for the tagger (engine/photo_hold.py); never committed or deployed.
 /photo-hold/
+
+# Developer capture of a publisher's XHR/fetch traffic (python -m engine.live_listings --capture); may hold
+# response data and credentials, so never commit it.
+/capture/

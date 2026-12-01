@@ -55,7 +55,7 @@ export default function SoldPage({ city }: { city: City }) {
 
   return (
     <>
-      <p className="sold-lead">What homes sold for in each {city.areaNoun.toLowerCase()} over the last {data.months} complete months ({period}), against the same months a year earlier.</p>
+      <p className="sold-lead">Last {data.months} complete months ({period}), against the same months a year earlier.</p>
 
       <div className="filters sold-filters">
         <Segmented label="Show" value={pace} onChange={setPace} options={[
@@ -120,9 +120,7 @@ export default function SoldPage({ city }: { city: City }) {
         </ul>
       </section>
       <p className="footnote">
-        Recorded sales only, never asking prices. Typical price is the median: half sold for more, half for less. Middle half is the range the middle 50% of sales fell in.
-        “Too few sales” means under 10 in the period. Selling more or less compares the number sold with the same months a year earlier and shows only when the change is unlikely to be chance.
-        Months still being filled in with new records are left out; the latest individual sales may be newer.
+        Recorded sales · typical = median
       </p>
     </>
   )

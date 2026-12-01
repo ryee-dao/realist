@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 export interface Kpi {
   median: number | null; medianYoY: number | null; ppsf: number | null; ppsf12?: number | null; ppsfYoY: number | null
   sales12: number; salesYoY: number | null; median12: number | null
+  median12YoY?: number | null                                   // 12-month median vs the 12 months before (median/medianYoY are 3-month)
 }
 export interface Source { name: string; publisher: string; url: string }
 export interface City {
@@ -14,12 +15,24 @@ export interface City {
   /** Sales held per sale month, latest 24 months, including months after `through` that are still filling in. */
   byMonth: { month: string; count: number }[]
 }
-export interface Context extends RentPicture {
+/** What a rent yield divides by: the median of sales of $50k and up, and how much the yield can be trusted (engine/analytics.yield_basis). */
+export interface YieldBasis {
+  yieldPrice?: number | null
+  under50kShare?: number | null                                 // % of sales under $50k: over 20, the yield is flagged and not graded
+  apartmentShare?: number | null                                // % condo and co-op sales: over 50, monthly fees are a big unknown
+}
+export interface Context extends RentPicture, YieldBasis {
   crimeAreas: number; rentAreas: number; residents: number | null; crimeThrough: string | null
+  crimeChangeThrough?: string | null                            // the 1-year change: 12 months to this month vs the 12 before
+  crimeChange?: number | null                                  // the city's change in incidents on the year before, %, one decimal
   violentRate: number | null; propertyRate: number | null; crimeYoY: number | null
-  crimeTrend?: 'up' | 'down' | 'flat' | null   // 'flat' = change not statistically distinguishable from none
+  propertyMin?: number | null                                  // fewest property incidents behind a rate for its grade to show
+  crimeTrend?: 'up' | 'down' | 'flat' | null   // 'flat' = no further from the city's change than areas usually swing (engine stats.swing_trend)
   rent: number | null; rentYoY: number | null; rentMonth: string | null; yield: number | null
   listingAreas?: number
+  attentionMonth?: string | null                                // latest month behind buyer competition (3-month average to it)
+  buyerViews?: number | null; buyerRanked?: number              // the typical area's views multiple; areas ranked by it
+  attentionAreas?: number                                       // areas with a buyer-competition level
 }
 /** Rent census: ACS 5-year median gross rent over the catchment's tracts (see engine/rents.py). */
 export interface RentPaid {
@@ -58,7 +71,7 @@ export interface Overview {
   types: Record<string, { series: Series; kpi: Kpi; hist: { edges: number[]; counts: number[] } }>
   listings?: Listings | null
 }
-export interface Area extends RentPicture {
+export interface Area extends RentPicture, YieldBasis {
   key: string; name: string; group: string; lat: number | null; lon: number | null
   sales12: number; salesYoY: number | null; median12: number | null; medianYoY: number | null
   ppsf12: number | null; change5y: number | null; topType: string; topTypeShare: number; quarterly: (number | null)[]
@@ -69,11 +82,30 @@ export interface Area extends RentPicture {
   priceGrowth1?: number | null; priceGrowth5?: number | null   // best available growth: repeat-sales index, else change in median
   growthMethod?: 'repeat' | 'median' | null; repeatPairs?: number | null
   medianLow?: number | null; medianHigh?: number | null         // 95% interval for the 12-month median
+  medianYoYLow?: number | null; medianYoYHigh?: number | null   // likely range of medianYoY
+  change5yLow?: number | null; change5yHigh?: number | null     // 8-in-10 range of change5y
+  change5yWeight?: number | null                                // 0–1: share of change5y's distance from the city middle that is likely real
+  change1yWeight?: number | null                                // the same for medianYoY (graded and weightable, never in the tier)
+  change1ySales?: number | null; change5ySales?: number | null  // sales in the thinner of the two windows behind each change
+  repeat1?: number | null; repeat5?: number | null              // homes that sold twice; shown beside the median changes, never ranked
+  topTypeSharePrev?: number | null                              // share of topType in the 12 months before, for mix shifts
   netYield?: number | null                                      // rule-of-thumb yield after typical running costs
   violentRaw?: number | null; propertyRaw?: number | null       // unadjusted rates; violentRate/propertyRate are shrunk toward the city rate
-  crimeTrend?: 'up' | 'down' | 'flat' | null                    // 'flat' = change not statistically distinguishable from none
+  violentCount?: number | null; propertyCount?: number | null   // incidents behind the rates, last 12 months
+  propertyMin?: number | null                                   // the city's grade floor for the property rate
+  crimeTrend?: 'up' | 'down' | 'flat' | null                    // 'flat' = no further from the city's change than areas usually swing
+  crimeChange?: number | null; crimeChangeFewest?: number | null   // the change in incidents (%, one decimal; none under 10 a year) and the thinner year's count
+  medianYoYWhy?: 'few' | 'mix' | 'similar' | null               // engine/price_why.py: why the 1-year change moved
+  medianYoYSimilar?: number | null                              // the like-for-like part of it, %
+  rentZipShare?: number | null                                  // % of its rent ZIPs' sales that are in this area
   listings?: Listings | null                                    // omitted where under 60% of the area's sales lie in covered ZIPs
+  /** Listing views per property (Realtor.com demand figure, 3-month average), sales-weighted over the area's ZIPs; null
+   *  under 60% coverage. A neutral attribute: never graded, weighted or in the tier. */
+  buyerAttention?: number | null
+  buyerViews?: number | null; buyerRank?: number | null         // views per listing as a multiple of the US figure; place among the city's areas (1 = most)
+  buyerCompetition?: BuyerCompetition | null                    // top third of the city's areas = high, bottom third = low
 }
+export type BuyerCompetition = 'high' | 'typical' | 'low'
 export interface Areas { city: string; through: string; quarters: string[]; areas: Area[] }
 export interface Sales {
   city: string; from: string | null; latestSale: string; typeNames: string[]; count: number
@@ -141,6 +173,29 @@ export function useData<T>(path: string | null): { data: T | null; error: string
   return state.path === path ? { data: state.data, error: state.error } : { data: null, error: null }
 }
 
+/** What photo findings on sold homes say about price vs the estimate (tools/photo_effects.py --publish), Philadelphia only. */
+/** status: clear = survives the 5% correction in the fit on all homes AND its 95% range on the unseen homes alone
+ *  excludes zero the same way; unconfirmed = survives the correction, not borne out by the unseen homes alone;
+ *  unclear = neither. clear is status === 'clear'. unseen: size and range in the unseen homes' own fit. */
+export type PhotoStatus = 'clear' | 'unconfirmed' | 'unclear'
+export interface PhotoEffectPart {
+  label: string; n: number; pct: number; lo: number | null; hi: number | null; clear: boolean; status?: PhotoStatus
+  unseen?: { pct: number; lo: number | null; hi: number | null; n: number | null }
+}
+export interface PhotoEffect extends PhotoEffectPart { group: string; vs?: string; parts?: PhotoEffectPart[] }
+/** The unseen homes' typical error; diff: photo-adjusted minus re-levelled, points, [point, lo, hi] (95%). */
+export interface PhotoErrorSplit { homes: number; levelled: number; after: number; diff: [number, number, number] }
+export interface PhotoEffects {
+  city: string; ranAt: string; homes: number; salesFrom?: string | null; salesTo?: string | null
+  /** typical miss: current estimate, re-levelled without photos, photo-adjusted, overall condition score only;
+   *  over: the same without the unseen homes sold under floor dollars */
+  error: { before: number; levelled?: number; after: number; score?: number; diff?: [number, number, number]
+    over?: PhotoErrorSplit & { floor: number } }
+  effects: PhotoEffect[]
+  /** after the blind test: homes the model was fitted on, unseen homes the error is measured on */
+  fitted?: number; tested?: number
+}
+
 /** The price-drivers model (engine/model.py), published only for cities with property characteristics. */
 export interface ModelEffect { level: string; pct: number; lo: number | null; hi: number | null; n?: number; ref?: boolean; missing?: boolean }
 export interface ModelDriver {
@@ -155,7 +210,7 @@ export type ModelBreakdown = { label: string; n: number; forecast: Record<string
 export interface PriceModel {
   city: string; through: string | null; latestSale: string; seconds?: number
   sales: number; modelled: number; dropped?: Record<string, number>
-  fit: { n: number; trimmed: number; r2: number; rmse: number; columns: number; areas: number; quarters: number; se: string }
+  fit: { n: number; trimmed: number; r2: number; rmse: number; columns: number; areas: number; quarters: number; se: string; clusters?: number; leftOut?: number }
   drivers: ModelDriver[]
   coverage?: { name: string; coverage: number }[]
   marketLevel?: { from: string; to: string; series: { q: string; pct: number }[] }
@@ -163,7 +218,16 @@ export interface PriceModel {
   backtest: {
     trainThrough: string; testFrom: string | null; testTo: string | null; testSales: number; n: number; share: number | null
     forecastLevel?: string; methods: ModelMethod[]; byType: ModelBreakdown[]; byBand: ModelBreakdown[]
+    /** The same back-test scores grouped by interior condition rating (most test sales first). */
+    byInterior?: ModelBreakdown[]
     nearby?: { k: number; min: number; days: number; km: number; seconds: number; share: number | null }
+    /** The listing card's "8 in 10 similar homes sold between" ranges (engine/model.py sale_ranges). */
+    saleRanges?: {
+      protocol: string; choiceCuts: string[]; confirmCut: string
+      bands: { label: string; min: number; max: number; low: number; high: number; n: number; choiceHeld: number; confirmN: number; confirmHeld: number }[]
+      choice: { n: number; held: number }; confirm: { n: number; held: number }
+      confirmByInterior?: Record<string, { n: number; held: number }>
+    } | null
   }
   assessorMisses?: { assessorElasticity: number; drivers: { name: string; oos: number | null; headline?: ModelEffect | null }[] } | null
   assessorHistory?: boolean
@@ -172,6 +236,7 @@ export interface PriceModel {
     allYears?: { from: string | null; n: number; backtest: ModelScore }
     recentOnly?: { from: string; n: number; backtest: ModelScore }
     conditions?: Record<string, { allYears?: ModelEffect[] | null; recentOnly?: ModelEffect[] | null }>
+    preRenovation?: { rule: string; leftOut: number; share: number } | null
   }
   caveat?: string | null; missing?: string; outliers?: string
 }

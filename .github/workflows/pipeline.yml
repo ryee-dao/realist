@@ -128,6 +128,7 @@ jobs:
       - name: Include latest city listing snapshots
         env:
           REALIST_LISTING_TRANSPORT: patchright
+          REALIST_LISTING_HEADLESS: "0"
         run: |
           browser_installed=false
           for city in philadelphia nyc chicago; do
@@ -135,12 +136,14 @@ jobs:
             if [ ! -s "$snapshot" ]; then
               if [ "$browser_installed" = false ]; then
                 python -m pip install -r engine/listing_sources/requirements-browser.txt
+                command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
                 browser_installed=true
               fi
-              python -m engine.live_listings --city "$city" --output harvested-listings || echo "::warning::Could not refresh $city listings"
+              xvfb-run -a python -m engine.live_listings --city "$city" --output harvested-listings || echo "::warning::Could not refresh $city listings"
             fi
-            # The raw snapshot holds publishers' full descriptions and photo links, so it is never copied into
-            # the site. The pages read listing-cards.json, which carries only our own figures and short quotes.
+            # The raw snapshot holds publishers' photo links (and every publisher's copy of each description), so
+            # it is never copied into the site. The pages read listing-cards.json (our own figures and short quotes)
+            # and one listing-detail file per home, which carries the description for 30 days after the list date.
             mkdir -p "web/public/data/$city"
             rm -f "web/public/data/$city/new-listings.json" "web/public/data/$city/listings.json"
           done
@@ -157,6 +160,39 @@ jobs:
                   "web/public/data/$city/model-predictor.json"
             if [ "$city" != philadelphia ]; then rm -f "web/public/data/$city/sales.json"; fi
           done
+
+      # Sold feed: Trulia sold cards have no date, so match them to the recorded sale by address + sold price.
+      # Daily/manual only: the store is needed for the match, and sold data changes slowly.
+      - name: Refresh the sold listing feed
+        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          REALIST_LISTING_TRANSPORT: patchright
+          REALIST_LISTING_HEADLESS: "0"
+        run: |
+          command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
+          xvfb-run -a python -m engine.live_listings --mode sold --store store --output harvested-listings \
+            || echo "::warning::Could not refresh the sold listing feed"
+
+      # Keep a durable, slim copy of the live listings on the data branch. Raw snapshots (descriptions and photo
+      # links) stay in the sealed cache; this seed holds only facts the site already shows, and no images.
+      - name: Save the listing seed
+        if: always()
+        run: |
+          python -m engine.live_listings --export-seed store/listing-seed --output harvested-listings \
+            || echo "::warning::Could not export the listing seed"
+          cd store
+          git add listing-seed
+          if git diff --cached --quiet; then
+            echo "Listing seed unchanged."
+          else
+            git commit -q -m "Listing seed $(date -u +%Y-%m-%dT%H:%MZ)"
+            for attempt in 1 2 3; do
+              if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase origin data; fi
+              git push -q origin HEAD:data && break
+              if [ "$attempt" = 3 ]; then echo "::error::Could not push the listing seed"; exit 1; fi
+              sleep $((attempt * 10))
+            done
+          fi
 
       # Publish guard: only defect crops may ship; held photos (engine/photo_hold.py) and publisher photo URLs in the
       # analysis store must never reach the site or the data branch.

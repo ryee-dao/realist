@@ -35,6 +35,10 @@ MIN_LEVEL = 20                 # a category level with fewer training sales is f
 MIN_AREA = 30                  # a neighbourhood with fewer training sales is pooled with the other small ones
 TRIM = 3.0
 RIDGE = 1e-3                   # tiny diagonal ridge, for numerical stability only
+RESALE_DAYS = 3 * 365         # a parcel that sold again within three years: its earlier sale is left out (the rating
+                              # is today's, so that sale may be of the home before a renovation); price is not looked at
+RESALE_JUMP = math.log(1.5)   # the old rule's extra condition (resold for 1.5x the market-adjusted price); kept only so
+                              # audit tools can reproduce it with resale_flags(..., jump=RESALE_JUMP)
 NOT_RECORDED = "Not recorded"
 POOLED = "Smaller areas (pooled)"
 PRICE_BANDS = [(0, 100_000, "Under $100k"), (100_000, 200_000, "$100k-200k"), (200_000, 350_000, "$200k-350k"),
@@ -234,8 +238,38 @@ class Design:
 
 # ---- fitting ----------------------------------------------------------------------------------------------------
 
-def fit(design, records, robust=True):
-    """Least squares with one trimmed refit. Returns a dict with the coefficients and what the summaries need."""
+def cluster_se(rows, resid, keep, h, groups, cols, n):
+    """Cluster-robust (CR1) standard errors for `cols`: the sandwich H (sum_g s_g s_g') H, where s_g sums x_i e_i over
+    the kept sales of group g. Sales in one neighbourhood share unmeasured local conditions, so their errors are not
+    independent; treating each sale as independent (HC1) makes the intervals too narrow. Returns ({col: se}, groups)."""
+    p = len(h)
+    scores = {}
+    for nz, e, k, g in zip(rows, resid, keep, groups):
+        if not k:
+            continue
+        s = scores.get(g)
+        if s is None:
+            s = scores[g] = [0.0] * p
+        for c, v in nz:
+            s[c] += v * e
+    ng = len(scores)
+    factor = ng / max(1, ng - 1) * (n - 1) / max(1, n - p)
+    se = {}
+    for c in cols:
+        hc = h[c]
+        var = 0.0
+        for s in scores.values():
+            u = sum(a * b for a, b in zip(hc, s))
+            var += u * u
+        se[c] = math.sqrt(max(0.0, factor * var))
+    return se, ng
+
+
+def fit(design, records, robust=True, clusters=None):
+    """Least squares with one trimmed refit. Returns a dict with the coefficients and what the summaries need.
+
+    robust: heteroskedasticity-robust (HC1) standard errors for the characteristics, or cluster-robust (CR1) ones when
+    `clusters` gives a group key per record (e.g. its neighbourhood); else classical ones."""
     p = design.p
     rows = [design.row(r, cache=False) for r in records]     # not cached: a fit's rows are freed when it returns
     ys = [r["y"] for r in records]
@@ -281,10 +315,12 @@ def fit(design, records, robust=True):
     out = {"design": design, "beta": beta, "h": h, "a": a, "xy": xy, "yy": yy, "n": n, "trimmed": len(keep) - n,
            "sse": sse, "sst": sst, "r2": 1 - sse / sst, "rmse": math.sqrt(sse / n), "resid": resid, "keep": keep}
     se = {}
-    if robust:
+    wanted = [c for g, cols in design.groups.items() if g not in ("Neighbourhood", "Sale quarter") for c in cols]
+    if robust and clusters is not None:
+        se, out["clusters"] = cluster_se(rows, resid, keep, h, clusters, wanted, n)
+    elif robust:
         # HC1 sandwich H (sum e^2 x x') H, for the characteristics' columns only (not every area and quarter)
         meat = accumulate(rows, p, [e * e if k else 0.0 for e, k in zip(resid, keep)])
-        wanted = [c for g, cols in design.groups.items() if g not in ("Neighbourhood", "Sale quarter") for c in cols]
         factor = n / max(1, n - p)
         for c in wanted:
             hc = h[c]
@@ -391,6 +427,31 @@ def time_effects(model):
     return {q: (beta[d.period_col[q]] if q in d.period_col else 0.0) for q in d.periods}
 
 
+def resale_flags(records, period_effects=None, until=None, jump=None, days=RESALE_DAYS):
+    """Indices of sales whose parcel sold again within `days`: the earlier sale of each such pair is left out.
+
+    The city's condition rating is today's, so a sale shortly before a resale is often rated as the renovated home it
+    became, not the home that sold. The rule does not look at either price, so it cannot favour dropping cheap sales.
+    Only resales dated on or before `until` count (a backtest must not look past its training end); a sale too recent to
+    have been resold yet cannot be flagged. Records need "parcel", "ord" and "date".
+
+    With `jump` (and `period_effects`), the old rule instead: only pairs whose market-adjusted log price rose by at
+    least `jump` (records then also need "y" and "period"). Kept for the audit tools."""
+    by = defaultdict(list)
+    pe = period_effects or {}
+    for i, r in enumerate(records):
+        if r.get("parcel") and (until is None or r["date"] <= until):
+            a = r["y"] - pe.get(r["period"], 0.0) if jump is not None else 0.0
+            by[r["parcel"]].append((r["ord"], a, i))
+    out = set()
+    for lst in by.values():
+        lst.sort()
+        for (d0, a0, i0), (d1, a1, _) in zip(lst, lst[1:]):
+            if 0 < d1 - d0 <= days and (jump is None or a1 - a0 >= jump):
+                out.add(i0)
+    return out
+
+
 # ---- prediction and scoring -------------------------------------------------------------------------------------
 
 def predict(model, records, beta=None, period_effect=None):
@@ -464,7 +525,7 @@ def predictor_of(model, through=None, n=2):
     total = sum(d.area_n.values()) or 1
     r6 = lambda v: round(v, 6)
     return {
-        "basis": "features + neighbourhood + sale quarter, fitted on every modelled sale",
+        "basis": "features + neighborhood + sale quarter, fitted on every modelled sale but those followed by a resale within three years",
         "intercept": r6(beta[0]),
         "level": {"quarters": last, "effect": r6(sum(te[q] for q in last) / len(last))},
         "log": {name: {"beta": r6(beta[col]), "centre": r6(centre), "missing": r6(beta[miss]) if miss is not None else None}
@@ -618,6 +679,7 @@ def records_from(rows, lookup, cfg, history=None):
             prior = cfg["value_for_year"](history.get(r["parcel"]), int(r["date"][:4]))
         out.append({"id": r["id"], "date": r["date"], "ord": dt.date.fromisoformat(r["date"]).toordinal(),
                     "price": r["price"], "y": math.log(r["price"]), "type": r["type"], "area": r["key"],
+                    "parcel": r.get("parcel"),
                     "period": quarter_of(r["date"]), "sqft": r.get("sqft"), "lat": r.get("lat"), "lon": r.get("lon"),
                     "value": cfg["value"](ch) if cfg.get("value") else None, "prior": prior,
                     "f": cfg["features"](r, ch)})
@@ -631,16 +693,132 @@ def with_features(records, **extra):
     return [dict(r, f=ChainMap({name: vals[i] for name, vals in extra.items()}, r["f"])) for i, r in enumerate(records)]
 
 
-def residuals(model, records, n_train):
-    """In-sample residuals for the first n_train records, forecast-level residuals for the rest."""
-    rest = records[n_train:]
-    pred = predict(model, rest, period_effect=forecast_level(model))
-    return model["resid"] + [r["y"] - p for r, p in zip(rest, pred)]
+def residuals(model, records):
+    """log price - prediction for any records: in-sample for the quarters the fit has seen, at its forecast level
+    (the last training year's average) for later ones. A sale left out of the fit still gets one."""
+    pred = predict(model, records, period_effect=forecast_level(model))
+    return [r["y"] - p for r, p in zip(records, pred)]
+
+
+def clean_fit(spec, records, until=None, robust=False, clusters=None):
+    """Fit with the earlier sale of every parcel that resold within RESALE_DAYS left out (resale_flags, resales up to
+    `until`). Returns (fit, flagged indices into records, records fitted)."""
+    flagged = resale_flags(records, until=until)
+    kept = [r for i, r in enumerate(records) if i not in flagged]
+    groups = [clusters(r) for r in kept] if clusters else None
+    return fit(Design(spec, kept), kept, robust=robust, clusters=groups), flagged, kept
+
+
+# ---- the "8 in 10 similar homes sold between" range a listing shows ----------------------------------------------
+# A listing is priced like a later sale: a fit on sales up to a quarter end, the level of its last two quarters, no
+# growth after it. The range for a price band of the ESTIMATE is the middle 8 in 10 of sale / estimate on the sales
+# in the RANGE_MONTHS after each choice cut. The choice cuts sit 9 and 6 months before the confirmation cut (the
+# latest quarter end whose window has ended), so their windows never reach the confirmation sales, which are scored
+# once with the range frozen (the same protocol as tools/listing_stress.py).
+
+RANGE_MONTHS = 6
+RANGE_LEVEL_N = 2
+RANGE_Q = (0.1, 0.9)
+RANGE_ATYPICAL = 2.0          # a sale over twice the estimate is not counted (the card withholds such a number too)
+
+
+def add_months(date, n):
+    """ISO date n months on, the day kept where the month has it (tools/listing_stress.py add_months)."""
+    y, m = int(date[:4]), int(date[5:7]) - 1 + n
+    y, m = y + m // 12, m % 12 + 1
+    return f"{y:04d}-{m:02d}-{min(int(date[8:10]), _month_end(y, m).day):02d}"
+
+
+def _month_end(y, m):
+    return dt.date(y + m // 12, m % 12 + 1, 1) - dt.timedelta(days=1)
+
+
+def range_cuts(latest):
+    """(choice cuts, confirmation cut) for a latest sale date: the confirmation cut is the latest quarter end whose
+    RANGE_MONTHS window ends on or before it; the choice cuts are the quarter ends 9 and 6 months earlier."""
+    k = int(latest[:4]) * 12 + (int(latest[5:7]) - 1) // 3 * 3 + 2      # month index of the latest's quarter end
+    q_end = lambda k: _month_end(k // 12, k % 12 + 1).isoformat()
+    while add_months(q_end(k), RANGE_MONTHS) > latest:
+        k -= 3
+    return [q_end(k - 9), q_end(k - 6)], q_end(k)
+
+
+def _nice(v):
+    """The rounding a listing card shows an estimate with (engine/listing_cards.py nice)."""
+    step = 1000 if v < 100_000 else 5000 if v < 1_000_000 else 25_000
+    return int(round(v / step) * step)
+
+
+def _quantile(sorted_vals, q):
+    if not sorted_vals:
+        return None
+    pos = q * (len(sorted_vals) - 1)
+    lo = int(math.floor(pos))
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+
+def priced_later(spec, records, cut):
+    """Every sale in the RANGE_MONTHS after `cut`, priced as a listing would have been on that date:
+    [(record, shown estimate)]."""
+    train = [r for r in records if r["date"] <= cut]
+    test = [r for r in records if cut < r["date"] <= add_months(cut, RANGE_MONTHS)]
+    if len(train) < 1000 or not test:
+        return []
+    m, _, _ = clean_fit(spec, train, until=cut)
+    te = time_effects(m)
+    qs = m["design"].periods[-RANGE_LEVEL_N:]
+    level = sum(te[q] for q in qs) / len(qs)
+    return [(r, _nice(math.exp(p))) for r, p in zip(test, predict(m, test, period_effect=level))]
+
+
+def sale_ranges(spec, records, latest, log=print):
+    """Per estimate band: the sale / estimate ratios holding the middle 8 in 10 (chosen on the choice cuts only), and
+    the share of the confirmation sales inside them, overall, by band and by interior rating."""
+    choice_cuts, confirm_cut = range_cuts(latest)
+    t0 = time.time()
+    choice = [x for c in choice_cuts for x in priced_later(spec, records, c)]
+    confirm = priced_later(spec, records, confirm_cut)
+    usable = lambda rows: [(r, e) for r, e in rows if e > 0 and r["price"] <= RANGE_ATYPICAL * e]
+    choice, confirm = usable(choice), usable(confirm)
+    by = defaultdict(list)
+    for r, e in choice:
+        by[band_of(e)].append(r["price"] / e)
+    bands = []
+    for lo_p, hi_p, label in PRICE_BANDS:
+        v = sorted(by.get(label) or [])
+        if len(v) < 50:
+            continue
+        lo, hi = _quantile(v, RANGE_Q[0]), _quantile(v, RANGE_Q[1])
+        held = lambda rows: [lo <= r["price"] / e <= hi for r, e in rows if band_of(e) == label]
+        c_in, k_in = held(confirm), held(choice)
+        bands.append({"label": label, "min": lo_p, "max": hi_p, "low": round(lo, 3), "high": round(hi, 3),
+                      "n": len(v), "choiceHeld": round(sum(k_in) / len(k_in) * 100, 1) if k_in else None,
+                      "confirmN": len(c_in), "confirmHeld": round(sum(c_in) / len(c_in) * 100, 1) if c_in else None})
+    rng = {b["label"]: b for b in bands}
+
+    def held_share(rows):
+        ins = [rng[band_of(e)]["low"] <= r["price"] / e <= rng[band_of(e)]["high"] for r, e in rows if band_of(e) in rng]
+        return {"n": len(ins), "held": round(sum(ins) / len(ins) * 100, 1) if ins else None}
+    over100 = lambda rows: [(r, e) for r, e in rows if e >= 100_000]
+    interior = defaultdict(list)
+    for r, e in over100(confirm):
+        interior[r["f"].get("Interior condition") or NOT_RECORDED].append((r, e))
+    out = {"protocol": f"fit through each cut, priced at the average of its last {RANGE_LEVEL_N} quarters, sales in the "
+                       f"{RANGE_MONTHS} months after; middle 8 in 10 of sale / estimate per band of the estimate, chosen on "
+                       f"the choice cuts, checked once on the confirmation cut",
+           "choiceCuts": choice_cuts, "confirmCut": confirm_cut, "bands": bands,
+           "choice": held_share(choice), "confirm": held_share(confirm), "confirmOver100k": held_share(over100(confirm)),
+           "confirmByInterior": {k: held_share(v) for k, v in sorted(interior.items(), key=lambda kv: -len(kv[1]))},
+           "seconds": round(time.time() - t0, 1)}
+    log(f"  model: sale ranges on {choice_cuts} -> {confirm_cut}: held {out['confirm']['held']}% "
+        f"({time.time() - t0:.0f}s)")
+    return out
 
 
 METHOD_NAMES = {
     "assessor": "Assessor's value, set before the sale",
-    "model": "Features + neighbourhood",
+    "model": "Features + neighborhood",
     "nearby": "Features + nearby sales",
     "adjusted": "Assessor's value + adjustments",
     "ppsf": "Area $/sq ft × size",
@@ -668,14 +846,38 @@ def backtest(preds, test, idx):
                             "forecast": {k: score([raw[k][j] for j in g]) for k in raw}})
         return out
 
+    def by_estimate():
+        """Price bands by each method's own estimate, not the sale price: grouping by the outcome would make every
+        method look high on cheap sales and low on dear ones. Each score carries its own n; the row's n is the
+        hero method's ("nearby" when present)."""
+        main = "nearby" if "nearby" in raw else next(iter(raw))
+        groups = {k: defaultdict(list) for k in raw}
+        for k in raw:
+            p = preds[k]
+            for j, i in enumerate(idx):
+                groups[k][band_of(math.exp(p[i]))].append(j)
+        out = []
+        for _, _, label in PRICE_BANDS:
+            if not any(groups[k].get(label) for k in raw):
+                continue
+            g = {k: groups[k].get(label, []) for k in raw}
+            out.append({"label": label, "n": len(g[main]), **{k: score([aligned[k][j] for j in g[k]]) for k in raw},
+                        "forecast": {k: score([raw[k][j] for j in g[k]]) for k in raw}})
+        return out
+
     types = [t for t, _ in Counter(r["type"] for r in sub).most_common()]
+    # the same quarter-aligned errors on the same test sales, grouped by interior rating (most sales first): a rating
+    # priced far worse than the overall is priced by guesswork. Each score carries its own n.
+    interior_of = lambda r: (r.get("f") or {}).get("Interior condition") or NOT_RECORDED
+    interiors = [t for t, _ in Counter(interior_of(r) for r in sub).most_common()]
     return {
         "trainThrough": TRAIN_END, "testFrom": test[0]["date"] if test else None,
         "testTo": max(r["date"] for r in test) if test else None,
         "testSales": len(test), "n": len(sub), "share": round(len(sub) / len(test) * 100, 1) if test else None,
         "methods": methods,
         "byType": breakdown(lambda r: r["type"], types),
-        "byBand": breakdown(lambda r: band_of(r["price"]), [b[2] for b in PRICE_BANDS]),
+        "byBand": by_estimate(), "bandBy": "estimate",
+        "byInterior": breakdown(interior_of, interiors),
     }
 
 
@@ -737,8 +939,11 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     n_train = sum(1 for r in records if r["date"] <= TRAIN_END)
     train, test = records[:n_train], records[n_train:]
 
-    # 1. features + neighbourhood (the first model)
-    base_train = fit(Design(spec, train), train, robust=False)
+    # 1. features + neighbourhood (the first model). Every fit leaves out each sale followed by a resale within 3 years
+    # (resale_flags): the condition rating is today's, so such a sale is rated as the home it became. The backtest's
+    # fits only see resales up to TRAIN_END; test sales are all scored.
+    base_train, flag_train, _ = clean_fit(spec, train, until=TRAIN_END)
+    keep_tr = [i for i in range(n_train) if i not in flag_train]
     t_near = time.time()
     comps = nearby_sales(records)
     near_seconds = round(time.time() - t_near, 1)
@@ -746,10 +951,11 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     log(f"  model: base fit, nearby sales for {with_comps:,} of {len(records):,} sales ({near_seconds}s), {time.time() - t0:.0f}s")
 
     # 2. + nearby sales: comparables' residuals from the training fit (later sales scored at the 2024 level)
-    near_tr = nearby_feature(comps, residuals(base_train, records, n_train))
+    near_tr = nearby_feature(comps, residuals(base_train, records))
     rec_nb = with_features(records, **{NEARBY["name"]: near_tr})
     spec_nb = spec + [NEARBY]
-    nb_train = fit(Design(spec_nb, rec_nb[:n_train]), rec_nb[:n_train], robust=False)
+    nb_fit = [rec_nb[i] for i in keep_tr]
+    nb_train = fit(Design(spec_nb, nb_fit), nb_fit, robust=False)
 
     # 3. assessor's value (certified before the sale's year) + adjustments
     have_prior = any(r["prior"] for r in records)
@@ -758,7 +964,8 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
         prior_log = [math.log(r["prior"]) if r["prior"] else None for r in records]
         rec_b = with_features(rec_nb, **{ASSESSOR["name"]: prior_log})
         spec_b = [ASSESSOR] + spec_nb
-        b_train = fit(Design(spec_b, rec_b[:n_train]), rec_b[:n_train], robust=False)
+        b_fit = [rec_b[i] for i in keep_tr]
+        b_train = fit(Design(spec_b, b_fit), b_fit, robust=False)
     log(f"  model: variant fits {time.time() - t0:.0f}s")
 
     # backtest on the test sales every method can predict
@@ -778,6 +985,8 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     bt["forecastLevel"] = "average quarter effect of " + ", ".join(base_train["design"].periods[-4:])
     bt["nearby"] = {"k": NEAR_K, "min": NEAR_MIN, "days": NEAR_DAYS, "km": NEAR_KM, "seconds": near_seconds,
                     "share": round(with_comps / len(records) * 100, 1) if records else None}
+    # the range a listing's estimate is shown with, re-derived on every build (fits as of three quarter ends)
+    bt["saleRanges"] = sale_ranges(spec, records, records[-1]["date"], log=log) if records else None
 
     # what the assessor misses: drop-one importance inside "assessor's value + adjustments"
     misses = None
@@ -785,7 +994,7 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
         common_b = [rec_b[n_train + i] for i in idx]
         imp_b = importance(b_train, common_b)
         eff_b = {r["name"]: r for r in driver_rows(b_train, spec_b, imp_b)}
-        eff_b["Neighbourhood"] = {"name": "Neighbourhood", "kind": "fe", **imp_b.get("Neighbourhood", {})}
+        eff_b["Neighborhood"] = {"name": "Neighborhood", "kind": "fe", **imp_b.get("Neighbourhood", {})}
         misses = sorted(({"name": k, "oos": v.get("oos"), "headline": v.get("headline")}
                          for k, v in eff_b.items() if k != ASSESSOR["name"] and v.get("oos") is not None),
                         key=lambda x: -x["oos"])
@@ -796,17 +1005,30 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     # caveat check: fit on 2023-24 only vs all training years (features + neighbourhood)
     common_nb = [rec_nb[n_train + i] for i in idx]
     common = [test[i] for i in idx]
-    recent = [r for r in train if r["date"] >= RECENT_FROM]
+    recent = [train[i] for i in keep_tr if train[i]["date"] >= RECENT_FROM]
     recent_model = fit(Design(spec, recent), recent, robust=False)
     recent_err, _ = align([p - r["y"] for p, r in zip(predict(recent_model, common, period_effect=forecast_level(recent_model)), common)],
                           [r["period"] for r in common])
 
-    # the published effects: features + nearby sales on every sale, nearby residuals from an all-years fit
-    base_full = fit(Design(spec, records), records, robust=False)
+    # the published effects: features + nearby sales on every sale (but those followed by a quick resale), nearby
+    # residuals from an all-years fit; intervals clustered by neighborhood
+    base_full, flagged, _ = clean_fit(spec, records)
     if extras is not None:
         extras["predictor"] = predictor_of(base_full, through)
-    rec_full =with_features(records, **{NEARBY["name"]: nearby_feature(comps, base_full["resid"])})
-    full = fit(Design(spec_nb, rec_full), rec_full, robust=True)
+    rec_full = with_features(records, **{NEARBY["name"]: nearby_feature(comps, residuals(base_full, records))})
+    full_recs = [r for i, r in enumerate(rec_full) if i not in flagged]
+    full = fit(Design(spec_nb, full_recs), full_recs, robust=True, clusters=[r["area"] for r in full_recs])
+    # stability: a sale from the last three years may not have been resold yet, so it cannot be flagged. The same fit
+    # on sales old enough to be flagged shows whether the recent, unflaggable ones move the condition effects.
+    old_through = (dt.date.fromisoformat(records[-1]["date"]) - dt.timedelta(days=RESALE_DAYS)).isoformat()
+    old_recs = [r for r in full_recs if r["date"] <= old_through]
+    old_fit = old_eff = None
+    if len(old_recs) >= 1000:
+        try:
+            old_fit = fit(Design(spec_nb, old_recs), old_recs, robust=True, clusters=[r["area"] for r in old_recs])
+            old_eff = effects(old_fit)
+        except ValueError:
+            old_fit = None
     log(f"  model: full fits {time.time() - t0:.0f}s")
     imp = importance(nb_train, common_nb, full)
     drivers = driver_rows(full, spec_nb, imp)
@@ -814,14 +1036,14 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     d = full["design"]
     weights = [(raw_area[a] - mean_area, n) for a, n in d.area_n.items() if n >= MIN_AREA]
     q25, q75 = weighted_quantile(weights, 0.25), weighted_quantile(weights, 0.75)
-    drivers.append({"name": "Neighbourhood", "kind": "fe", "coverage": 100.0,
+    drivers.append({"name": "Neighborhood", "kind": "fe", "coverage": 100.0,
                     "headline": {"level": "upper vs lower quartile area", "pct": pct(q75 - q25), "lo": None, "hi": None},
                     "areas": sum(1 for _, n in d.area_n.items() if n >= MIN_AREA), **imp.get("Neighbourhood", {})})
     drivers.sort(key=lambda r: -(r.get("oos") if r.get("oos") is not None else -1))
     te = time_effects(full)
 
     rehab = defaultdict(list)
-    for r, e in zip(records, full["resid"]):
+    for r, e in zip(full_recs, full["resid"]):
         if r["f"].get("Interior condition") in ("New construction", "Rehabbed"):
             rehab[r["date"][:4]].append(e)
     train_eff, recent_eff = effects(base_train), effects(recent_model)
@@ -832,6 +1054,16 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
         "recentOnly": {"from": RECENT_FROM, "n": recent_model["n"], "backtest": score(recent_err)},
         "conditions": {g: {"allYears": train_eff.get(g), "recentOnly": recent_eff.get(g)}
                        for g in ("Interior condition", "Exterior condition")},
+        "preRenovation": {
+            "rule": f"a sale whose parcel sold again within {RESALE_DAYS // 365} years is left out of every fit "
+                    f"(the price is not looked at)",
+            "leftOut": len(flagged), "share": round(len(flagged) / len(records) * 100, 1) if records else None,
+            "leftOutTraining": len(flag_train),
+            "byInterior": dict(Counter(records[i]["f"].get("Interior condition") or NOT_RECORDED for i in flagged).most_common()),
+            "oldEnough": {"through": old_through, "n": old_fit["n"],
+                          "conditions": {g: old_eff.get(g) for g in ("Interior condition", "Exterior condition")}}
+                         if old_fit else None,
+        },
     }
 
     # out-of-sample residuals for the latest year: each sale against the backtest fit of features + nearby sales
@@ -849,7 +1081,8 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
         "through": through, "latestSale": latest, "seconds": None,
         "sales": len(rows), "modelled": len(records), "dropped": dict(dropped),
         "fit": {"n": full["n"], "trimmed": full["trimmed"], "r2": round(full["r2"], 3), "rmse": round(full["rmse"], 3),
-                "columns": d.p, "areas": len(d.area_col) + 1, "quarters": len(d.periods), "se": "HC1 (robust)"},
+                "columns": d.p, "areas": len(d.area_col) + 1, "quarters": len(d.periods),
+                "se": "CR1, clustered by neighborhood", "clusters": full.get("clusters"), "leftOut": len(flagged)},
         "drivers": drivers,
         "coverage": [{"name": dv["name"], "coverage": dv["coverage"]} for dv in drivers if dv["kind"] != "fe"],
         "marketLevel": {"from": d.periods[0], "to": d.periods[-1], "series": [{"q": q, "pct": pct(v)} for q, v in te.items()]},
@@ -860,7 +1093,7 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
         "currentRecord": current,
         "caveat": cfg.get("caveat"),
         "missing": "A characteristic that is not recorded gets its own 'Not recorded' level; floor and lot area get an "
-                   "indicator and the average value. Sales with no neighbourhood or no property record are left out.",
+                   "indicator and the average value. Sales with no neighborhood or no property record are left out.",
         "outliers": f"Sales more than {TRIM:g} robust SDs from the first fit were trimmed and the model refitted once.",
     }
     out["seconds"] = round(time.time() - t0, 1)
@@ -872,7 +1105,8 @@ def write_city(store, city, rows, out_dir, through=None, log=print, area_names=N
 
     `area_names` maps area key -> display name (the city's overrides applied); without it the key's name part is shown."""
     from .characteristics import CITIES, lookup_name
-    paths = [os.path.join(out_dir, city, f) for f in ("model.json", "model-residuals.json", "model-predictor.json")]
+    paths = [os.path.join(out_dir, city, f) for f in ("model.json", "model-residuals.json", "model-predictor.json",
+                                                      "photo-effects.json")]
     cfg = CITIES.get(city)
     lookup = store.read_lookup(lookup_name(city)) if cfg else {}
     if not lookup:
@@ -890,10 +1124,37 @@ def write_city(store, city, rows, out_dir, through=None, log=print, area_names=N
     predictor = {"through": through, "latestSale": result["latestSale"], **extras["predictor"],
                  "error": {m["id"]: m["aligned"] for m in bt["methods"] if m["id"] in ("model", "ppsf")},
                  "errorByBand": [{"label": b["label"], "model": b.get("model"), "ppsf": b.get("ppsf")} for b in bt["byBand"]],
-                 "bands": [[lo, hi, label] for lo, hi, label in PRICE_BANDS]}
+                 "bands": [[lo, hi, label] for lo, hi, label in PRICE_BANDS],
+                 "saleRanges": bt.get("saleRanges")}
     os.makedirs(os.path.join(out_dir, city), exist_ok=True)
     for path, obj in zip(paths, (result, residuals, predictor)):
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"city": city, **obj}, f, separators=(",", ":"))
+    publish_photo_effects(city, out_dir)
     log(f"  model: {result['modelled']:,} sales, {result['seconds']}s")
     return result
+
+
+PHOTO_EFFECTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "photo_effects.json")
+
+
+def publish_photo_effects(city, out_dir, source=None):
+    """Copy the committed photo-findings aggregate (tools/photo_effects.py --publish) to <city>/photo-effects.json.
+
+    Philadelphia only; skipped (and any stale copy removed) when the aggregate is absent or unreadable."""
+    dest = os.path.join(out_dir, city, "photo-effects.json")
+    data = None
+    if city == "philadelphia":
+        try:
+            with open(source or PHOTO_EFFECTS, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = None
+    if not isinstance(data, dict):
+        if os.path.exists(dest):
+            os.remove(dest)
+        return None
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "w", encoding="utf-8") as f:
+        json.dump(data, f, separators=(",", ":"))
+    return dest

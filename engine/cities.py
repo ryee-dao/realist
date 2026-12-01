@@ -30,6 +30,9 @@ CITIES = {
     "nyc": {
         "name": "New York City", "state": "NY", "center": [40.71, -73.95], "zoom": 10,
         "area_noun": "Neighborhood", "area_by": "area", "area_names": {},
+        # asking rents here run about 1.45 times what tenants report paying (context audit, 2026-11-26), so the two
+        # are never averaged: the headline is the asking rent (new leases), the survey figure is shown beside it
+        "average_rents": False,
         "harvest": nyc.harvest, "prepare": nyc.prepare_rows,
         "sources": [
             {"name": "Citywide annualized calendar sales", "publisher": "NYC Department of Finance",
@@ -50,22 +53,31 @@ CITIES = {
     "chicago": {
         "name": "Chicago", "state": "IL", "center": [41.84, -87.68], "zoom": 10,
         "area_noun": "Community area", "area_by": "area", "area_names": {},
+        # official community-area outlines: residents and incidents are counted in the outline they fall in, so
+        # suburban residents beyond the city limit never enter a rate (the sales already name their community area)
+        "outlines": {"url": "https://data.cityofchicago.org/resource/igwz-8jzy.geojson", "name": "community"},
         "harvest": chicago.harvest,
         "sources": [
             {"name": "Assessor parcel sales", "publisher": "Cook County Assessor's Office",
              "url": "https://datacatalog.cookcountyil.gov/d/wvhk-k5uv"},
             {"name": "Parcel universe, addresses and characteristics", "publisher": "Cook County Assessor's Office",
              "url": "https://datacatalog.cookcountyil.gov/d/pabr-t5kh"},
+            {"name": "Community area boundaries", "publisher": "City of Chicago",
+             "url": "https://data.cityofchicago.org/d/igwz-8jzy"},
         ],
         "notes": "Covers the City of Chicago townships. Building size is published for houses and small "
                  "multi-family buildings, not for condo units.",
     },
 }
 
-context.CITIES_BOUNDARIES.update({city: cfg["boundaries"] for city, cfg in CITIES.items() if cfg.get("boundaries")})
+context.CITIES_BOUNDARIES.update({city: cfg.get("boundaries") or cfg["outlines"] for city, cfg in CITIES.items()
+                                  if cfg.get("boundaries") or cfg.get("outlines")})
 
 # Asking-side listing figures by ZIP code, shown apart from recorded sales (see context.harvest_listings)
 LISTINGS_SOURCE = {"name": "Listings by ZIP code", "publisher": "Zillow Research", "url": "https://www.zillow.com/research/data/"}
+# Listing views per property by ZIP code, ranked within the city as "buyer competition" (see context.harvest_attention)
+ATTENTION_SOURCE = {"name": "Buyer attention by ZIP code (listing views per property)", "publisher": "Realtor.com® Economic Research",
+                    "url": "https://www.realtor.com/research/data/"}
 # The two rent figures behind each area's rent (see engine/rents.py)
 RENT_SOURCES = [
     {"name": "Asking rents by ZIP code (Observed Rent Index)", "publisher": "Zillow Research", "url": "https://www.zillow.com/research/data/"},
@@ -75,4 +87,4 @@ RENT_SOURCES = [
      "url": "https://www.huduser.gov/portal/datasets/fmr/smallarea/index.html"},
 ]
 for _cfg in CITIES.values():
-    _cfg["sources"].extend([LISTINGS_SOURCE, *RENT_SOURCES])
+    _cfg["sources"].extend([LISTINGS_SOURCE, ATTENTION_SOURCE, *RENT_SOURCES])

@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -38,19 +39,61 @@ def good_tags(n=2, **over):
     return tags
 
 
+def label_of(name):
+    """The label in a photo file name (photo-KQTW.jpg -> KQTW)."""
+    return name.split("-", 1)[1].split(".", 1)[0]
+
+
+def labelled(tags, files):
+    """A fixture written with photo numbers (index i = the i-th file of the call), as the model answers: each photo
+    named by its label, each defect echoing its photo's room. Entries already in label form are left alone; a number
+    with no file becomes a label no file has."""
+    if not isinstance(tags, dict):
+        return tags
+    names = [label_of(f) for f in files or []]
+    lab = lambda i: names[i] if type(i) is int and 0 <= i < len(names) else (f"ZZ{i}" if type(i) is int else i)
+    out = dict(tags)
+    rooms = {p.get("index"): p.get("room") for p in tags.get("photos") or [] if isinstance(p, dict)}
+    if isinstance(tags.get("photos"), list):
+        out["photos"] = [{("photo" if k == "index" else k): (lab(v) if k == "index" else v) for k, v in p.items()}
+                         if isinstance(p, dict) and "index" in p else p for p in tags["photos"]]
+    if isinstance(tags.get("defects"), list):
+        out["defects"] = []
+        for d in tags["defects"]:
+            if isinstance(d, dict) and "photo_index" in d:
+                d = dict(d)
+                i = d.pop("photo_index")
+                d["photo"] = lab(i)
+                d.setdefault("room", rooms.get(i) or "unclear")
+            out["defects"].append(d)
+    for name in ("staging_labels", "edit_suspicions"):
+        if isinstance(tags.get(name), list):
+            out[name] = [{("photo" if k == "photo_index" else k): (lab(v) if k == "photo_index" else v)
+                          for k, v in x.items()} if isinstance(x, dict) else x for x in tags[name]]
+    if isinstance(tags.get("same_room_empty_and_furnished"), list):
+        out["same_room_empty_and_furnished"] = [
+            {k: (lab(v) if k in ("empty_photo", "furnished_photo") else v) for k, v in x.items()}
+            if isinstance(x, dict) else x for x in tags["same_room_empty_and_furnished"]]
+    return out
+
+
 class FakeBackend:
-    """Stands in for ClaudeCLI: records prompts and the files it was shown."""
+    """Stands in for ClaudeCLI: records prompts, schemas and the files it was shown. Outputs written with photo
+    numbers are turned into the label form (``labelled``) for the files of the call."""
 
     def __init__(self, outputs):
-        self.outputs, self.prompts, self.seen_files, self.dirs = list(outputs), [], [], []
+        self.outputs, self.prompts, self.seen_files, self.dirs, self.schemas = list(outputs), [], [], [], []
 
-    def tag(self, prompt, workdir, files=None):
+    def tag(self, prompt, workdir, files=None, schema=None):
         self.prompts.append(prompt)
         self.dirs.append(workdir)
         self.seen_files.append(sorted(os.listdir(workdir)))
+        self.schemas.append(schema)
         out = self.outputs.pop(0)
         if isinstance(out, Exception):
             raise out
+        if isinstance(out, dict) and "structured_output" in out:
+            out = dict(out, structured_output=labelled(out["structured_output"], files))
         return out
 
 
@@ -141,7 +184,8 @@ class PhotoTaggingTests(unittest.TestCase):
     def test_analyse_uses_temp_dir_and_cleans_up(self):
         backend = FakeBackend([ok(good_tags(3))])
         record = la.analyse_photos(self.row, backend, 3, loader=lambda url: (JPEG, "jpg"))
-        self.assertEqual(backend.seen_files[0], ["photo-0.jpg", "photo-1.jpg", "photo-2.jpg"])
+        self.assertEqual(len(backend.seen_files[0]), 3)
+        self.assertTrue(all(re.fullmatch(r"photo-[A-Z]{4}\.jpg", f) for f in backend.seen_files[0]))
         self.assertFalse(os.path.exists(backend.dirs[0]))
         self.assertEqual(record["positions"], [0, 4, 9])  # gallery spread for 3 of 10
         self.assertEqual(record["tags"]["defects"][0]["gallery_position"], 4)
@@ -236,7 +280,10 @@ class CityRunTests(unittest.TestCase):
             self.assertEqual(list(cache), ["https://a.test/1"])
             tagged = {r["url"]: r for r in doc["listings"]}["https://a.test/1"]["photo"]
             self.assertEqual(tagged["condition"], "dated")
-            self.assertEqual(tagged["defects"][0]["photo"], 0)
+            # no crop could be cut from the stand-in photo: the finding is counted, never published without a picture
+            self.assertEqual((tagged["defects"], tagged["findings"]), ([], []))
+            self.assertEqual(sum(tagged["withheld"].values()), 1)
+            self.assertEqual(doc["summary"]["withheldFindings"], tagged["withheld"])
             # next run: cached listing is skipped, the remaining one is tried
             # the usage limit started a cool-down (5 hours without a reset time); a run after it resumes
             backend2 = FakeBackend([ok(good_tags(1, condition={"value": "updated", "confidence": 0.7}, defects=[]))])
@@ -384,10 +431,17 @@ class CropAndRetentionTests(unittest.TestCase):
         second = good_tags(3, condition={"value": "needs_repair", "confidence": 0.6},
                            description_claims=[{"claim": "New roof 2024", "status": "contradicted_by_photos"}])
         backend = FakeBackend([ok(first), ok(second)])
-        record = la.analyse_photos(row, backend, 6, loader=lambda u: (JPEG, "jpg"), per_call=3)
+        record = la.analyse_photos(row, backend, 6, loader=lambda u: (JPEG, "jpg"), per_call=3,
+                                   labeller=lambda n: [la.LABEL_LETTERS[i] * 4 for i in range(n)])
         self.assertEqual(record["calls"], 2)
-        self.assertEqual(backend.seen_files[0], [f"photo-{i}.jpg" for i in range(6)])
-        self.assertIn("Photo 0: photo-3.jpg", backend.prompts[1])
+        self.assertEqual(len(backend.seen_files[0]), 6)               # every photo of the listing is in the folder...
+        second_labels = [la.LABEL_LETTERS[i] * 4 for i in range(3, 6)]
+        for label in second_labels:                                     # ...but the second call names only its own
+            self.assertIn(f"Photo {label}: photo-{label}.jpg", backend.prompts[1])
+        self.assertNotIn("Photo AAAA", backend.prompts[1])
+        self.assertNotIn("position", backend.prompts[1])
+        self.assertEqual(backend.schemas[1]["properties"]["defects"]["items"]["properties"]["photo"]["enum"],
+                         second_labels)
         self.assertEqual(record["tags"]["condition"]["value"], "needs_repair")
         self.assertEqual([p["index"] for p in record["tags"]["photos"]], list(range(6)))
         self.assertEqual(record["tags"]["defects"][0]["photo_index"], 4)  # batch 2 photo 1
@@ -396,7 +450,7 @@ class CropAndRetentionTests(unittest.TestCase):
 
     def run_city(self, root, rows, outputs, now, **kw):
         write_city(root, "philadelphia", rows)
-        return la.analyse_city(root, "philadelphia", backend=FakeBackend(outputs), loader=lambda u: (JPEG, "jpg"),
+        return la.analyse_city(root, "philadelphia", backend=LocatingBackend(outputs), loader=lambda u: (JPEG, "jpg"),
                                cropper=la.pillow_cropper(FakeImage), now=now, log=lambda *_: None, **kw)
 
     def test_thirty_day_retention_and_takedown(self):
@@ -424,7 +478,8 @@ class CropAndRetentionTests(unittest.TestCase):
             self.assertEqual(la.remove_crops(cache, "philadelphia", source="movoto"), 1)
             doc, _ = self.run_city(root, rows[2:], [], later, cache_dir=cache, limit=0)
             kept = {r["url"]: r for r in doc["listings"]}["https://a.test/1"]
-            self.assertNotIn("crop", kept["photo"]["defects"][0])
+            self.assertEqual(kept["photo"]["defects"], [])               # without its crop the finding is not shown
+            self.assertEqual(kept["photo"]["withheld"], {"no_crop": 1})
             self.assertFalse(Path(root, crop).exists())
             # day 31 after the 2026-11-23 list date: entry and crops deleted, derived tags kept only in the history log
             gone = datetime(2026, 12, 25, tzinfo=timezone.utc)
@@ -786,6 +841,49 @@ class FindingTests(unittest.TestCase):
         unknown = la.group_findings(tags, {})
         self.assertEqual(next(f for f in unknown if f["type"] == "water_stain_ceiling")["rooms"], la.ROOM_CAP_UNKNOWN)
 
+    def test_room_places_numbered_within_one_call(self):
+        # gallery order decides the numbers: bedroom-2 is shown first, so it is Bedroom 1
+        tags = {"photos": [photo(0, "bedroom", "c0:bedroom-2"), photo(1, "bedroom", "c0:bedroom-1"),
+                           photo(2, "bedroom", "c0:bedroom-2"), photo(3, "bedroom", "unsure"),
+                           photo(4, "kitchen", "c0:kitchen-1")],
+                "defects": [det("peeling_paint", i) for i in range(5)]}
+        places = la.room_places(tags, {"type": "Single family", "beds": 3})
+        self.assertEqual(places, {0: (1, False), 2: (1, False), 1: (2, False), 3: (None, True)})   # kitchen: plain
+
+    def test_room_places_unknown_across_calls_or_over_the_facts(self):
+        tags = {"photos": [photo(0, "bedroom", "c0:bedroom-1"), photo(1, "bedroom", "c1:bedroom-1"),
+                           photo(2, "bathroom", "c0:bathroom-1"), photo(3, "bathroom", "c0:bathroom-2")],
+                "defects": [det("peeling_paint", i) for i in range(4)]}
+        places = la.room_places(tags, {"type": "Single family", "beds": 3, "baths": 1})
+        self.assertEqual(places[0], (None, True))      # two calls: same bedroom or not is unknown
+        self.assertEqual(places[1], (None, True))
+        self.assertEqual(places[2], (None, False))     # one bathroom: plain "Bathroom"
+        self.assertEqual(la.room_places(tags, {"type": "Single family", "baths": 1.5})[3], (2, False))
+        # one call: numbered while the facts allow that many, unknown when it names more
+        self.assertEqual([la.room_places(tags, {"baths": 2})[i] for i in (2, 3)], [(1, False), (2, False)])
+        self.assertEqual([la.room_places(tags, {"baths": 1.5})[i] for i in (2, 3)], [(1, False), (2, False)])
+        self.assertEqual([la.room_places(tags, {"beds": 3})[i] for i in (2, 3)], [(1, False), (2, False)])  # baths unknown
+        three = dict(tags, photos=tags["photos"] + [photo(4, "bathroom", "c0:bathroom-3")],
+                     defects=[det("peeling_paint", i) for i in range(5)])
+        self.assertEqual({la.room_places(three, {"baths": 2})[i] for i in (2, 3, 4)}, {(None, True)})
+        # legacy photos without room ids: unknown
+        legacy = {"photos": [{"index": 0, "room": "bedroom", "quality": "clear"}], "defects": [det("peeling_paint", 0)]}
+        self.assertEqual(la.room_places(legacy, {"beds": 2}), {0: (None, True)})
+
+    def test_finding_places_split_crops_by_room(self):
+        tags = {"photos": [photo(0, "bedroom", "c0:bedroom-1"), photo(1, "bedroom", "c0:bedroom-2"),
+                           photo(2, "bedroom", "c0:bedroom-3")],
+                "defects": [det("peeling_paint", 0, 0.9, "a.jpg"), det("peeling_paint", 1, 0.8, "b.jpg"),
+                            det("peeling_paint", 2, 0.7, "c.jpg")]}
+        facts = {"type": "Single family", "beds": 2}   # three ids, two bedrooms: grouping folds, places say unknown
+        f = la.group_findings(tags, facts)
+        places = la.room_places(tags, facts)
+        self.assertEqual({p["n"] for g in f for p in la.finding_places(g, places, g["cropPhotos"])}, {None})
+        facts = {"type": "Single family", "beds": 3}
+        merged = dict(f[0], crops=["a.jpg", "b.jpg", "c.jpg"], cropPhotos=[0, 1, 0])
+        self.assertEqual(la.finding_places(merged, la.room_places(tags, facts), merged["cropPhotos"]),
+                         [{"room": "bedroom", "n": 1, "crops": [0, 2]}, {"room": "bedroom", "n": 2, "crops": [1]}])
+
     def test_saturating_score(self):
         def stains(n):
             return {"condition": {"value": "updated", "confidence": 0.8},
@@ -815,7 +913,7 @@ class FindingTests(unittest.TestCase):
             tags = good_tags(4, photos=[photo(i, "bedroom", f"bedroom-{1 + i // 2}") for i in range(4)],
                              defects=[defect("water_stain_ceiling", i, 0.9, {"x": 0.1 * i, "y": 0.1, "w": 0.1, "h": 0.1})
                                       for i in range(4)])
-            doc, _ = la.analyse_city(root, "philadelphia", backend=FakeBackend([ok(tags)]), loader=lambda u: (JPEG, "jpg"),
+            doc, _ = la.analyse_city(root, "philadelphia", backend=LocatingBackend([ok(tags)]), loader=lambda u: (JPEG, "jpg"),
                                      cropper=lambda path, box: b"\xff\xd8\xff" + repr(box).encode(),
                                      now=datetime(2026, 11, 24, tzinfo=timezone.utc), log=lambda *_: None)
             p = doc["listings"][0]["photo"]
@@ -823,7 +921,7 @@ class FindingTests(unittest.TestCase):
             self.assertEqual([len(f["crops"]) for f in p["findings"]], [2, 2])
             self.assertTrue(all(c.startswith("analysis/crops/philadelphia/") for f in p["findings"] for c in f["crops"]))
             self.assertEqual(set(p["findings"][0]), {"type", "item", "room", "rooms", "confidence", "lowConfidence", "photos",
-                                                     "evidence", "approximate", "positions", "crops", "marks", "points"})
+                                                     "evidence", "approximate", "positions", "crops", "marks", "points", "places"})
             self.assertEqual(len(p["findings"][0]["marks"]), len(p["findings"][0]["crops"]))
             self.assertEqual(len(p["findings"][0]["points"]), len(p["findings"][0]["crops"]))
 
@@ -1322,7 +1420,7 @@ class ItemAndRepairTests(unittest.TestCase):
             for row, version in zip(rows, ("listing-tags-v4", "listing-tags-v3")):
                 subject = la.photo_subject(row)
                 cache[row["url"]] = {"url": row["url"], "date": row["date"], "model": la.DEFAULT_MODEL, "positions": [0],
-                                     "promptVersion": version, "tags": good_tags(1),
+                                     "promptVersion": version, "tags": good_tags(1, defects=[]),   # nothing withheld
                                      "key": la.cache_key(subject, la.DEFAULT_MODEL, version)}
             (root / "analysis").mkdir()
             (root / "analysis" / "philadelphia.json").write_text(json.dumps({"results": cache}))
@@ -1368,7 +1466,9 @@ class LocatingBackend(FakeBackend):
 
 
 def pts(*rows):
-    return ok({"points": [{"i": i, "x": x, "y": y, "found": f} for i, x, y, f in rows]})
+    """A locate answer; a row is (i, x, y, found) or (i, x, y, found, shown); shown defaults to True."""
+    return ok({"points": [{"i": r[0], "x": r[1], "y": r[2], "found": r[3], "shown": r[4] if len(r) > 4 else True}
+                          for r in rows]})
 
 
 def four_crop_home(root):
@@ -1433,7 +1533,7 @@ class LocateTests(unittest.TestCase):
             self.assertNotIn("img.test", backend.locate_prompts[0])
             d = store_defects(root)
             self.assertEqual([(x.get("point"), x.get("pointVersion")) for x in d],
-                             [({"x": 0.2, "y": 0.3}, 1), (None, 1), (None, None), ({"x": 0.7, "y": 0.8}, 1)])
+                             [({"x": 0.2, "y": 0.3}, 2), (None, 2), (None, None), ({"x": 0.7, "y": 0.8}, 2)])
             self.assertNotIn("pointVersion", d[2])                       # never answered: asked again by the backfill
             record = next(iter(json.loads(Path(root, "analysis", "philadelphia.json").read_text())["results"].values()))
             self.assertEqual((record["calls"], record["locateCalls"]), (2, 1))
@@ -1491,11 +1591,15 @@ class LocateTests(unittest.TestCase):
                 defects.append(dict(det("peeling_paint", i, 0.9 - i / 100), crop=name))
             defects.append(dict(det("peeling_paint", 0, 0.5), crop=f"c{n}-0.jpg"))           # shares crop and type: one job
             defects.append(dict(det("water_stain_wall", 1, 0.5), crop="gone.jpg"))           # no crop file: not asked
-            defects.append(dict(det("other_damage", 2, 0.5), crop=f"c{n}-2.jpg", point=None, pointVersion=1))   # asked
+            # asked before "shown" existed and not found then: asked again
+            defects.append(dict(det("other_damage", 2, 0.5), crop=f"c{n}-2.jpg", point=None, pointVersion=1))
+            # asked before "shown" existed and a point put on the damage: counts as checked, not asked again
+            defects.append(dict(det("other_damage", 4, 0.5), crop=f"c{n}-4.jpg", point={"x": 0.1, "y": 0.1},
+                                pointVersion=1))
             defects.append(det("other_damage", 3, 0.5))                                       # no crop
             cache[f"https://a.test/{n}"] = {"url": f"https://a.test/{n}", "tags": {"defects": defects}}
         Path(root, "analysis", "philadelphia.json").write_text(json.dumps({"version": 1, "results": cache}))
-        return 27
+        return 30
 
     def test_backfill_asks_each_crop_once_in_batches(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1505,15 +1609,15 @@ class LocateTests(unittest.TestCase):
             rep = la.locate_backfill(Path(tmp, "analysis"), "philadelphia", backend, workers=3, log=logs.append)
             self.assertEqual((rep["candidates"], rep["asked"], rep["found"], rep["none"], rep["failed"], rep["calls"]),
                              (n, n, n, 0, 0, 3))
-            self.assertEqual(sorted(len(f) for f in backend.locate_files), [7, 10, 10])
+            self.assertEqual(sorted(len(f) for f in backend.locate_files), [10, 10, 10])
             d = store_defects(tmp)
             for x in d:
                 if x.get("crop") == "gone.jpg" or not x.get("crop"):
                     self.assertNotIn("pointVersion", x)
-                elif x["type"] == "other_damage":
-                    self.assertIsNone(x["point"])                       # asked before: left alone
+                elif x["type"] == "other_damage" and x["pointVersion"] == 1:
+                    self.assertEqual((x["point"], la.crop_verified(x)), ({"x": 0.1, "y": 0.1}, True))   # left alone
                 else:
-                    self.assertEqual((x["point"], x["pointVersion"]), ({"x": 0.5, "y": 0.25}, 1))
+                    self.assertEqual((x["point"], x["pointVersion"], x["shown"]), ({"x": 0.5, "y": 0.25}, 2, True))
             ledger = [json.loads(l) for l in Path(tmp, "analysis", "usage-ledger.jsonl").read_text().splitlines()]
             self.assertEqual([(e["kind"], e["calls"]) for e in ledger], [("locate", 1)] * 3)
             again = la.locate_backfill(Path(tmp, "analysis"), "philadelphia", backend, workers=3, log=logs.append)
@@ -1537,7 +1641,7 @@ class LocateTests(unittest.TestCase):
                              (20, 5, 5, 10, n - 20))
             self.assertIn("https://a.test/new", json.loads(store.read_text())["results"])
             asked = [x for x in store_defects(tmp) if x.get("pointVersion") and x["type"] == "peeling_paint"]
-            self.assertEqual(len(asked), 12)                             # 10 jobs, two of them on two defects each
+            self.assertEqual(len(asked), 10)     # first call: the 9 peeling jobs of one listing (one on two defects) + 1 other
             self.assertIn({"x": 0.1, "y": 0.9}, [x["point"] for x in asked])
             rest = la.locate_backfill(Path(tmp, "analysis"), "philadelphia", LocatingBackend([], []), workers=2,
                                       limit=5, log=lambda *_: None)

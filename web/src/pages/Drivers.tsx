@@ -1,7 +1,7 @@
 import '../styles/drivers.css'
 import { useState } from 'react'
-import { City, ModelBreakdown, ModelEffect, ModelScore, PriceModel, useData } from '../lib/data'
-import { dateLabel, num, pct } from '../lib/format'
+import { City, ModelBreakdown, ModelEffect, ModelScore, PhotoEffectPart, PhotoEffects, PhotoStatus, PriceModel, useData } from '../lib/data'
+import { monthLabel, num, pct } from '../lib/format'
 import { useWidth } from '../lib/hooks'
 import { niceTicks } from '../charts/scale'
 import ChartCard from '../charts/ChartCard'
@@ -15,10 +15,23 @@ interface Row {
   alt?: { pct: number; lo: number | null; hi: number | null } | null   // second estimate, drawn hollow
   tip: [string, string][]
   ref?: boolean
+  child?: boolean   // a part of the row above: drawn indented, smaller and lighter
+  faint?: boolean   // not clear: the likely range crosses zero (drawn muted)
+  band?: string     // only a rough range is known: drawn as a band from lo to hi, labelled with this text
 }
 
+/** Interior "Rehabbed" is shown only as a rough range. Its size moves with how sales made just before a renovation
+ *  are left out (about +12% to +32% across the rules and test years in the independent check,
+ *  tools/exclusion_check.py); its direction does not. */
+const ROUGH: Record<string, { level: string; lo: number; hi: number; text: string }> = {
+  'Interior condition': { level: 'Rehabbed', lo: 15, hi: 30, text: '+15% to +30%' },
+}
+/** Levels hidden from a ladder: every home with a rehabbed exterior is also rated rehabbed or new inside, so this
+ *  level measures nothing of its own. */
+const HIDDEN: Record<string, string[]> = { 'Exterior condition': ['Rehabbed'] }
+
 /** Horizontal effects on one % axis: bars (or dots) from 0, with 95% interval whiskers and a hover tooltip per row. */
-function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt = (v: number) => pct(v, 0), label = 'Effects on price, in percent' }: {
+function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt = (v: number) => pct(v, 0), label = 'Price difference, in percent' }: {
   rows: Row[]; mode: 'bar' | 'dot'; altName?: string; fmt?: (v: number) => string; axisFmt?: (v: number) => string; label?: string
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
@@ -27,17 +40,22 @@ function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt
   const labelW = narrow ? 0 : Math.min(210, width * 0.34)
   const valueW = 58
   const rowH = narrow ? 46 : 32
+  const childH = narrow ? 38 : 24
+  const indent = narrow ? 12 : 0
   const top = 6, bottom = 24
+  const rowTop: number[] = []
+  rows.reduce((y, r) => { rowTop.push(y); return y + (r.child ? childH : rowH) }, top)
+  const hOf = (i: number) => (rows[i].child ? childH : rowH)
   const lo = Math.min(0, ...rows.flatMap((r) => [r.pct, r.lo ?? r.pct, r.alt?.pct ?? 0, r.alt?.lo ?? 0]))
   const hi = Math.max(0, ...rows.flatMap((r) => [r.pct, r.hi ?? r.pct, r.alt?.pct ?? 0, r.alt?.hi ?? 0]))
   const ticks = niceTicks(lo, hi, narrow ? 4 : 6)
   const x0 = narrow ? 20 : labelW + 4, x1 = Math.max(x0 + 40, width - valueW - 6)
   const x = (v: number) => x0 + ((v - ticks[0]) / (ticks[ticks.length - 1] - ticks[0])) * (x1 - x0)
-  const height = top + rows.length * rowH + bottom
-  const barY = (i: number) => top + i * rowH + (narrow ? 26 : rowH / 2)
+  const height = (rows.length ? rowTop[rows.length - 1] + hOf(rows.length - 1) : top) + bottom
+  const barY = (i: number) => rowTop[i] + (narrow ? (rows[i].child ? 24 : 26) : hOf(i) / 2)
 
   return (
-    <div className="chart" ref={ref} style={{ minHeight: height }}>
+    <div className="chart eff-chart" ref={ref} style={{ minHeight: height }}>
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label={label} onPointerLeave={() => setHover(null)}>
           {ticks.map((t) => (
@@ -49,28 +67,34 @@ function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt
           {rows.map((r, i) => {
             const y = barY(i)
             const on = hover == null || hover === i
+            const cls = r.child ? ' child' : ''
+            const bh = r.child ? 8 : 12, tick = r.child ? 3.5 : 5
+            const cw = r.child ? 5.9 : 6.4
             return (
-              <g key={r.key} opacity={on ? 1 : 0.5} onPointerEnter={() => setHover(i)} onPointerDown={() => setHover(i)}>
-                <rect x={0} y={top + i * rowH} width={width} height={rowH} fill="transparent" />
+              <g key={r.key} className={`${r.child ? 'eff-part' : 'eff-row'}${r.faint ? ' faint' : ''}`} opacity={on ? 1 : 0.5}
+                onPointerEnter={() => setHover(i)} onPointerDown={() => setHover(i)}>
+                <rect x={0} y={rowTop[i]} width={width} height={hOf(i)} fill="transparent" />
                 {narrow
-                  ? <text className="eff-label" x={0} y={top + i * rowH + 13}>{r.label}{r.sub && (r.label.length + r.sub.length + 3) * 6.4 < width && <tspan className="eff-sub"> · {r.sub}</tspan>}</text>
+                  ? <text className={`eff-label${cls}`} x={indent * (r.child ? 1 : 0)} y={rowTop[i] + (r.child ? 12 : 13)}>{r.label}{r.sub && (r.label.length + r.sub.length + 3) * cw + (r.child ? indent : 0) < width && <tspan className="eff-sub"> · {r.sub}</tspan>}</text>
                   : <>
-                      <text className="eff-label" x={labelW - 6} y={r.sub ? y - 3 : y} dy={r.sub ? 0 : '0.32em'} textAnchor="end">{r.label}</text>
-                      {r.sub && <text className="eff-sub" x={labelW - 6} y={y + 10} textAnchor="end">{r.sub}</text>}
+                      <text className={`eff-label${cls}`} x={labelW - 6} y={r.sub && !r.child ? y - 3 : y} dy={r.sub && !r.child ? 0 : '0.32em'} textAnchor="end">{r.label}</text>
+                      {r.sub && !r.child && <text className="eff-sub" x={labelW - 6} y={y + 10} textAnchor="end">{r.sub}</text>}
                     </>}
+                {r.child && narrow && <path className="eff-branch" d={`M${indent / 2} ${rowTop[i] - 6} V${rowTop[i] + 8} H${indent - 2}`} />}
                 {mode === 'bar' && !r.ref && (
-                  <rect className="eff-bar" x={Math.min(x(0), x(r.pct))} y={y - 6} width={Math.max(1.5, Math.abs(x(r.pct) - x(0)))} height={12} rx={3} />
+                  <rect className={`eff-bar${cls}`} x={Math.min(x(0), x(r.pct))} y={y - bh / 2} width={Math.max(1.5, Math.abs(x(r.pct) - x(0)))} height={bh} rx={r.child ? 2 : 3} />
                 )}
-                {r.lo != null && r.hi != null && !r.ref && (
-                  <g className="eff-ci">
+                {r.lo != null && r.hi != null && !r.ref && !r.band && (
+                  <g className={`eff-ci${cls}`}>
                     <line x1={x(r.lo)} x2={x(r.hi)} y1={y} y2={y} />
-                    <line x1={x(r.lo)} x2={x(r.lo)} y1={y - 5} y2={y + 5} />
-                    <line x1={x(r.hi)} x2={x(r.hi)} y1={y - 5} y2={y + 5} />
+                    <line x1={x(r.lo)} x2={x(r.lo)} y1={y - tick} y2={y + tick} />
+                    <line x1={x(r.hi)} x2={x(r.hi)} y1={y - tick} y2={y + tick} />
                   </g>
                 )}
+                {r.band && r.lo != null && r.hi != null && <rect className="eff-band" x={x(r.lo)} y={y - 6} width={Math.max(2, x(r.hi) - x(r.lo))} height={12} rx={6} />}
                 {mode === 'dot' && r.alt && !r.ref && <circle className="eff-alt" cx={x(r.alt.pct)} cy={y} r={5} />}
-                {mode === 'dot' && <circle className={r.ref ? 'eff-ref' : 'eff-dot'} cx={x(r.pct)} cy={y} r={r.ref ? 4 : 5} />}
-                <text className="eff-value" x={width - 2} y={y} dy="0.32em" textAnchor="end">{r.ref ? 'base' : fmt(r.pct)}</text>
+                {mode === 'dot' && !r.band && <circle className={r.ref ? 'eff-ref' : 'eff-dot'} cx={x(r.pct)} cy={y} r={r.ref ? 4 : 5} />}
+                <text className={`eff-value${cls}`} x={width - 2} y={y} dy="0.32em" textAnchor="end">{r.ref ? 'base' : r.band ? (narrow ? `+${r.lo}–${r.hi}%` : `+${r.lo} to +${r.hi}%`) : fmt(r.pct)}</text>
               </g>
             )
           })}
@@ -78,7 +102,7 @@ function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt
       )}
       {mode === 'dot' && altName && (
         <div className="legend">
-          <span><svg width="12" height="12" aria-hidden="true"><circle className="eff-dot" cx="6" cy="6" r="5" /></svg>All sales since 2019 (95% interval)</span>
+          <span><svg width="12" height="12" aria-hidden="true"><circle className="eff-dot" cx="6" cy="6" r="5" /></svg>All sales since 2019</span>
           <span><svg width="12" height="12" aria-hidden="true"><circle className="eff-alt" cx="6" cy="6" r="4.5" /></svg>{altName}</span>
         </div>
       )}
@@ -92,44 +116,106 @@ function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt
   )
 }
 
-const interval = (e: { lo: number | null; hi: number | null }) => (e.lo == null || e.hi == null ? 'n/a' : `${pct(e.lo)} to ${pct(e.hi)}`)
+/** Data labels in plain words, e.g. the neighbourhood contrast. */
+const plain = (s: string) => s.replace('upper vs lower quartile area', 'top vs bottom quarter of areas').replace(/^Characteristics are the city's current property record, not the record at the time of each sale\.$/, "Home details are today's city record, not as of each sale.")
 
-function ladderRows(levels: ModelEffect[], alt: ModelEffect[] | null | undefined): Row[] {
+const interval = (e: { lo: number | null; hi: number | null }) => (e.lo == null || e.hi == null ? 'n/a' : `${pct(e.lo)} to ${pct(e.hi)}`)
+/** The likely range includes zero: the data cannot tell this apart from no difference. */
+const unclear = (e: { lo: number | null; hi: number | null; ref?: boolean }) => !e.ref && e.lo != null && e.hi != null && e.lo <= 0 && e.hi >= 0
+
+function ladderRows(name: string, levels: ModelEffect[], alt: ModelEffect[] | null | undefined): Row[] {
   const altBy = new Map((alt ?? []).map((a) => [a.level, a]))
-  return levels.filter((l) => !l.missing).map((l) => {
+  const rough = ROUGH[name]
+  return ladderLevels(name, levels).map((l) => {
     const a = altBy.get(l.level)
+    const faint = unclear(l)
+    if (rough && l.level === rough.level) {
+      return { key: l.level, label: l.level, pct: (rough.lo + rough.hi) / 2, lo: rough.lo, hi: rough.hi, band: rough.text,
+        tip: [['Sold for', rough.text], ['Homes sold', num(l.n)]] }
+    }
     return {
-      key: l.level, label: l.level, pct: l.pct, lo: l.lo, hi: l.hi, ref: l.ref,
+      key: l.level, label: l.level, pct: l.pct, lo: l.lo, hi: l.hi, ref: l.ref, faint,
       alt: a && !a.ref ? { pct: a.pct, lo: a.lo, hi: a.hi } : null,
-      tip: l.ref ? [['Reference level', 'base'], ['Sales', num(l.n)]] : [
-        ['Effect on price', pct(l.pct)], ['95% interval', interval(l)],
-        ...(a ? [['2023–24 sales only', pct(a.pct)] as [string, string]] : []), ['Sales', num(l.n)],
+      tip: l.ref ? [['Others compared with', 'this'], ['Homes sold', num(l.n)]] : [
+        ['Sold for', moreLess(l.pct)], ['Range', interval(l)],
+        ...(a ? [['2023–24 sales only', pct(a.pct)] as [string, string]] : []), ['Homes sold', num(l.n)],
       ],
     }
   })
 }
 
+/** The levels a ladder shows: recorded ones, less any that measure nothing on their own (HIDDEN). */
+const ladderLevels = (name: string, levels: ModelEffect[]) => levels.filter((l) => !l.missing && !(HIDDEN[name] ?? []).includes(l.level))
+
 const SHORT: Record<string, string> = {
-  assessor: 'Assessor, before sale', model: 'Features', nearby: 'Features + nearby',
-  adjusted: 'Assessor + adjustments', ppsf: '$/sq ft rule', assessorNow: 'Assessor, current',
+  assessor: 'City assessment', model: 'Home features', nearby: 'Features + nearby sales',
+  adjusted: 'Assessment + features', ppsf: 'Price per sq ft', assessorNow: "Today's assessment",
 }
 const TINY: Record<string, string> = {
-  assessor: 'Assessor (before)', model: 'Features', nearby: '+ Nearby', adjusted: 'Assessor + adj.', ppsf: '$/sq ft', assessorNow: 'Assessor (now)',
+  assessor: 'Assessed', model: 'Features', nearby: '+ Nearby', adjusted: 'Assessed + adj.', ppsf: '$/sq ft', assessorNow: 'Assessed now',
 }
 const SUB: Record<string, string> = {
-  assessor: 'value certified the year before the sale',
-  model: 'home features + neighbourhood',
-  nearby: '+ prices of nearby earlier sales',
-  adjusted: 'assessor before sale + features + nearby',
-  ppsf: 'area median $/sq ft × floor area',
+  assessor: 'set before the sale',
+  model: 'and neighborhood',
+  adjusted: 'fine-tuned with features, nearby sales',
+  ppsf: "area's typical $/sq ft × size",
   assessorNow: 'set after many of these sales',
+}
+
+const more = (v: number) => `${Math.abs(v).toFixed(0)}% ${v < 0 ? 'less' : 'more'}`
+const moreLess = (v: number) => `${Math.abs(v).toFixed(1)}% ${v < 0 ? 'less' : 'more'}`
+
+const statusOf = (e: PhotoEffectPart): PhotoStatus => e.status ?? (e.clear ? 'clear' : 'unclear')
+
+/** "1–2 points better": the gain on all unseen homes and without the cheapest ones (data.error.over). */
+function gainText(all: number, over: number | null) {
+  const [a, b] = [all, over ?? all].map((v) => Math.max(0, Math.round(v))).sort((x, y) => x - y)
+  return `${a === b ? a : `${a}–${b}`} point${b === 1 ? '' : 's'} better`
+}
+
+/** Photo findings on recently sold homes against the estimate; renders nothing when the city has no such file. */
+function PhotoFindings({ city }: { city: City }) {
+  const { data } = useData<PhotoEffects>(`${city.id}/photo-effects.json`)
+  if (!data?.effects?.length || !data.error) return null
+  // the page shows the findings that held up on unseen homes; the rest are on Methods
+  const clear = data.effects.filter((e) => statusOf(e) === 'clear')
+  const tip = (e: PhotoEffectPart & { vs?: string }): [string, string][] => [
+    ['Sold for', `${more(e.pct)} than the estimate`], ['Range', interval(e)],
+    ...(e.vs ? [['Compared with', e.vs] as [string, string]] : []), ['Homes', num(e.n)],
+  ]
+  const rows: Row[] = clear.flatMap((e) => [
+    { key: e.label, label: e.label, sub: `${num(e.n)} homes`, pct: e.pct, lo: e.lo, hi: e.hi, tip: tip(e) },
+    ...(e.parts ?? []).filter((p) => statusOf(p) === 'clear').map((p) => ({
+      key: `${e.label}/${p.label}`, label: p.label, sub: `${num(p.n)} homes`,
+      pct: p.pct, lo: p.lo, hi: p.hi, tip: tip(p), child: true,
+    })),
+  ])
+  const { levelled, after, over } = data.error
+  const from = levelled ?? data.error.before
+  const tableRows = clear.flatMap((e) => [e, ...(e.parts ?? []).filter((p) => statusOf(p) === 'clear').map((p) => ({ ...p, label: `– ${p.label}` }))])
+  return (
+    <ChartCard title="What photos tell us" subtitle={`${num(data.homes)} homes sold in the last year`}
+      table={{ head: ['Photo finding', 'Vs estimate', 'Range', 'Homes'], rows: tableRows.map((e) => [e.label, pct(e.pct), interval(e), num(e.n)]) }}>
+      <p className="photo-gain">
+        <span>Typical error</span>
+        <b className="num">{p0(from)}</b><span aria-label="to">→</span><b className="num after">{p0(after)}</b>
+        <span className="muted">with photos</span>
+        <span className="muted photo-gain-note">{gainText(from - after, over ? -over.diff[0] : null)}</span>
+      </p>
+      {rows.length > 0 && <>
+        <p className="photo-lead">Sold for more (or less) than the estimate</p>
+        <EffectChart rows={rows} mode="bar" label="Photo findings and sale price vs the estimate, in percent" />
+      </>}
+      {data.tested ? <p className="footnote">Tested on {num(data.tested)} unseen homes</p> : null}
+    </ChartCard>
+  )
 }
 
 export default function Drivers({ city }: { city: City }) {
   const { data, error } = useData<PriceModel>(`${city.id}/model.json`)
   const [split, setSplit] = useState<'type' | 'band'>('band')
-  const [mode, setMode] = useState<'aligned' | 'forecast'>('aligned')
-  if (error) return <div className="notice">Price drivers are not yet available for {city.name}.</div>
+  const [mode, setMode] = useState<'aligned' | 'forecast'>('forecast')
+  if (error) return <div className="notice">Price drivers are not available for {city.name} yet.</div>
   if (!data) return <div className="loading">Loading {city.name}…</div>
 
   const bt = data.backtest
@@ -142,73 +228,75 @@ export default function Drivers({ city }: { city: City }) {
   const beats = (id: string) => (err(id) ?? 99) < (err(ref) ?? 0)
 
   const headline = beats('nearby')
-    ? `Home features plus nearby sales beat the assessor's value set before the sale: typical error ${p0(err('nearby'))} vs ${p0(err(ref))}.`
+    ? `Home features plus nearby sales beat the city's assessment: typical error ${p0(err('nearby'))} vs ${p0(err(ref))}.`
     : beats('adjusted')
-      ? `Home features and nearby sales alone do not beat the assessor (${p0(err('nearby'))} vs ${p0(err(ref))}), but adjusting the assessor's value with them does: ${p0(err('adjusted'))}.`
-      : `The assessor's value is still closest: typical error ${p0(err(ref))}, against ${p0(err(best))} for the best model.`
+      ? `Features and nearby sales alone miss by ${p0(err('nearby'))}, vs ${p0(err(ref))} for the city's assessment. Fine-tuning the assessment with them gets ${p0(err('adjusted'))}.`
+      : `The city's assessment is still closest: typical error ${p0(err(ref))}, vs ${p0(err(best))} for our best estimate.`
 
   const methodRows: Row[] = bt.methods.map((x) => ({
     key: x.id, label: SHORT[x.id] ?? x.name, sub: SUB[x.id], pct: x[mode].mdape ?? 0, lo: null, hi: null,
-    tip: [['Typical error', p0(x[mode].mdape)], ['Within ±10%', p0(x[mode].within10)], ['Within ±20%', p0(x[mode].within20)], ['Bias', pct(x[mode].bias)]],
+    tip: [['Typical error', p0(x[mode].mdape)], ['Within 10% of price', p0(x[mode].within10)], ['Within 20% of price', p0(x[mode].within20)], ['Leans high (+) or low (−)', pct(x[mode].bias)]],
   }))
 
   const drivers = data.drivers.filter((d) => d.headline)
   const driverRows: Row[] = drivers.map((d) => {
     const h = d.headline as ModelEffect
+    const faint = unclear(h)
     return {
       key: d.name, label: d.name,
-      sub: d.kind === 'cat' ? `${h.level} vs ${d.ref}` : h.level,
-      pct: h.pct, lo: h.lo, hi: h.hi,
+      sub: d.kind === 'cat' ? `${h.level} vs ${d.ref}` : plain(h.level),
+      pct: h.pct, lo: h.lo, hi: h.hi, faint,
       tip: [
-        ['Effect on price', pct(h.pct)], ['95% interval', interval(h)],
-        ['Error explained', d.oos == null ? '–' : `${d.oos.toFixed(2)}%`],
-        ['Recorded for', `${d.coverage.toFixed(0)}% of sales`],
+        ['Sold for', moreLess(h.pct)], ['Range', interval(h)],
+        ['Explains', d.oos == null ? '–' : `${d.oos.toFixed(2)}% of price gaps`],
+        ['Known for', `${d.coverage.toFixed(0)}% of sales`],
       ],
     }
   })
   const misses = (data.assessorMisses?.drivers ?? []).filter((d) => (d.oos ?? 0) > 0.005).slice(0, 6)
   const cond = data.currentRecord?.conditions ?? {}
   const ladders = ['Interior condition', 'Exterior condition'].map((name) => ({ name, d: data.drivers.find((x) => x.name === name) })).filter((x) => x.d?.levels)
-  const rehab = data.currentRecord?.rehabResidualByYear ?? []
-  const allYears = data.currentRecord?.allYears?.backtest
-  const recent = data.currentRecord?.recentOnly?.backtest
   const ids = bt.methods.map((x) => x.id)
   const breakdown: ModelBreakdown[] = split === 'type' ? bt.byType : bt.byBand
   const pick = (b: ModelBreakdown, id: string) => (mode === 'aligned' ? b[id] as ModelScore | undefined : b.forecast[id])
 
-  const now = m.assessorNow && m.assessor ? ` Today's assessor value, set after many of these sales, reads ${p0(err('assessorNow'))}.` : ''
+  const lean = s('nearby')?.bias
+  const level = mode === 'forecast' && lean != null && Math.abs(lean) >= 1 ? `Estimates run ${Math.abs(lean).toFixed(0)}% ${lean < 0 ? 'low' : 'high'}` : null
 
   return (
     <>
-      <p className={`drivers-headline ${beats(best) ? '' : 'flag'}`}>{headline}{now}</p>
+      <p className={`drivers-headline ${beats(best) ? '' : 'flag'}`}>{headline}</p>
+      {m.nearby && <p className="drivers-accuracy">Half of estimates were within {Math.round(m.nearby.forecast.mdape ?? 0)}% of the later sale price.
+        {level && <span className="muted drivers-level">{level}</span>}</p>}
       <div className="filters">
-        <Segmented label="Time adjustment" value={mode} onChange={setMode}
-          options={[{ id: 'aligned', label: 'Quarter level matched' }, { id: 'forecast', label: '2024 level carried forward' }]} />
-        <span className="muted">Fit to sales through {dateLabel(bt.trainThrough)}; scored on {num(bt.n)} sales {bt.testFrom ? dateLabel(bt.testFrom) : ''} – {bt.testTo ? dateLabel(bt.testTo) : ''}</span>
+        <Segmented label="How the model was tested" value={mode} onChange={setMode}
+          options={[{ id: 'forecast', label: 'Blind test' }, { id: 'aligned', label: 'Not blind' }]} />
+        <span className="muted">{mode === 'forecast'
+          ? `Saw nothing after ${monthLabel(bt.trainThrough)}, then guessed ${num(bt.n)} later sales`
+          : `Same ${num(bt.n)} sales, but shown how prices moved after ${monthLabel(bt.trainThrough)}`}</span>
       </div>
       <div className="tiles">
-        <StatTile hero label={`Typical error · ${SHORT.nearby.toLowerCase()}`} value={p0(err('nearby'))}>
-          <span className="muted">median miss, either direction</span>
+        <StatTile hero label={SHORT.nearby} value={p0(err('nearby'))}>
+          <span className="muted">typical error</span>
         </StatTile>
-        {m.adjusted && <StatTile label="Typical error · assessor + adjustments" value={p0(err('adjusted'))}>
-          <span className="muted">within ±10%: {p0(s('adjusted')?.within10)}</span>
+        {m.adjusted && <StatTile label={SHORT.adjusted} value={p0(err('adjusted'))}>
+          <span className="muted">{p0(s('adjusted')?.within10)} within 10%</span>
         </StatTile>}
-        <StatTile label={`Typical error · ${SHORT[ref].toLowerCase()}`} value={p0(err(ref))}>
-          <span className="muted">within ±10%: {p0(s(ref)?.within10)}</span>
+        <StatTile label={SHORT[ref]} value={p0(err(ref))}>
+          <span className="muted">{p0(s(ref)?.within10)} within 10%</span>
         </StatTile>
       </div>
 
       <div className="split">
-        <ChartCard title="How close each method gets" subtitle="Typical error on the same sales, % (shorter is closer)"
-          table={{ head: ['Method', 'Typical error', 'Within ±10%', 'Within ±20%', 'Bias'], rows: bt.methods.map((x) => [SHORT[x.id] ?? x.name, p0(x[mode].mdape), p0(x[mode].within10), p0(x[mode].within20), pct(x[mode].bias)]) }}>
-          <EffectChart rows={methodRows} mode="bar" fmt={(v) => p0(v)} axisFmt={(v) => `${v}%`} label="Typical error by method" />
-          {m.assessorNow && <p className="footnote">"Assessor, current" uses today's value, set after many of these sales: shown for reference, not a forecast.</p>}
+        <ChartCard title="How close each estimate gets" subtitle="Typical error · shorter is better"
+          table={{ head: ['Estimate', 'Typical error', 'Within 10%', 'Within 20%', 'Leans high (+) / low (−)'], rows: bt.methods.map((x) => [SHORT[x.id] ?? x.name, p0(x[mode].mdape), p0(x[mode].within10), p0(x[mode].within20), pct(x[mode].bias)]) }}>
+          <EffectChart rows={methodRows} mode="bar" fmt={(v) => p0(v)} axisFmt={(v) => `${v}%`} label="Typical error by estimate" />
         </ChartCard>
         {misses.length > 0 && (
           <section className="card misses">
             <header className="card-head"><div>
-              <h3>What the assessor misses</h3>
-              <p>Added to the assessor's value, these cut the error most</p>
+              <h3>What the assessment misses</h3>
+              <p>Adding these to it cuts the error most</p>
             </div></header>
             <ol>
               {misses.map((d) => (
@@ -219,35 +307,38 @@ export default function Drivers({ city }: { city: City }) {
                 </li>
               ))}
             </ol>
-            <p className="footnote">Right: share of the error each one removes when added back. Effects are on top of the assessor's value.</p>
+            <p className="footnote">Right: price gaps each explains beyond the assessment.</p>
           </section>
         )}
       </div>
 
-      <ChartCard title="What moves price" subtitle="Effect on price, other features held equal · ranked by error explained"
-        table={{ head: ['Driver', 'Contrast', 'Effect', '95% interval', 'Error explained', 'Recorded'], rows: drivers.map((d) => [d.name, d.headline?.level ?? '', pct(d.headline?.pct), d.headline ? interval(d.headline) : '', d.oos == null ? '–' : `${d.oos.toFixed(2)}%`, `${d.coverage.toFixed(0)}%`]) }}>
+      <ChartCard title="What moves price" subtitle="Price gap between otherwise similar homes · most telling first"
+        table={{ head: ['Feature', 'Compared', 'Difference', 'Range', 'Explains', 'Known for'], rows: drivers.map((d) => [d.name, plain(d.headline?.level ?? ''), pct(d.headline?.pct), d.headline ? interval(d.headline) : '', d.oos == null ? '–' : `${d.oos.toFixed(2)}%`, `${d.coverage.toFixed(0)}%`]) }}>
         <EffectChart rows={driverRows} mode="bar" />
       </ChartCard>
 
       <div className="grid-2">
         {ladders.map(({ name, d }) => (
-          <ChartCard key={name} title={name} subtitle={`Effect on price vs "${d!.ref}"`}
-            table={{ head: ['Rating', 'Effect', '95% interval', '2023–24 only', 'Sales'], rows: d!.levels!.filter((l) => !l.missing).map((l) => {
+          <ChartCard key={name} title={name} subtitle={`Price difference vs "${d!.ref}"`}
+            table={{ head: ['Rating', 'Difference', 'Range', '2023–24 only', 'Sales'], rows: ladderLevels(name, d!.levels!).map((l) => {
               const a = cond[name]?.recentOnly?.find((x) => x.level === l.level)
+              if (ROUGH[name]?.level === l.level) return [l.level, ROUGH[name].text, '', '–', num(l.n)]
               return [l.level, l.ref ? 'base' : pct(l.pct), l.ref ? '' : interval(l), a && !a.ref ? pct(a.pct) : '–', num(l.n)]
             }) }}>
-            <EffectChart rows={ladderRows(d!.levels!, cond[name]?.recentOnly)} mode="dot" altName="Fit on 2023–24 sales only" />
+            <EffectChart rows={ladderRows(name, d!.levels!, cond[name]?.recentOnly)} mode="dot" altName="2023–24 sales only" />
           </ChartCard>
         ))}
       </div>
 
-      <ChartCard title="Typical error by segment" subtitle="% (lower is closer)"
-          table={{ head: ['Segment', 'Sales', ...ids.map((id) => `${SHORT[id] ?? id} bias`)], rows: breakdown.map((b) => [b.label, b.n, ...ids.map((id) => pct(pick(b, id)?.bias))]) }}>
-          <Segmented label="Segment" value={split} onChange={setSplit}
-            options={[{ id: 'band', label: 'Price band' }, { id: 'type', label: 'Home type' }]} />
+      <PhotoFindings city={city} />
+
+      <ChartCard title="Error by price and home type" subtitle="Typical error, % · lower is better"
+          table={{ head: ['Group', 'Sales', ...ids.map((id) => `${SHORT[id] ?? id}: leans`)], rows: breakdown.map((b) => [b.label, b.n, ...ids.map((id) => pct(pick(b, id)?.bias))]) }}>
+          <Segmented label="Group by" value={split} onChange={setSplit}
+            options={[{ id: 'band', label: 'Estimated price' }, { id: 'type', label: 'Home type' }]} />
           <div className="table-scroll">
             <table className="data compact drivers-table">
-              <thead><tr><th>Segment</th><th className="num">Sales</th>{ids.map((id) => <th key={id} className="num">{TINY[id] ?? id}</th>)}</tr></thead>
+              <thead><tr><th>Group</th><th className="num">Sales</th>{ids.map((id) => <th key={id} className="num">{TINY[id] ?? id}</th>)}</tr></thead>
               <tbody>
                 {breakdown.map((b) => {
                   const low = Math.min(...ids.filter((id) => id !== 'assessorNow').map((id) => pick(b, id)?.mdape ?? 999))
@@ -261,18 +352,8 @@ export default function Drivers({ city }: { city: City }) {
               </tbody>
             </table>
           </div>
-          <p className="footnote">Bold: closest, leaving out the current assessor value. Bands are by sale price: every method overestimates cheap sales and underestimates dear ones.</p>
+          <p className="footnote">Bold: closest{split === 'band' && ' · by estimated price'}</p>
       </ChartCard>
-
-        <section className="card prose drivers-notes">
-          <h3>How to read this</h3>
-          <ul>
-            <li>Each effect compares homes that differ in one feature, in the same neighbourhood and quarter. Whiskers: 95% interval. "Nearby sales" is the typical gap, after features, of the {bt.nearby?.k ?? 15} closest sales in the two years before.</li>
-            <li>All models are fitted to sales through 2024 and only use sales dated before each home's sale. "Quarter level matched" removes each method's median miss per 2025–26 quarter, so methods are judged on ranking homes; with no matching, features + nearby are off by {pct(m.nearby?.forecast.bias)}.</li>
-            <li>{data.caveat ?? 'Characteristics are the current record.'}{rehab.length > 1 && ` Homes now rated new or rehabbed that sold in ${rehab[0].year} sold ${pct(rehab[0].pct)} vs the model; in ${rehab[rehab.length - 1].year}, ${pct(rehab[rehab.length - 1].pct)}.`}{allYears && recent && ` Fitting 2023–24 sales only: ${p0(recent.mdape)} vs ${p0(allYears.mdape)}.`}</li>
-            <li>{data.assessorHistory ? "The assessor's value is the one certified for the sale's tax year, set during the year before." : "The assessor's value is the current one, set after many of these sales, so it is not a strict forecast."} Location enters only as neighbourhood and nearby sales; no demographic data is used.</li>
-          </ul>
-        </section>
     </>
   )
 }

@@ -21,7 +21,7 @@ function parse(): Route {
   // a page may keep its own state after '?' in the hash (Explore does), so the route is the part before it
   const parts = window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean)
   if (parts[0] === 'engine' || parts[0] === 'pipeline') return { city: null, page: 'pipeline' }   // #/engine; #/pipeline is the old address
-  if (parts[0] === 'about') return { city: null, page: 'about' }
+  if (parts[0] === 'about' || parts[0] === 'methods') return { city: null, page: parts[0] }
   return { city: parts[0] || null, page: parts[1] || 'find' }
 }
 

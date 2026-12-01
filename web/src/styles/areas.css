@@ -6,14 +6,14 @@
 .a-row-wrap { border-bottom: 1px solid var(--line); }
 .a-rows > .a-row { border-bottom: 1px solid var(--line); }
 .a-row {
-  display: grid; grid-template-columns: minmax(0, 9.5rem) 6.5rem minmax(48px, 1fr); align-items: center; gap: 10px;
+  display: grid; grid-template-columns: minmax(0, 9.5rem) 9rem minmax(48px, 1fr); align-items: center; gap: 10px;
   width: 100%; padding: 6px 4px; background: none; border: 0; border-radius: 0; text-align: left; color: inherit; font: inherit;
 }
 button.a-row { cursor: pointer; }
 button.a-row:hover, button.a-row.on { background: var(--surface-2); }
 button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .a-label { display: inline-flex; align-items: center; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.a-label .g-sq.sm { margin-left: 6px; }
+.a-label .g-slot.sm { margin-left: 4px; }
 .a-val { font: 600 13px var(--mono); color: var(--text); white-space: nowrap; }
 .a-bar { position: relative; display: block; height: 8px; border-radius: 3px; background: var(--surface-2); max-width: 160px; width: 100%; justify-self: end; }
 .a-bar.none { background: none; }
@@ -34,9 +34,10 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
 
 @media (max-width: 560px) {
   .a-map-card .card-head .segmented > * { padding: 5px 9px; font-size: 12.5px; }
-  .a-row { grid-template-columns: minmax(0, 7.4rem) 5.6rem minmax(36px, 1fr); gap: 8px; }
-  .a-label { font-size: 12.5px; }
-  .a-val { font-size: 12.5px; white-space: normal; line-height: 1.3; }   /* "no clear change" wraps instead of running under the bar */
+  .a-row { grid-template-columns: minmax(0, 7rem) 7.8rem minmax(36px, 1fr); gap: 8px; }   /* label + the N/A-wide grade slot on one line */
+  .a-label { font-size: 12.5px; white-space: normal; line-height: 1.25; }
+  .a-val { font-size: 12px; white-space: normal; line-height: 1.3; }
+  .a-val .a-two > span { white-space: nowrap; }   /* two figures, two lines: "$1,619 new leases" over "$1,222 tenants pay" */
 }
 .a-table-card table.data th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
 .a-table-card table.data th .sort { white-space: normal; text-align: inherit; }
@@ -58,6 +59,7 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
 /* a value on two lines (net over gross), the second one quieter */
 .a-two { display: grid; line-height: 1.3; }
 .a-faint { color: var(--muted); font-weight: 500; }
+.a-val .a-faint.wrap, .a-val .a-two > .a-faint.wrap { white-space: normal; }   /* a long second line may take two */
 /* short figures over a bar when the pointer is on it; the area's figure is tinted by how it stands against the city */
 .a-tip {
   display: none; position: absolute; right: 0; bottom: calc(100% + 7px); z-index: 5; padding: 4px 8px; border-radius: 6px;
@@ -84,6 +86,17 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
 .a-rows > .a-group:first-child { padding-top: 8px; }
 /* the narrowest phones: room for the longest label ("Property / 1,000" and its grade) before the value */
 @media (max-width: 359px) {
-  .a-row { grid-template-columns: minmax(0, 8.2rem) 5rem minmax(20px, 1fr); gap: 6px; }
-  .a-label, .a-val { font-size: 12px; }
+  .a-row { grid-template-columns: minmax(0, 6rem) 7.6rem minmax(20px, 1fr); gap: 6px; }
+  .a-label { font-size: 12px; }
+  .a-val { font-size: 11px; }
 }
+
+/* figures that cannot be read much into: a 1-yr change too small for its sales, a yield flagged by a note */
+.a-unclear, td.a-unclear { color: var(--muted); }
+.a-val .a-unclear { font-weight: 500; }
+.a-flag { margin-left: 2px; font: 700 10px var(--mono); color: var(--muted); }
+.a-why { margin: 0; padding: 0 4px 7px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.a-flag-note { margin: 0; padding: 0 4px 7px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+/* what a tier is (and is not), under a heading or above the detail rows */
+.a-tier-note { margin: 4px 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.card-head .a-tier-note { margin: 4px 0 0; }

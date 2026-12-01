@@ -10,12 +10,6 @@
   .market-area { flex: 1 1 100%; }
 }
 
-/* movers: drop the sparkline column on phones so the table fits */
-@media (max-width: 600px) {
-  .movers th:nth-child(4), .movers td:nth-child(4) { display: none; }
-  .movers td, .movers th { padding-left: 6px; padding-right: 6px; }
-}
-
 /* figures two to a row on phones */
 @media (max-width: 600px) {
   .market-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -42,5 +36,5 @@
 .card-head .few-mark { position: static; }
 .card-head .few-mark::after { right: auto; left: 0; top: calc(100% + 4px); }
 .few-mark:hover::after, .few-mark:focus::after { display: block; }
-/* long names ("Bedford Park/Norwood Bronx") wrap instead of pushing the table past the card */
-.movers td:first-child { white-space: normal; }
+
+.market-why { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }

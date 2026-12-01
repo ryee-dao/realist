@@ -1,12 +1,12 @@
 import '../styles/market.css'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Areas, City, Overview, useData } from '../lib/data'
 import { AreaSeries, hashParam, setHashParam } from '../lib/areaTrends'
 import { compact, monthLabel, num, pct, usd, usdCompact } from '../lib/format'
+import { priceWhyMuted } from '../lib/grades'
 import ChartCard from '../charts/ChartCard'
 import LineChart, { LineSeries } from '../charts/LineChart'
 import ColumnChart from '../charts/ColumnChart'
-import Sparkline from '../charts/Sparkline'
 import { yearTicks } from '../charts/scale'
 import { Delta, placeTip, Segmented, StatTile, TYPE_COLOR } from '../components/bits'
 
@@ -24,12 +24,6 @@ export default function Market({ city }: { city: City }) {
   const [areaKey, setAreaKey] = useState(hashParam('area'))
   const { data: series } = useData<AreaSeries>(areaKey ? `${city.id}/area-series.json` : null)
   const pick = (key: string) => { setAreaKey(key); setHashParam('area', key) }
-
-  const movers = useMemo(() => {
-    const ranked = (areas?.areas ?? []).filter((a) => a.sales12 >= 40 && a.medianYoY != null)
-      .sort((a, b) => (b.medianYoY as number) - (a.medianYoY as number))
-    return { up: ranked.slice(0, 5), down: ranked.slice(-5).reverse() }
-  }, [areas])
 
   const area = areas?.areas.find((a) => a.key === areaKey)
   const picker = areas && (
@@ -95,13 +89,12 @@ export default function Market({ city }: { city: City }) {
           <span className="muted"> · 3 months to {monthLabel(data.through)}</span>
         </StatTile>
         <StatTile label="Price per sq ft" value={k.ppsf == null ? 'Not published' : usd(k.ppsf)}>
-          {k.ppsf == null ? <span className="muted">The source has no floor area for these homes</span> : <Delta value={k.ppsfYoY} suffix="vs a year earlier" />}
+          {k.ppsf == null ? <span className="muted">No floor area on record</span> : <Delta value={k.ppsfYoY} suffix="vs a year earlier" />}
         </StatTile>
         <StatTile label="Homes sold, last 12 months" value={num(k.sales12)}>
           <Delta value={k.salesYoY} suffix="vs the 12 months before" />
         </StatTile>
         <StatTile label={`Middle half of sales, ${monthLabel(data.through)}`} value={t.series.p25[last] == null ? '–' : `${usdCompact(t.series.p25[last])} – ${usdCompact(t.series.p75[last])}`}>
-          <span className="muted">A quarter of homes sold below this range, a quarter above</span>
         </StatTile>
       </div>
 
@@ -141,7 +134,7 @@ export default function Market({ city }: { city: City }) {
 
         {ri && ri.index.some((v) => v != null) && (
           <ChartCard className="span-2" title="Repeat-sales price index"
-            subtitle={`Tracks the same homes selling twice, so it is not affected by which homes happened to sell. First year = 100. ${num(ri.pairs)} pairs.`}
+            subtitle={`Homes that sold twice, including some renovated in between. First year = 100. ${num(ri.pairs)} pairs.`}
             table={{ head: ['Period', 'Index'], rows: riLabels.map((l, i) => [l, ri.index[i] == null ? '–' : ri.index[i]!.toFixed(1)]).reverse() }}>
             <LineChart labels={riLabels} series={[{ name: 'Repeat-sales index', color: 'var(--series-1)', values: ri.index }]}
               ticks={() => ri.years.map((m, index) => ({ index, label: m.slice(0, 4) }))}
@@ -149,14 +142,8 @@ export default function Market({ city }: { city: City }) {
           </ChartCard>
         )}
 
-        {areas && movers.up.length > 0 && (
-          <>
-            <MoverCard title="Prices rising fastest" city={city} rows={movers.up} noun={city.areaNoun} onPick={pick} />
-            <MoverCard title="Prices falling or flattest" city={city} rows={movers.down} noun={city.areaNoun} onPick={pick} />
-          </>
-        )}
       </div>
-      <p className="footnote">{city.notes} Medians mix every home that sold in the period, so a change can reflect a different mix of homes as well as a change in values.</p>
+      <p className="footnote">{city.notes}</p>
     </>
   )
 }
@@ -175,13 +162,17 @@ function HistCard({ edges, counts, labels, what, color, warn }: { edges: number[
 }
 
 /** One area: recorded sales only. Listing figures are published by ZIP code, so they are left out here. */
-const FEW_MSG = 'Too few sales — data might be incomplete or inaccurate'
+const FEW_MSG = 'Based on few sales'
 
 /** Small warning marker; hover or tap (focus) shows the message. */
 function Few({ on = true }: { on?: boolean }) {
   if (!on) return null
   return <button type="button" className="few-mark" aria-label={FEW_MSG} data-tip={FEW_MSG} onFocus={placeTip} onPointerEnter={placeTip} onPointerDown={placeTip}>!</button>
 }
+
+/** An area's change on a year: published only with 20 sales a side (engine/area_trends.py), else said plainly. */
+const AreaDelta = ({ value, suffix }: { value: number | null; suffix: string }) =>
+  value == null ? <span className="delta muted">–</span> : <Delta value={value} suffix={suffix} />
 
 /** One area: recorded sales only. Every figure is shown; those resting on few sales carry a warning marker. */
 function AreaView({ picker, name, series, s, range, setRange }: {
@@ -214,17 +205,18 @@ function AreaView({ picker, name, series, s, range, setRange }: {
       <div className="tiles market-tiles">
         <div className="few-wrap hero"><Few on={f.median || (k.medianYoY != null && f.medianYoY)} />
           <StatTile hero label={`Median sale price · ${name}`} value={usd(k.median12)}>
-            <Delta value={k.medianYoY} suffix="vs a year earlier" /><span className="muted"> · 12 months to {monthLabel(series.through)}</span>
+            {k.medianYoY != null && priceWhyMuted(k.medianYoYWhy) ? <span className="delta muted">{pct(k.medianYoY)} vs a year earlier</span>
+              : <AreaDelta value={k.medianYoY} suffix="vs a year earlier" />}<span className="muted"> · 12 months to {monthLabel(series.through)}</span>
           </StatTile>
         </div>
         <div className="few-wrap"><Few on={k.ppsf12 != null && (f.ppsf || (k.ppsfYoY != null && f.ppsfYoY))} />
           <StatTile label="Price per sq ft" value={k.ppsf12 == null ? 'Not published' : usd(k.ppsf12)}>
-            {k.ppsf12 == null ? <span className="muted">No floor area on record</span> : <Delta value={k.ppsfYoY} suffix="vs a year earlier" />}
+            {k.ppsf12 == null ? <span className="muted">No floor area on record</span> : <AreaDelta value={k.ppsfYoY} suffix="vs a year earlier" />}
           </StatTile>
         </div>
         <div className="few-wrap"><Few on={k.salesYoY != null && f.salesYoY} />
           <StatTile label="Homes sold, 12 months" value={num(k.sales12)}>
-            <Delta value={k.salesYoY} suffix="vs the year before" />
+            <AreaDelta value={k.salesYoY} suffix="vs the year before" />
           </StatTile>
         </div>
         {k.p25 != null && (
@@ -235,7 +227,6 @@ function AreaView({ picker, name, series, s, range, setRange }: {
           </div>
         )}
       </div>
-      <p className="muted market-note">Listing figures: city-wide only.</p>
 
       <div className="grid-2">
         {median.some((v) => v != null) && (
@@ -260,33 +251,7 @@ function AreaView({ picker, name, series, s, range, setRange }: {
           </ChartCard>
         )}
       </div>
-      <p className="footnote">Hollow yellow points rest on under {series.fewBelow} sales. Medians mix every home sold, so they move with the mix as well as with values.</p>
+      <p className="footnote">Hollow yellow points: under {series.fewBelow} sales.</p>
     </>
-  )
-}
-
-function MoverCard({ title, rows, city, noun, onPick }: { title: string; rows: Areas['areas']; city: City; noun: string; onPick: (key: string) => void }) {
-  return (
-    <section className="card">
-      <header className="card-head">
-        <div><h3>{title}</h3><p>Median price, last 12 months vs the 12 before. Areas with 40+ sales.</p></div>
-        <a className="ghost small" href={`#/${city.id}/areas`}>All areas</a>
-      </header>
-      <div className="table-scroll">
-      <table className="data compact movers">
-        <thead><tr><th>{noun}</th><th className="num">Median</th><th className="num">1-yr change</th><th>6-year trend</th></tr></thead>
-        <tbody>
-          {rows.map((a) => (
-            <tr key={a.key}>
-              <td><button className="link-btn" onClick={() => { onPick(a.key); window.scrollTo(0, 0) }}><b>{a.name}</b></button>{a.group && <span className="muted"> {a.group}</span>}</td>
-              <td className="num">{usd(a.median12)}</td>
-              <td className="num">{pct(a.medianYoY)}</td>
-              <td><Sparkline values={a.quarterly} /></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
-    </section>
   )
 }

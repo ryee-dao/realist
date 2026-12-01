@@ -2,20 +2,26 @@
 import '../styles/areas.css'
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, City, useData } from '../lib/data'
-import { Ramp, Tier, tierStyle } from '../lib/grades'
-import { pct, usd, usdCompact } from '../lib/format'
-import { rentLines, rentValue, yieldRange } from '../lib/rent'
-import { Breakdown, Card, CropImage, LOW_MSG, Mark, Point, money, monthYear, Pair, shortDate, WarnMark } from './listingParts'
+import { incidentsWord, PROPERTY_DEF, propertyGraded, propertyHead, Ramp, Tier, TIER_TIP, tierStyle, violentGraded, whyThin } from '../lib/grades'
+import { InfoTip } from './InfoTip'
+import { NAVal } from './bits'
+import { num, pct, usd, usdCompact } from '../lib/format'
+import { rentLines, rentMuted, rentValue, yieldRange } from '../lib/rent'
+import { Breakdown, Card, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, Point, money, monthYear, NOT_SHOWN, Pair, recordDiffers, shortDate, WarnMark } from './listingParts'
 import { safeUrl } from '../lib/safeUrl'
 import { MiniBar, Tip } from './MiniBar'
+import { cardTags, Description, TagChips } from './listingTags'
+import type { Match } from '../lib/describe'
 
 /** <city>/listing-detail/<name>.json, written by engine/listing_cards.py and loaded on first open. */
 export interface Detail {
   id: string
   quotes?: { signal: string; label: string; quote: string }[]
+  description?: string      // the publisher's description (within 30 days of the list date)
+  matches?: Match[]         // where each text signal matched in it (UTF-16 offsets)
   photo?: {
-    findings: { type: string; label: string; room: string; rooms: number; confidence: number | null; evidence: string | null; crops: string[]
-      lowConfidence?: boolean; caption?: string; marks?: Mark[]; points?: Point[] }[]
+    findings: { type: string; label: string; item?: string | null; room: string; rooms: number; confidence: number | null; evidence: string | null; crops: string[]
+      lowConfidence?: boolean; caption?: string; marks?: Mark[]; points?: Point[]; places?: Place[] }[]
     missing: string[]; coverage: string | null; analysed: number | null; labelled: string[]; possiblyEdited: boolean
     condition: string | null; credit: string | null; creditUrl: string | null
   }
@@ -23,7 +29,10 @@ export interface Detail {
   comps?: { address: string; price: number; date: string; sqft?: number; type?: string; km?: number }[]
 }
 
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+/** Which room a finding's crops (indexes into ``crops``) were seen in: n numbers rooms of a type told apart
+ *  ("Bedroom 1"); unsure marks one of several rooms of that type ("Unknown bedroom"); neither, a plain room. */
+export interface Place { room: string; n: number | null; unsure?: boolean; crops: number[] }
+
 type Tab = 'overview' | 'photos' | 'price' | 'area'
 type Crop = { src: string; caption: string; evidence: string | null; short?: string; low?: boolean; mark?: Mark; point?: Point }
 
@@ -33,7 +42,7 @@ interface Props {
   onHide: () => void; onClose: () => void
 }
 
-export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGrowth, photoCity, hidden, daysSince, onHide, onClose }: Props) {
+export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGrowth, photoCity, hidden, onHide, onClose }: Props) {
   const { data: detail } = useData<Detail>(c.detail ? `${city.id}/listing-detail/${c.detail}.json` : null)
   const [tab, setTab] = useState<Tab>('overview')
   const [zoom, setZoom] = useState<number | null>(null)
@@ -53,11 +62,12 @@ export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGro
     return () => document.removeEventListener('keydown', key)
   }, [zoom, onClose])
 
-  const crops: Crop[] = useMemo(() => (detail?.photo?.findings ?? []).flatMap((f) => f.crops.map((src, i) => ({
-    src, caption: `${f.label}${f.room ? ` · ${f.room}` : ''}`, evidence: f.evidence, short: f.caption,
-    low: f.lowConfidence, mark: f.marks?.[i] ?? null, point: f.points?.[i] }))), [detail])
-  const e = c.price ? c.estimate : undefined
-  const v = e ? Math.round(e.vsPct) : 0
+  const rooms = useMemo(() => byRoom(detail?.photo?.findings ?? []), [detail])
+  // the lightbox steps through the crops in the order the Defects tab shows them
+  const crops: Crop[] = useMemo(() => rooms.flatMap((r) => r.lines.flatMap((l) => l.crops.map((x) => ({
+    src: x.src, caption: `${l.text} · ${r.name}`, evidence: x.evidence, short: x.caption, low: l.low, mark: x.mark, point: x.point })))), [rooms])
+  const e = modelEstimate(c)
+  const gap = e ? gapText(e) : null
   const publisher = c.links[0]?.source ?? c.source ?? 'the publisher'
   const findingCount = c.photo?.findings ?? 0
 
@@ -67,28 +77,29 @@ export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGro
         <div className="lp-top">
           <div>
             <div className="lc-price"><small>Asking</small> {c.price ? money(c.price) : 'not given'}</div>
-            <div className={`lp-verdict ${!e ? 'none' : v < 0 ? 'under' : 'over'}`}>
-              {e ? `${v === 0 ? 'About the same as' : `${Math.abs(v)}% ${v < 0 ? 'under' : 'over'}`} ${e.kind === 'model' ? 'estimate' : e.kind === 'ppsf' ? 'area $/sq ft' : 'area median'}`
-                : <>No estimate — <span className="muted">{lower(c.noEstimate ?? 'not enough to compare')}</span></>}
+            <div className={`lp-verdict ${e ? '' : 'none'}`}>
+              {!e ? <InfoTip tip={c.noEstimate} label={c.noEstimate ? `No estimate: ${c.noEstimate}` : undefined}><span className="lc-score none"><b>No estimate</b></span></InfoTip>
+                : <><span className="lp-est-k">Estimate</span><span role="img" aria-label={estimateLabel(e)}><EstChip e={e} price={c.price!} prefix="" /></span>
+                  {gap && <span className="lp-gap" aria-hidden="true">{gap}</span>}</>}
             </div>
           </div>
           <button ref={closeBtn} className="ghost small" onClick={onClose} aria-label="Close">✕ Close</button>
         </div>
         <div className="lp-addr">{c.address ?? 'Address not given'}</div>
         {c.area && <div className="lc-area">
-          {tier && <span className="f-tier" style={tierStyle(tier, ramp)} aria-hidden="true">{tier}</span>}
-          <span>{tier ? `Tier ${tier} · ` : ''}{c.area.name}</span>
+          {tier && <span className="f-tier" style={tierStyle(tier, ramp)} title={TIER_TIP} aria-hidden="true">{tier}</span>}
+          <span title={tier ? TIER_TIP : undefined}>{tier ? `Tier ${tier} · ` : ''}Neighborhood: {c.area.name}</span>
         </div>}
         <div className="lp-tabs" role="tablist">
-          {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Photos (${findingCount})` : 'Photos'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
+          {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Defects (${findingCount})` : 'Defects'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
             <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}
         </div>
       </header>
 
       <div className="lp-body">
-        {tab === 'overview' && <Overview c={c} detail={detail} daysSince={daysSince} publisher={publisher} />}
-        {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} crops={crops} open={setZoom} publisher={publisher} />}
-        {tab === 'price' && <Price c={c} detail={detail} city={city} />}
+        {tab === 'overview' && <Overview c={c} detail={detail} loaded={!c.detail || detail != null} publisher={publisher} />}
+        {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} hasCrops={crops.length > 0} open={setZoom} publisher={publisher} />}
+        {tab === 'price' && <Price c={c} detail={detail} />}
         {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} tier={tier} ramp={ramp} cityGrowth={cityGrowth} />}
       </div>
 
@@ -106,69 +117,114 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   return <section className="lp-sec">{title && <h4>{title}</h4>}{children}</section>
 }
 
-function Overview({ c, detail, daysSince, publisher }: { c: Card; detail: Detail | null; daysSince: (d: string | null) => number; publisher: string }) {
+function Overview({ c, detail, loaded, publisher }: { c: Card; detail: Detail | null; loaded: boolean; publisher: string }) {
   const f = c.facts
-  const facts: [string, string][] = ([
-    ['Beds', f.beds != null ? String(f.beds) : null], ['Baths', f.baths != null ? String(f.baths) : null],
-    ['Size', f.sqft ? `${f.sqft.toLocaleString('en-US')} sq ft` : null],
-    ['$/sq ft', f.sqft && c.price ? `$${Math.round(c.price / f.sqft)}` : null],
-    ['Built', detail?.record?.yearBuilt ? String(detail.record.yearBuilt) : null], ['Type', f.homeType ?? f.type ?? null],
-  ] as [string, string | null][]).filter((x): x is [string, string] => x[1] != null)
-  const rows = [...c.plus.map((x) => ({ ...x, s: '+' })), ...c.minus.map((x) => ({ ...x, s: '−' }))]
+  // each fact with the city record's value beside it where the two differ
+  const facts: [string, string, string | null][] = ([
+    ['Beds', f.beds != null ? String(f.beds) : null, recordDiffers(c, 'beds')], ['Baths', f.baths != null ? String(f.baths) : null, recordDiffers(c, 'baths')],
+    ['Size', f.sqft ? `${f.sqft.toLocaleString('en-US')} sq ft` : null, recordDiffers(c, 'sqft')],
+    ['$/sq ft', f.sqft && c.price ? `$${Math.round(c.price / f.sqft)}` : null, null],
+    ['Built', detail?.record?.yearBuilt ? String(detail.record.yearBuilt) : null, null], ['Type', f.homeType ?? f.type ?? null, recordDiffers(c, 'type')],
+  ] as [string, string | null, string | null][]).filter((x): x is [string, string, string | null] => x[1] != null)
+  // the description's tags are highlighted in the description below; defects are in their own tab
+  const tags = cardTags(c, detail?.quotes)
+  const text = detail?.description?.trim() ? detail.description : null
+  const highlighted = new Set(text ? (detail?.matches ?? []).map((m) => m.signal) : [])
+  const loose = tags.filter((t) => !highlighted.has(t.signal))   // tags with no phrase to highlight (or no text)
   return <>
-    {facts.length > 0 && <div className="lp-facts">{facts.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div>}
-    {rows.length > 0 && <Section><ul className="lc-pm">
-      {rows.map((r, i) => <li key={i} className={r.s === '+' ? 'plus' : 'minus'} title={r.why}><b>{r.s}</b><span>{r.text}</span></li>)}
-    </ul></Section>}
-    {detail?.quotes?.length ? <Section title="From the description">
-      <div className="lc-tags">{detail.quotes.map((q) => <span key={q.signal} className="chip">{q.label}</span>)}</div>
-      <p className="lp-quotes">{detail.quotes.map((q) => `“${q.quote}”`).join(' · ')}</p>
-      <a className="lc-small" href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer">Full description on {publisher} ↗</a>
+    {facts.length > 0 && <div className="lp-facts">{facts.map(([k, v, rec]) => <div key={k}><span>{k}</span><b>{v}</b>
+      {rec && <small className="lc-rec">record {rec}</small>}</div>)}</div>}
+    {loaded && (text || tags.length > 0) ? <Section title={text ? 'Description' : 'From the description'}>
+      <TagChips tags={loose} show="meaning" />
+      {text && <Description text={text} matches={detail?.matches ?? []} tags={tags} url={safeUrl(c.url)} publisher={publisher} />}
     </Section> : null}
     <p className="muted lc-small">
       {c.date ? `Listed ${shortDate(c.date)}` : 'List date not given'}
       {c.firstSeen ? ` · first seen ${shortDate(c.firstSeen)}` : ''}
-      {c.lastSeen ? ` · last seen ${shortDate(c.lastSeen)}${daysSince(c.lastSeen) > 14 ? ' — may be off the market' : ''}` : ''}
+      {c.lastSeen ? ` · last seen ${shortDate(c.lastSeen)}` : ''}
     </p>
   </>
 }
 
-function Photos({ c, detail, photoCity, crops, open, publisher }: { c: Card; detail: Detail | null; photoCity: boolean; crops: Crop[]; open: (i: number) => void; publisher: string }) {
-  if (!photoCity) return <p className="muted">Photo analysis: Philadelphia only for now.</p>
+// ---- defects, grouped by where they were seen ----
+type Finding = NonNullable<Detail['photo']>['findings'][number]
+type Line = { text: string; low: boolean; crops: { src: string; mark: Mark; point: Point | undefined; caption?: string; evidence: string | null }[] }
+type Room = { name: string; count: number; lines: Line[] }
+const ROOM_NAMES: Record<string, string> = {
+  'exterior front': 'Exterior', 'exterior rear or side': 'Exterior', 'map aerial or street': 'Exterior',
+  'yard or outdoor space': 'Yard', 'mechanical or utility': 'Utility room', unclear: 'Unknown room', '': 'Unknown room',
+}
+const UNCLEAR = 'Unknown room'
+const roomName = (r: string) => ROOM_NAMES[r] ?? r.charAt(0).toUpperCase() + r.slice(1)
+const placeName = (p: Place) => p.n != null ? `${roomName(p.room)} ${p.n}`
+  : p.unsure ? `Unknown ${roomName(p.room).toLowerCase()}` : roomName(p.room)
+/** One header per room ("Bedroom 1", "Unknown bedroom", "Kitchen"), and under it one line per defect seen there:
+ *  "Exposed wiring — wall wiring, junction box". A defect seen in two rooms is listed under each with that room's
+ *  crops. Rooms with most defects first, but the rooms of one type stay together (numbered, then "Unknown …");
+ *  "Unknown room" last. Low-confidence findings keep a line of their own. */
+function byRoom(findings: Finding[]): Room[] {
+  const rooms = new Map<string, { type: string; n: number; count: number; lines: Map<string, Line & { items: string[]; base: string }> }>()
+  for (const f of findings) {
+    const places: Place[] = f.places?.length ? f.places : [{ room: f.room ?? '', n: null, crops: f.crops.map((_, i) => i) }]
+    for (const p of places) {
+      const name = placeName(p)
+      // numbered rooms in number order, then the type's "Unknown …"
+      const room = rooms.get(name) ?? rooms.set(name, { type: roomName(p.room), n: p.n ?? Infinity, count: 0, lines: new Map() }).get(name)!
+      room.count++
+      const low = !!f.lowConfidence
+      const base = f.item ? f.label.replace(` (${f.item})`, '') : f.label
+      const key = `${f.type}|${low}`
+      const line = room.lines.get(key) ?? room.lines.set(key, { text: '', base, low, items: [], crops: [] }).get(key)!
+      if (f.item && !line.items.includes(f.item)) line.items.push(f.item)
+      for (const i of p.crops) {
+        if (f.crops[i]) line.crops.push({ src: f.crops[i], mark: f.marks?.[i] ?? null, point: f.points?.[i], caption: f.caption, evidence: f.evidence })
+      }
+    }
+  }
+  const most = new Map<string, number>()   // a type ranks by its room with most defects
+  for (const r of rooms.values()) most.set(r.type, Math.max(most.get(r.type) ?? 0, r.count))
+  return [...rooms.entries()]
+    .sort(([, a], [, b]) => Number(a.type === UNCLEAR) - Number(b.type === UNCLEAR) || most.get(b.type)! - most.get(a.type)!
+      || a.type.localeCompare(b.type) || (a.n === b.n ? 0 : a.n - b.n))
+    .map(([name, r]) => ({ name, count: r.count,
+      lines: [...r.lines.values()].map((l) => ({ text: l.items.length ? `${l.base} — ${l.items.join(', ')}` : l.base, low: l.low, crops: l.crops })) }))
+}
+
+function Photos({ c, detail, photoCity, rooms, hasCrops, open, publisher }: { c: Card; detail: Detail | null; photoCity: boolean; rooms: Room[]; hasCrops: boolean; open: (i: number) => void; publisher: string }) {
+  if (!photoCity) return <p className="muted">Photo analysis: Philadelphia only.</p>
   const p = detail?.photo
   if (!c.photo) return <p className="muted">Photos not analysed yet.</p>
   if (!p) return <p className="muted">Loading…</p>
   const credit = p.credit ?? publisher
   let n = 0
   return <>
-    <p className="lp-lead">{c.photo.findings ? `${c.photo.findings} ${c.photo.findings === 1 ? 'defect' : 'defects'} noted` : 'No defects seen'}
-      <span className="muted lc-small"> · AI model, can be wrong{c.photo.findings ? '' : '; photos can’t rule problems out'}</span></p>
-    {p.findings.map((f, i) => <Section key={i}>
-      <div className="lp-find"><b>{f.label}{f.lowConfidence && <> <WarnMark /></>}</b><span className="muted">{f.room}{f.rooms > 1 ? ` · ${f.rooms} rooms` : ''}</span></div>
-      {f.evidence && <p className="lc-small lp-ev">{f.evidence}</p>}
-      {f.crops.length > 0 && <div className="lp-crops">{f.crops.map((src, i) => {
-        const at = n++
-        return <button key={src} className="lp-crop" onClick={() => open(at)}
-          aria-label={`Enlarge: ${f.label}${f.lowConfidence ? ` (${LOW_MSG.toLowerCase()})` : ''}`}>
-          <CropImage src={src} alt={`${f.label}, detected in a listing photo`} mark={f.marks?.[i]} point={f.points?.[i]} low={f.lowConfidence}
-            caption={f.caption} cover /></button>
-      })}</div>}
+    <p className="lp-lead">{c.photo.findings ? `${c.photo.findings} ${c.photo.findings === 1 ? 'defect' : 'defects'} noted` : 'No defects seen'}</p>
+    {rooms.map((r) => <Section key={r.name} title={r.name}>
+      {r.lines.map((l, j) => <div key={j} className="lp-line">
+        <p className="lp-find">{l.text}{l.low && <> <WarnMark /></>}</p>
+        {l.crops.length > 0 && <div className="lp-crops">{l.crops.map((x) => {
+          const at = n++
+          return <button key={x.src} className="lp-crop" onClick={() => open(at)}
+            aria-label={`Enlarge: ${l.text}${l.low ? ` (${LOW_MSG.toLowerCase()})` : ''}`}>
+            <CropImage src={x.src} alt={`${l.text}, detected in a listing photo`} mark={x.mark} point={x.point} low={l.low}
+              caption={x.caption} cover /></button>
+        })}</div>}
+      </div>)}
     </Section>)}
-    {(p.missing.length > 0 || p.labelled.length > 0 || p.possiblyEdited) && <Section>
-      {p.missing.length > 0 && <p className="lc-small">Not shown: {p.missing.join(', ')}</p>}
-      {p.labelled.length > 0 && <p className="lc-small">Virtually staged (labelled: “{p.labelled[0]}”)</p>}
-      {!p.labelled.length && p.possiblyEdited && <p className="lc-small muted">Possibly edited (low-confidence impression)</p>}
-    </Section>}
-    {crops.length > 0 && <p className="muted lc-small">Crops of {credit} photos (tap to enlarge) · <a href={safeUrl(p.creditUrl ?? c.url)} target="_blank" rel="noopener noreferrer">all photos on {credit} ↗</a></p>}
+    {hasCrops && <p className="muted lc-small">Crops of {credit} photos (tap to enlarge) · <a href={safeUrl(p.creditUrl ?? c.url)} target="_blank" rel="noopener noreferrer">all photos on {credit} ↗</a></p>}
+    {p.labelled.length > 0 && <p className="lc-small">Virtually staged (labelled: “{p.labelled[0]}”)</p>}
+    {!p.labelled.length && p.possiblyEdited && <p className="lc-small muted">Possibly edited</p>}
+    {p.missing.length > 0 && <p className="lc-small muted">{NOT_SHOWN}{p.missing.join(', ')}</p>}
   </>
 }
 
-function Price({ c, detail, city }: { c: Card; detail: Detail | null; city: City }) {
-  const e = c.price ? c.estimate : undefined
+function Price({ c, detail }: { c: Card; detail: Detail | null }) {
+  const e = modelEstimate(c)
   const ppsf = c.facts.sqft && c.price ? c.price / c.facts.sqft : null
   return <>
-    <Section title="Estimate">{e ? <Breakdown c={c} e={e} city={city} max={8} /> : <p className="muted">No estimate — {lower(c.noEstimate ?? 'not enough to compare')}.</p>}</Section>
-    {ppsf && c.sold?.ppsf12 && e?.kind !== 'ppsf' && <Section title="$/sq ft">
+    <Section title="Estimate">{e ? <Breakdown c={c} e={e} max={8} panel />
+      : <p className="muted">No estimate{c.noEstimate ? `: ${c.noEstimate.charAt(0).toLowerCase()}${c.noEstimate.slice(1)}` : ''}</p>}</Section>
+    {ppsf && c.sold?.ppsf12 && <Section title="$/sq ft">
       <Pair rows={[{ label: 'Asking', value: ppsf, text: `$${Math.round(ppsf)}`, asking: true },
         { label: 'Sold here', value: c.sold.ppsf12, text: `$${c.sold.ppsf12}` }]} /></Section>}
     {(c.lastSale || detail?.record?.assessed) && <Section title="This address">
@@ -179,7 +235,6 @@ function Price({ c, detail, city }: { c: Card; detail: Detail | null; city: City
       <ul className="lp-comps">{detail.comps.map((s, i) => <li key={i}>
         <span>{s.address}</span><b>{usdCompact(s.price)}</b>
         <span className="muted">{monthYear(s.date)}{s.sqft ? ` · ${s.sqft.toLocaleString('en-US')} sq ft` : ''}{s.km != null ? ` · ${s.km < 1 ? `${Math.round(s.km * 1000)} m` : `${s.km} km`}` : ''}</span></li>)}</ul>
-      <p className="muted lc-small">Recorded sales, not asking prices.</p>
     </Section> : null}
   </>
 }
@@ -199,13 +254,18 @@ function AreaTab({ c, area, areas, city, tier, ramp, cityGrowth }: { c: Card; ar
   const g1 = area.priceGrowth1 ?? area.medianYoY
   const m = Math.max(top.g1, Math.abs(g1 ?? 0), Math.abs(cityGrowth ?? 0)) * 1.1
   const pc = (v: number | null | undefined) => (v == null ? null : `${v.toFixed(1)}%`)
-  const rows: { label: string; value: string; title?: string; bar?: ReturnType<typeof level>; tip?: Tip }[] = [
+  const rows: { label: ReactNode; value: string; sub?: string; muted?: boolean; title?: string; why?: string | null; bar?: ReturnType<typeof level>; tip?: Tip }[] = [
     { label: 'Median sold', value: usd(area.median12), bar: level(area.median12, city.kpi.median12, top.price), tip: { area: usdCompact(area.median12), city: usdCompact(city.kpi.median12) } },
-    { label: 'Growth, 1 yr', value: g1 == null ? '–' : pct(g1), bar: { v: g1 ?? null, c: cityGrowth, lo: -m, hi: m }, tip: { area: pct(g1), city: cityGrowth == null ? null : pct(cityGrowth), better: 'up' } },
-    { label: 'Rent', value: rentValue(area), title: area.rent == null ? undefined : rentLines(area, cx).join('\n') },
+    { label: 'Growth, 1 yr', value: g1 == null ? 'N/A' : pct(g1), muted: g1 == null, why: g1 == null ? whyThin(area, 'change1y') ?? 'Too few sales to tell' : undefined, bar: { v: g1 ?? null, c: cityGrowth, lo: -m, hi: m }, tip: { area: pct(g1), city: cityGrowth == null ? null : pct(cityGrowth), better: 'up' } },
+    { label: 'Rent / mo', value: area.rent == null ? rentValue(area) : usd(area.rent),
+      muted: rentMuted(area), title: area.rent == null ? undefined : rentLines(area, cx).join('\n') },
     { label: 'Rent yield', value: area.yield == null ? '–' : `${area.yield.toFixed(1)}%`, bar: level(area.yield, cx.yield, top.yield), title: yieldRange(area) ?? undefined, tip: { area: pc(area.yield) ?? '–', city: pc(cx.yield), better: 'up' } },
-    { label: 'Violent / 1,000', value: area.violentRate?.toFixed(1) ?? '–', bar: level(area.violentRate, cx.violentRate, top.violent), tip: { area: area.violentRate?.toFixed(1) ?? '–', city: cx.violentRate?.toFixed(1) ?? null, better: 'down' } },
-    { label: 'Property / 1,000', value: area.propertyRate?.toFixed(1) ?? '–', bar: level(area.propertyRate, cx.propertyRate, top.property), tip: { area: area.propertyRate?.toFixed(1) ?? '–', city: cx.propertyRate?.toFixed(1) ?? null, better: 'down' } },
+    { label: 'Violent / 1,000', value: area.violentRate?.toFixed(1) ?? 'N/A', sub: area.violentRate == null ? undefined : incidentsWord(area.violentCount, num), muted: area.violentRate == null || !violentGraded(area),
+      why: area.violentRate == null ? whyThin(area, area.violentCount == null ? 'rate' : 'violent') : undefined,
+      bar: level(area.violentRate, cx.violentRate, top.violent), tip: { area: area.violentRate?.toFixed(1) ?? 'N/A', city: cx.violentRate?.toFixed(1) ?? null, better: 'down' } },
+    { label: <InfoTip tip={PROPERTY_DEF}>{propertyHead('1,000')}</InfoTip>, value: area.propertyRate?.toFixed(1) ?? 'N/A', sub: area.propertyRate == null ? undefined : incidentsWord(area.propertyCount, num), muted: area.propertyRate == null || !propertyGraded(area),
+      why: area.propertyRate == null ? whyThin(area, area.propertyCount == null ? 'rate' : 'property') : undefined,
+      bar: level(area.propertyRate, cx.propertyRate, top.property), tip: { area: area.propertyRate?.toFixed(1) ?? 'N/A', city: cx.propertyRate?.toFixed(1) ?? null, better: 'down' } },
   ]
   return <>
     <div className="lp-area-head">
@@ -213,9 +273,10 @@ function AreaTab({ c, area, areas, city, tier, ramp, cityGrowth }: { c: Card; ar
       <b>{c.area.name}</b>
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>
     </div>
-    <p className="muted lc-small">{tier ? `Tier ${tier} under your tier weights.` : 'Too few sales for a tier.'}</p>
-    <div className="a-rows">{rows.map((r) => <div key={r.label} className="a-row" title={r.title}>
-      <span className="a-label">{r.label}</span><span className="a-val">{r.value}</span>{r.bar ? <MiniBar {...r.bar} tip={r.tip} /> : <span className="a-bar none" />}
+    <div className="a-rows">{rows.map((r, i) => <div key={i} className="a-row" title={r.title}>
+      <span className="a-label">{r.label}</span>
+      <span className="a-val">{r.why !== undefined ? <NAVal title={r.why} /> : r.sub ? <span className={`a-two ${r.muted ? 'a-unclear' : ''}`}><span>{r.value}</span><span className="a-faint">{r.sub}</span></span> : <span className={r.muted ? 'a-unclear' : undefined}>{r.value}</span>}</span>
+      {r.bar ? <MiniBar {...r.bar} tip={r.tip} /> : <span className="a-bar none" />}
     </div>)}</div>
   </>
 }

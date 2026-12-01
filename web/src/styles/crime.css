@@ -11,7 +11,9 @@
 .meter-row { display: grid; gap: 5px; }
 .meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--text-2); }
 .meter-top b { font: 600 15px var(--mono); color: var(--text); }
+.meter-top b.muted { color: var(--muted); }
 .meter-top small { color: var(--muted); font: 500 11.5px var(--mono); }
+.meter-top > span:last-child { white-space: nowrap; text-align: right; }
 .meter { position: relative; height: 12px; border-radius: 4px; background: var(--surface-2); }
 .meter-fill { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--series-1); }
 .meter-city { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }

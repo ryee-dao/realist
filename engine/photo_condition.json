@@ -1,0 +1,57 @@
+{
+ "city": "philadelphia",
+ "ranAt": "2026-11-28",
+ "fitted": 572,
+ "tested": 430,
+ "score": "engine/listing_analysis.condition_score(tags): no coverage cap, no facts, every defect",
+ "model": "log(price / estimate) = intercept + slope x (log estimate - centre) + perTen x (score - 60) / 10",
+ "intercept": 0.13259,
+ "slope": -0.200261,
+ "centre": 12.277264,
+ "perTenLog": 0.06459,
+ "range": [
+  0,
+  90
+ ],
+ "logEstimateRange": [
+  10.4907,
+  14.704
+ ],
+ "minUsefulPhotos": 6,
+ "levels": {
+  "150k": {
+   "new_or_fully_renovated": 48.9,
+   "updated": 35.2,
+   "maintained_original": 22.7,
+   "dated": 11.4,
+   "needs_repair": -2.1,
+   "distressed": -11.2
+  },
+  "215k": {
+   "new_or_fully_renovated": 38.6,
+   "updated": 25.8,
+   "maintained_original": 14.2,
+   "dated": 3.6,
+   "needs_repair": -8.9,
+   "distressed": -17.3
+  },
+  "400k": {
+   "new_or_fully_renovated": 22.4,
+   "updated": 11.1,
+   "maintained_original": 0.8,
+   "dated": -8.5,
+   "needs_repair": -19.6,
+   "distressed": -27.0
+  }
+ },
+ "blind": {
+  "homes": 414,
+  "current": 16.8,
+  "adjusted": 14.2,
+  "diff": [
+   -2.6,
+   -5.3,
+   -0.5
+  ]
+ }
+}

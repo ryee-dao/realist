@@ -40,7 +40,8 @@ class AreaSeriesTests(unittest.TestCase):
         quiet = out["areas"]["Quiet|"]
         self.assertEqual(quiet["kpi"]["median12"], 150000)
         self.assertTrue(quiet["kpi"]["few"]["median"])            # 12 sales in 12 months
-        self.assertEqual(quiet["kpi"]["medianYoY"], 0.0)
+        self.assertIsNone(quiet["kpi"]["medianYoY"])               # 12 sales a side: too few for a change
+        self.assertIsNone(quiet["kpi"]["salesYoY"])
         self.assertTrue(quiet["kpi"]["few"]["medianYoY"])
         self.assertTrue(all(v == 150000 for v in quiet["median"]))
         self.assertEqual(quiet["medianN"][-1], 3)                  # under fewBelow: the chart flags this point

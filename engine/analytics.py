@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from .cities import CITIES
 from .context import CRIME
 from .geo import Locator
-from .schema import COOP, TYPES, to_float, to_int
+from .schema import CONDO, COOP, TYPES, to_float, to_int
 from . import model, stats
 from . import rents as rentpic
 
@@ -21,6 +21,74 @@ AREA_MIN_SALES = 12  # fewest sales in 12 months for an area to be listed
 RECENT_DAYS = 180
 RECENT_CAP = 12000
 YOY_MIN_SALES = 20   # fewest sales in each 12-month window for an area's change in median to be published
+# Fewest sales in each 12-month window for an area's 5-year change. Every area at or above it publishes the change
+# with its noise; thin areas are hedged by shrinkage in the tier (change5yWeight), not hidden. 10 is the floor in force
+# before the 150 cut-off (2026-11, superseded: tools/growth_min_sales.py, check-rules review). At 10 the median's
+# bootstrap noise figure (stats.boot_log_median_se) is wide; the weight then says how little such a figure counts.
+GROWTH5_MIN_SALES = 10
+GROWTH5_RANGE = 0.8      # the published range around a 5-year change: 8 in 10
+GROWTH1_RANGE = 0.95     # the published range around a 1-year change ("too few sales to tell" when it holds zero)
+
+
+def growth5(now_prices, old_prices):
+    """An area's 5-year change in median sale price, its 8-in-10 range and its noise, from the prices of the latest 12
+    months and of the 12 months five years earlier. ({fields}, (log change, standard error) or None).
+
+    Noise: a seeded bootstrap standard error of each window's log median (stats.boot_log_median_se), added as
+    independent; the same method as the 1-year change (growth1_noise). It replaced the bell-curve formula
+    (stats.log_median_se) on 2026-11-30: on random half-samples of each window's sales the formula's noise was right on
+    average but too small where an area's sales mix very different homes and too large elsewhere, so the wrong grades
+    looked firm (analysis/growth-noise)."""
+    nows, olds = sorted(now_prices), sorted(old_prices)
+    if min(len(nows), len(olds)) < GROWTH5_MIN_SALES:
+        return {"change5y": None, "change5yLow": None, "change5yHigh": None}, None
+    m_now, m_old = round(quantile(nows, 0.5)), round(quantile(olds, 0.5))
+    se_now, se_old = stats.boot_log_median_se(nows), stats.boot_log_median_se(olds)
+    noise = (math.log(m_now / m_old), math.hypot(se_now, se_old)) if None not in (se_now, se_old) and m_old > 0 and m_now > 0 else None
+    low, high = stats.change_range(noise[0], noise[1], GROWTH5_RANGE) if noise else (None, None)
+    return {"change5y": pct_change(m_now, m_old), "change5yLow": low, "change5yHigh": high}, noise
+
+
+def growth5_weights(areas, noise, field="change5y", weight_field="change5yWeight", samples=None):
+    """Set each area's change5yWeight (or `weight_field` for the change in `field`): how much of its change's distance from the city middle
+    is likely real (stats.shrink_weights over the city's areas; `noise`: {key: (log change, se)}). The grades and Find
+    areas pull the change's percentile toward 50 by it: 50 + w x (percentile - 50). Returns the real spread between
+    areas (sd, log).
+    With `samples` ({key: (prices now, prices before)}; build_city passes them for both the 1-year and the 5-year
+    change) the real spread comes from independent half-samples of each area's sales (stats.half_sample_spread)
+    instead of the observed spread less the average noise: no noise model is trusted for it (audit 2026-11-30). Each
+    area's own noise (its bootstrap standard error) still sets its weight. Without `samples`, method of moments."""
+    keys = [a["key"] for a in areas if a.get(field) is not None and noise.get(a["key"])]
+    real, ws = stats.shrink_weights([noise[k][0] for k in keys], [noise[k][1] for k in keys])
+    if samples is not None and real is not None:
+        split = stats.half_sample_spread([samples[k] for k in sorted(keys) if k in samples])
+        if split is not None:
+            real, ws = split, [split / (split + noise[k][1] ** 2) for k in keys]
+    wk = dict(zip(keys, ws))
+    for a in areas:
+        w = wk.get(a["key"])
+        # a change with no noise figure (never at the sales floor and up) is taken as all luck
+        a[weight_field] = round(w, 3) if w is not None else (0.0 if a.get(field) is not None else None)
+    return round(math.sqrt(real), 4) if real is not None else None
+
+
+def growth1_noise(now_prices, before_prices):
+    """(log change, standard error) of an area's 1-year change in median sale price, by the same median-noise method
+    as the 5-year change (stats.boot_log_median_se on each 12-month window, added as independent), or None. Behind
+    change1yWeight and the published 1-year range (stats.change_range at GROWTH1_RANGE)."""
+    nows, befores = sorted(now_prices), sorted(before_prices)
+    if min(len(nows), len(befores)) < 2:
+        return None
+    m_now, m_before = quantile(nows, 0.5), quantile(befores, 0.5)
+    se_now, se_before = stats.boot_log_median_se(nows), stats.boot_log_median_se(befores)
+    if None in (se_now, se_before) or m_now <= 0 or m_before <= 0:
+        return None
+    return math.log(m_now / m_before), math.hypot(se_now, se_before)
+
+
+def growth1_range(noise):
+    """(low, high) published range, in %, around an area's 1-year change from its growth1_noise, or (None, None)."""
+    return stats.change_range(noise[0], noise[1], GROWTH1_RANGE) if noise else (None, None)
 
 
 def quantile(sorted_values, q):
@@ -152,6 +220,14 @@ def km(a, b):
 
 
 MIN_RESIDENTS = 2000   # below this a per-resident rate says more about visitors than residents
+# Property incidents per 1,000 residents, like violent (owner decision 2026-11-30). Dividing by residents plus a share
+# of workers (LODES jobs, context harvest_jobs) was tested and dropped: it made office districts rank lowest
+# (analysis/property-v2/preregistration-k.md, addendum). Busy shopping and business districts rate high per resident;
+# grades are rank-based fifths, so that costs them at most one band.
+# Fewest incidents behind a rate for its grade to show (below it the figure shows without a letter). Fixed per city
+# (owner decision on the 2026-11-30 audit; the values the pre-registered rule gave once, frozen because recomputing it
+# each build hangs on single areas and assumes plain chance noise). Violent incidents: 50 everywhere (site, grades.ts).
+PROPERTY_FLOOR = {"philadelphia": 150, "nyc": 75, "chicago": 20}
 NET_SHARE = 0.5        # the investors' "50% rule": about half of rent goes on taxes, insurance, repairs, vacancy and management
 
 # repeat-sales index
@@ -239,6 +315,7 @@ def repeat_growth(pairs, periods, min_pairs=RS_MIN_PAIRS, min_half=RS_MIN_HALF):
 
 LISTINGS_MIN_COVERAGE = 0.6   # share of an area's sales that must lie in ZIP codes with listing figures
 LISTINGS_YOY_COVERAGE = 0.8   # share of that covered weight that must have a year-earlier figure too
+CUT_MIN_LISTINGS = 50         # a price-cut share resting on fewer listings than this is left out (it swings by 10+ points)
 LISTING_FIELDS = (("active", "active", True), ("new", "newListings", True), ("price", "listPrice", False), ("cut", "priceCutShare", False))
 
 
@@ -282,6 +359,48 @@ def listing_figures(zips, listings, zip_sales=None):
             yoy = round((a - b) * 100, 1) if field == "cut" else pct_change(a, b)
         out[name] = round(now * 100, 1) if field == "cut" else round(now)
         out[f"{name}YoY"] = yoy
+    if (out.get("active") or 0) < CUT_MIN_LISTINGS:
+        out["priceCutShare"] = out["priceCutShareYoY"] = None
+    return out
+
+
+# Buyer competition: Realtor.com's listing views per property by ZIP (context.harvest_attention), mapped onto areas like
+# the listing figures and ranked within the city. A neutral attribute: never a grade, a weight or a forecast.
+ATTENTION_FIFTH = 0.2         # the tested contrast (tools/scorecard.py): top fifth against bottom fifth
+ATTENTION_SHARE = 1 / 3       # shown on the site: top third of the city's areas = "high", bottom third = "low"
+ATTENTION_MIN_AREAS = 5       # fewer areas with a figure than this: no levels (a fifth of them is under one area)
+
+
+def attention_value(zips, attention, field="demand"):
+    """An area's buyer-attention figure: the sales-weighted mean of its ZIPs' 3-month demand figure, or None when under
+    60% of its sales lie in ZIPs that have one (the listing figures' rule). `field` "views_vs_us" gives the plain
+    number behind it: listing views per property as a multiple of the US figure."""
+    total = sum(zips.values())
+    if not total or not attention:
+        return None
+    have = {z: n for z, n in zips.items() if z in attention and _num(attention[z].get(field)) is not None}
+    if sum(have.values()) / total < LISTINGS_MIN_COVERAGE:
+        return None
+    return sum(_num(attention[z][field]) * n for z, n in have.items()) / sum(have.values())
+
+
+def attention_levels(values, fifth=ATTENTION_FIFTH):
+    """{key: figure or None} -> {key: "high" | "typical" | "low" | None}, by percentile rank within the city (ties share
+    their average rank): above 1 - fifth is high, at or below fifth is low."""
+    held = sorted((v, k) for k, v in values.items() if v is not None)
+    out = {k: None for k in values}
+    n = len(held)
+    if n < ATTENTION_MIN_AREAS:
+        return out
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and held[j + 1][0] == held[i][0]:
+            j += 1
+        pct = (i + j + 2) / 2 / n
+        for _, k in held[i:j + 1]:
+            out[k] = "high" if pct > 1 - fifth else "low" if pct <= fifth else "typical"
+        i = j + 1
     return out
 
 
@@ -305,13 +424,34 @@ def listing_series(zips, listings):
             "active": [round(sum(v[i] for v in full)) for i in range(length)] if full else None, "listPrice": price}
 
 
-def add_context(store, city, areas, geo, last12, city_median):
-    """Attach reported crime, residents and rent to each area.
+def outline_key(name, keys):
+    """The area key for an outline's name ("OHARE" -> "Ohare|"), matched case-insensitively on the part before "|"."""
+    low = {k.split("|")[0].lower(): k for k in keys}
+    return low.get((name or "").strip().lower())
 
-    Areas have no official boundaries in the sales data, so each area's catchment is everything nearer to its
-    centre (the middle of its recent sales) than to any other area's, within reach of where its sales happen.
-    Crime counts and residents use the same catchments, so the rate between them is consistent.
-    """
+
+def make_catchment(store, city, areas, geo):
+    """point -> area key or None: which area a resident or an incident counts in.
+
+    Where the city's official outlines are held (Philadelphia neighbourhoods, Chicago community areas), a point counts
+    in the outline it falls in, and a point outside every outline (outside the city) counts nowhere. Elsewhere (New
+    York) each area's catchment is everything nearer to its centre (the middle of its recent sales) than to any other
+    area's, within reach of where its sales happen."""
+    cfg = CITIES[city]
+    spec = cfg.get("outlines") or cfg.get("boundaries")
+    path = store.boundary_path(city)
+    if spec and os.path.exists(path):
+        locator = Locator(path, spec["name"])
+        keys = [a["key"] for a in areas]
+        names = {}
+
+        def by_outline(point):
+            name = locator.find(point[0], point[1])
+            if name not in names:
+                names[name] = outline_key(name, keys) if name else None
+            return names[name]
+        by_outline.kind = "outlines"
+        return by_outline
     centres = [(a["key"], geo[a["key"]]) for a in areas if geo[a["key"]]["centre"]]
 
     def nearest(point):
@@ -321,20 +461,47 @@ def add_context(store, city, areas, geo, last12, city_median):
             if d < best_d:
                 best, best_d = key, d
         return best if best and best_d <= max(1.0, 1.6 * geo[best]["radius"]) else None
+    nearest.kind = "nearest"
+    return nearest
 
+
+def rent_zip_share(zips, zip_sales):
+    """The area's own share of the sales in the ZIP codes its rent comes from, weighted as the rent is (by the area's
+    sales per ZIP), in %. A ZIP-wide rent says little about an area that holds a small part of its ZIP."""
+    total = sum(n for z, n in zips.items() if zip_sales.get(z))
+    if not total:
+        return None
+    return round(sum(n / total * n / zip_sales[z] for z, n in zips.items() if zip_sales.get(z)) * 100)
+
+
+def add_context(store, city, areas, geo, last12, city_median):
+    """Attach reported crime, residents and rent to each area.
+
+    Residents and incidents are counted in the same catchments (make_catchment), so the rate between them is
+    consistent.
+    """
+    nearest = make_catchment(store, city, areas, geo)
     groups = store.read_lookup(f"{city}_population")
-    tally = {a["key"]: {"pop": 0, "violent_cur": 0, "property_cur": 0, "violent_prev": 0, "property_prev": 0} for a in areas}
+    tally = {a["key"]: {"pop": 0, "violent_cur": 0, "property_cur": 0, "violent_prev": 0, "property_prev": 0,
+                        "change_cur": 0, "change_prev": 0} for a in areas}
     for g in groups.values():
         key = nearest((float(g["lat"]), float(g["lon"])))
         if key:
             tally[key]["pop"] += int(g["pop"])
     crime = store.read_lookup(f"{city}_crime")
+    lagged = any(c.get("change_cur") not in (None, "") for c in crime.values())   # a city whose change uses earlier windows
     for cell, c in crime.items():
         la, lo = cell.split(",")
         key = nearest((float(la), float(lo)))
         if key:
             for k in ("violent_cur", "property_cur", "violent_prev", "property_prev"):
                 tally[key][k] += int(c[k])
+            if lagged:
+                tally[key]["change_cur"] += int(c.get("change_cur") or 0)
+                tally[key]["change_prev"] += int(c.get("change_prev") or 0)
+            else:
+                tally[key]["change_cur"] += int(c["violent_cur"]) + int(c["property_cur"])
+                tally[key]["change_prev"] += int(c["violent_prev"]) + int(c["property_prev"])
     rents = store.read_lookup(f"{city}_rents")
 
     def rent_for(zips):
@@ -363,7 +530,7 @@ def add_context(store, city, areas, geo, last12, city_median):
         if paid:
             paid["today"] = round(paid["value"] * factor) if factor and paid["reliable"] else None
         return {"asking": asking, "yoy": yoy, "paid": paid, "hud": rentpic.hud_rents(zips, safmr) if safmr else None,
-                "pic": rentpic.blend(asking, paid, factor)}
+                "pic": rentpic.blend(asking, paid, factor, average=CITIES[city].get("average_rents", True))}
 
     def put_rent(target, pic, median):
         b = pic["pic"]
@@ -379,35 +546,62 @@ def add_context(store, city, areas, geo, last12, city_median):
 
     rents_zori = rents
     listings = store.read_lookup(f"{city}_listings")
+    attention = store.read_lookup(f"{city}_attention")
     zip_sales = Counter(r["zip"] for r in last12 if r["zip"])
     add_context.nearest = nearest
     rated = [a for a in areas if crime and tally[a["key"]]["pop"] >= MIN_RESIDENTS]
+    swing = CRIME[city]["swing"]
     # Small catchments give noisy rates: shrink each toward the rate across all rated areas (global empirical Bayes)
     shrunk = {}
-    for kind in ("violent", "property"):
+    for kind in ("violent", "property"):          # both per resident
         counts = [tally[a["key"]][f"{kind}_cur"] for a in rated]
         pops = [tally[a["key"]]["pop"] for a in rated]
         est, _, _, _ = stats.eb_rates(counts, pops)
         shrunk[kind] = {a["key"]: v for a, v in zip(rated, est)}
+    property_floor = PROPERTY_FLOOR.get(city) if rated else None
     rated_keys = {a["key"] for a in rated}
+    # the city's own change over the areas a change can be shown for: an area's change is shown against it
+    city_change = stats.city_change([(tally[a["key"]]["change_cur"], tally[a["key"]]["change_prev"]) for a in rated])
     crime_areas = rent_areas = listing_areas = 0
     for a in areas:
         t = tally[a["key"]]
         ok = a["key"] in rated_keys
         a["residents"] = t["pop"] or None
         for kind in ("violent", "property"):
-            a[f"{kind}Rate"] = round(shrunk[kind][a["key"]] * 1000, 1) if ok else None
-            a[f"{kind}Raw"] = round(t[f"{kind}_cur"] / t["pop"] * 1000, 1) if ok else None
+            seen = ok and t[f"{kind}_cur"] > 0      # no incident placed in the area on the year: no rate (N/A), not a shrunk guess
+            a[f"{kind}Rate"] = round(shrunk[kind][a["key"]] * 1000, 1) if seen else None
+            a[f"{kind}Raw"] = round(t[f"{kind}_cur"] / t["pop"] * 1000, 1) if seen else None
+            a[f"{kind}Count"] = t[f"{kind}_cur"] if ok else None
+        a["propertyMin"] = property_floor if ok else None      # the city's grade floor, carried so the site can gate the grade
         if ok:
-            a["crimeTrend"], a["crimeYoY"] = stats.count_trend(t["violent_cur"] + t["property_cur"], t["violent_prev"] + t["property_prev"])
+            a["crimeTrend"], a["crimeYoY"] = stats.swing_trend(t["change_cur"], t["change_prev"], swing, city=city_change)
+            a["crimeChange"] = stats.raw_change(t["change_cur"], t["change_prev"])   # always shown; crimeTrend says if it is beyond the usual swing
+            a["crimeChangeFewest"] = min(t["change_cur"], t["change_prev"])           # the thinner year, for "only N incidents"
         else:
-            a["crimeTrend"], a["crimeYoY"] = None, None
-        put_rent(a, rent_picture(geo[a["key"]]["zips"], shares.get(a["key"])), a["median12"])
+            a["crimeTrend"], a["crimeYoY"], a["crimeChange"], a["crimeChangeFewest"] = None, None, None, None
+        put_rent(a, rent_picture(geo[a["key"]]["zips"], shares.get(a["key"])), a.get("yieldPrice"))
         a["netYield"] = round(a["yield"] * NET_SHARE, 1) if a["yield"] is not None else None
-        crime_areas += a["violentRate"] is not None
+        crime_areas += ok
         rent_areas += a["rent"] is not None
+        a["rentZipShare"] = rent_zip_share(geo[a["key"]]["zips"], zip_sales) if a["rent"] is not None else None
         a["listings"] = listing_figures(geo[a["key"]]["zips"], listings, zip_sales)
         listing_areas += a["listings"] is not None
+        a["buyerAttention"] = attention_value(geo[a["key"]]["zips"], attention)
+    levels = attention_levels({a["key"]: a["buyerAttention"] for a in areas}, ATTENTION_SHARE)
+    for a in areas:
+        a["buyerCompetition"] = levels[a["key"]]
+        if a["buyerAttention"] is not None:
+            a["buyerAttention"] = round(a["buyerAttention"], 1)
+    # the plain number behind the level: views per listing as a multiple of the US figure, and the area's place by it
+    for a in areas:
+        v = attention_value(geo[a["key"]]["zips"], attention, "views_vs_us") if a["buyerCompetition"] else None
+        a["buyerViews"] = round(v, 2) if v is not None else None
+    ranked = sorted((a for a in areas if a["buyerViews"] is not None), key=lambda a: -a["buyerViews"])
+    for a in areas:
+        a["buyerRank"] = None
+    for i, a in enumerate(ranked):
+        a["buyerRank"] = i + 1
+    buyer_views = sorted(a["buyerViews"] for a in ranked)
 
     city_listings = listing_figures(zip_sales, listings)
     if city_listings:
@@ -416,22 +610,33 @@ def add_context(store, city, areas, geo, last12, city_median):
     city_share = Counter()        # every tract, counted with the share of it inside some area's catchment
     for sh in shares.values():
         city_share.update(sh)
-    city_pic = {}
-    put_rent(city_pic, rent_picture(zip_sales, dict(city_share)), city_median)
+    city_pic = {**yield_basis(last12)}
+    put_rent(city_pic, rent_picture(zip_sales, dict(city_share)), city_pic["yieldPrice"])
     if not city_pic["rentHud"] and "metro" in safmr:       # no ZIP-level FMRs (New York): the metro-wide one, labelled so
         m = safmr["metro"]
         beds = {str(i): int(m[f"b{i}"]) for i in range(5) if m.get(f"b{i}")}
         city_pic["rentHud"] = {"year": m.get("year") or None, "beds": beds, "metroWide": True} if beds else None
     state = store.read_state().get(city, {})
-    city_trend, city_yoy = stats.count_trend(sum(t["violent_cur"] + t["property_cur"] for t in tally.values()),
-                                             sum(t["violent_prev"] + t["property_prev"] for t in tally.values())) if crime else (None, None)
+    # the city as a whole: shown when beyond chance alone (the areas' usual swing is a spread between areas)
+    city_trend, city_yoy = stats.swing_trend(sum(t["change_cur"] for t in tally.values()),
+                                             sum(t["change_prev"] for t in tally.values()), 0.0) if crime else (None, None)
     return {
         "crimeAreas": crime_areas, "rentAreas": rent_areas, "residents": pop or None,
         "crimeThrough": state.get("crime_through") if crime else None,
+        # the 1-year change compares the 12 months to this month with the 12 before (earlier than crimeThrough where
+        # the latest months are still filling in)
+        "crimeChangeThrough": (state.get("crime_change_through") if lagged else state.get("crime_through")) if crime else None,
+        "catchments": nearest.kind,
         "violentRate": round(sum(t["violent_cur"] for t in tally.values()) / pop * 1000, 1) if pop and crime else None,
         "propertyRate": round(sum(t["property_cur"] for t in tally.values()) / pop * 1000, 1) if pop and crime else None,
+        "propertyMin": property_floor if crime else None,
         "crimeYoY": city_yoy, "crimeTrend": city_trend,
+        "crimeChange": stats.raw_change(sum(t["change_cur"] for t in tally.values()), sum(t["change_prev"] for t in tally.values())) if crime else None,
         **city_pic, "rentMonth": next(iter(rents_zori.values()))["month"] if rents_zori else None,
+        "attentionMonth": next(iter(attention.values()))["month"] if attention else None,
+        "attentionAreas": sum(1 for a in areas if a["buyerCompetition"]),
+        "buyerViews": round(median(buyer_views), 2) if buyer_views else None,   # the typical area's multiple
+        "buyerRanked": len(buyer_views),
         "listingAreas": listing_areas, "listings": city_listings,   # build_city moves "listings" into overview.json
     }
 
@@ -440,7 +645,11 @@ def build_grid(store, city, rows, since_month, nearest, area_index):
     """A ~500 m grid for the compare map: reported incidents and typical sale price in each cell."""
     cells = {}
     for key, c in store.read_lookup(f"{city}_crime").items():
-        cells[key] = {"v": int(c["violent_cur"]), "p": int(c["property_cur"]), "b": int(c["violent_prev"]) + int(c["property_prev"])}
+        la, lo = key.split(",")             # a finer incident grid (Philadelphia) is summed into the map's ~500 m cells
+        key = f"{round(float(la) * 200) / 200:.3f},{round(float(lo) * 200) / 200:.3f}"
+        cell = cells.setdefault(key, {"v": 0, "p": 0, "b": 0})
+        cell["v"] += int(c["violent_cur"]); cell["p"] += int(c["property_cur"])
+        cell["b"] += int(c["violent_prev"]) + int(c["property_prev"])
     prices = defaultdict(list)
     for r in rows:
         if r["lat"] is not None and r["month"] >= since_month:
@@ -464,6 +673,22 @@ def area_label(cfg, key):
         return cfg["area_names"].get(key, f"ZIP {key}"), key
     name, _, group = key.partition("|")
     return cfg.get("area_names", {}).get(name, name), group   # display override (see cities.py); the key is unchanged
+
+
+YIELD_FLOOR = 50000    # sales below this are mostly homes needing work: left out of the price a yield divides by
+APARTMENT_TYPES = (CONDO, COOP)
+
+
+def yield_basis(rows):
+    """The typical sale price a rent yield divides by (sales of YIELD_FLOOR and up), the share of sales under the floor
+    and the share that are condos or co-ops (whose monthly fees a gross yield ignores), in %."""
+    n = len(rows)
+    kept = sorted(r["price"] for r in rows if r["price"] >= YIELD_FLOOR)
+    return {
+        "yieldPrice": round(quantile(kept, 0.5)) if len(kept) >= MIN_N else None,
+        "under50kShare": round(sum(r["price"] < YIELD_FLOOR for r in rows) / n * 100) if n else None,
+        "apartmentShare": round(sum(r["type"] in APARTMENT_TYPES for r in rows) / n * 100) if n else None,
+    }
 
 
 def window_stats(rows):
@@ -535,6 +760,8 @@ def build_city(store, city, out_dir):
                 "ppsf": now3["ppsf"], "ppsfYoY": pct_change(now3["ppsf"], was3["ppsf"]) if min(now3["n"], was3["n"]) >= 30 else None,
                 "sales12": now12["n"], "salesYoY": pct_change(now12["n"], was12["n"]),
                 "median12": now12["median"], "ppsf12": now12["ppsf"],
+                # the 12-month median against the 12 months before: the figure the Areas and Market area views use
+                "median12YoY": pct_change(now12["median"], was12["median"]) if min(now12["n"], was12["n"]) >= 30 else None,
             },
             "hist": {"edges": edges, "counts": hist},
         }
@@ -563,13 +790,14 @@ def build_city(store, city, out_dir):
             "halfPairs": city_half[first:], "pairs": len(pairs), "growth1": city_g1, "growth5": city_g5,
         }
 
-    areas, area_medians, area_index, geo = [], {}, {}, {}
+    areas, area_medians, area_index, geo, g5_noise, g1_noise, g1_samples, g5_samples = [], {}, {}, {}, {}, {}, {}, {}
     for key, group in by_area.items():
         last12 = [r for r in group if within(r, cur12)]
         if len(last12) < AREA_MIN_SALES:
             continue
-        now12, was12 = window_stats(last12), window_stats([r for r in group if within(r, prev12)])
-        was5 = window_stats([r for r in group if within(r, old12)])
+        prev_rows = [r for r in group if within(r, prev12)]
+        now12, was12 = window_stats(last12), window_stats(prev_rows)
+        old_rows = [r for r in group if within(r, old12)]
         by_q = defaultdict(list)
         for r in group:
             by_q[quarter(r["month"])].append(r["price"])
@@ -586,10 +814,17 @@ def build_city(store, city, out_dir):
         area_index[key] = len(areas)
         low, high = stats.median_ci(sorted(r["price"] for r in last12)) if now12["median"] is not None else (None, None)
         median_yoy = pct_change(now12["median"], was12["median"]) if min(now12["n"], was12["n"]) >= YOY_MIN_SALES else None
-        change5y = pct_change(now12["median"], was5["median"]) if was5["n"] >= 10 else None
+        g1_noise[key] = growth1_noise([r["price"] for r in last12], [r["price"] for r in prev_rows]) if median_yoy is not None else None
+        yoy_low, yoy_high = growth1_range(g1_noise[key])
+        g1_samples[key] = ([r["price"] for r in last12], [r["price"] for r in prev_rows])
+        g5_samples[key] = ([r["price"] for r in last12], [r["price"] for r in old_rows])
+        g5_fields, g5_noise[key] = growth5([r["price"] for r in last12], [r["price"] for r in old_rows])
+        change5y = g5_fields["change5y"]
         area_pairs = pairs_by_area.get(key, [])
         g1, g5, _, _ = repeat_growth(area_pairs, periods) if len(area_pairs) >= RS_MIN_PAIRS else (None, None, None, None)
         repeat = g1 is not None
+        top_type = mix.most_common(1)[0][0]
+        prev_mix = Counter(r["type"] for r in prev_rows)
         areas.append({
             "key": key, "name": name, "group": sub,
             "lat": round(median([r["lat"] for r in located]), 4) if located else None,
@@ -597,17 +832,32 @@ def build_city(store, city, out_dir):
             "sales12": now12["n"], "salesYoY": pct_change(now12["n"], was12["n"]) if was12["n"] >= 10 else None,
             "median12": now12["median"],
             "medianLow": low, "medianHigh": high,
-            "medianYoY": median_yoy,
+            "medianYoY": median_yoy, "medianYoYLow": yoy_low, "medianYoYHigh": yoy_high,
+            # sales in the thinner of the two 12-month windows behind each change (the site's "only N sales" line)
+            # sales in the thinner window, also where the change is too thin to publish ("Only N sales")
+            "change1ySales": min(len(last12), len(prev_rows)),
+            "change5ySales": min(len(last12), len(old_rows)),
             "ppsf12": now12["ppsf"],
-            "change5y": change5y,
+            **g5_fields,   # change5y, change5yLow, change5yHigh; change5yWeight and change1yWeight are set below, once all areas are in
+            # same-home figures, shown beside the median changes where enough homes sold twice (never ranked)
+            "repeat1": g1, "repeat5": g5,
+            # kept for pages that still read them: same-home where available, else the median change
             "growthMethod": "repeat" if repeat else "median", "repeatPairs": len(area_pairs),
             "priceGrowth1": g1 if repeat else median_yoy,
             "priceGrowth5": (g5 if repeat else change5y),
             "zips": [z for z, _ in geo[key]["zips"].most_common(2)],
-            "topType": mix.most_common(1)[0][0], "topTypeShare": round(mix.most_common(1)[0][1] / len(last12) * 100),
+            "topType": top_type, "topTypeShare": round(mix[top_type] / len(last12) * 100),
+            "topTypeSharePrev": round(prev_mix[top_type] / len(prev_rows) * 100) if prev_rows else None,
+            **yield_basis(last12),
             "quarterly": [round(median(by_q[q])) if len(by_q.get(q, [])) >= MIN_N else None for q in quarters],
         })
+    # both changes weighted one way: each area's bootstrap noise against the real spread from half-samples; the
+    # 1-year change is graded and weightable in Find areas, never in the tier or a forecast
+    growth5_spread = growth5_weights(areas, g5_noise, samples=g5_samples)
+    growth1_spread = growth5_weights(areas, g1_noise, field="medianYoY", weight_field="change1yWeight", samples=g1_samples)
     context = add_context(store, city, areas, geo, [r for r in rows if within(r, cur12)], overview_types[ALL]["kpi"]["median12"])
+    from . import price_why   # imported here: it builds on this module's helpers
+    price_why.describe(city, areas, [r for r in rows if r["key"] and within(r, cur12)], [r for r in rows if r["key"] and within(r, prev12)])
     areas.sort(key=lambda a: -a["sales12"])
     area_index = {a["key"]: i for i, a in enumerate(areas)}
 
@@ -649,7 +899,11 @@ def build_city(store, city, out_dir):
     # citywide price growth to set beside each area's, by both methods so an area is compared like with like
     all12, all_prev12, all_old12 = (window_stats([r for r in rows if within(r, w)]) for w in (cur12, prev12, old12))
     city_growth = {"repeat1": city_g1, "repeat5": city_g5,
-                   "median1": pct_change(all12["median"], all_prev12["median"]), "median5": pct_change(all12["median"], all_old12["median"])}
+                   "median1": pct_change(all12["median"], all_prev12["median"]), "median5": pct_change(all12["median"], all_old12["median"]),
+                   # real spread of the areas' 5-year changes (sd of the log change, noise taken out): behind change5yWeight
+                   "spread5": growth5_spread,
+                   # the same for the 1-year change in median (behind change1yWeight)
+                   "spread1": growth1_spread}
     _dump(os.path.join(out_dir, city, "areas.json"), {**meta, "quarters": quarters, "cityGrowth": city_growth, "areas": areas})
     _dump(os.path.join(out_dir, city, "sales.json"),
           {**meta, "from": recent[-1]["date"] if recent else None, "typeNames": TYPES, "count": len(recent), "columns": cols})
@@ -688,7 +942,8 @@ def build_city(store, city, out_dir):
 # ---- query files for the in-browser SQL page (Explore) ----
 QUERY_COLUMNS = ["date", "price", "type", "address", "zip", "area", "sqft", "year_built", "beds", "lat", "lon", "assessed", "parcel"]
 AREA_COLUMNS = ["area", "area_group", "sales_12m", "median_12m", "median_12m_low", "median_12m_high", "median_yoy_pct",
-                "ppsf_12m", "growth_1y_pct", "growth_5y_pct", "growth_method", "top_type", "rent", "rent_asking", "rent_paid_survey", "rent_paid_today", "gross_yield_pct", "lat", "lon"]
+                "median_yoy_low", "median_yoy_high", "ppsf_12m", "median_5y_pct", "same_home_1y_pct", "same_home_5y_pct", "top_type",
+                "rent", "rent_asking", "rent_paid_survey", "rent_paid_today", "gross_yield_pct", "under_50k_pct", "lat", "lon"]
 QUERY_RECENT_YEARS = 3
 
 
@@ -779,9 +1034,10 @@ def write_query_files(out_dir, city, cfg, rows, areas, meta):
     full_bytes, full_raw = _write_csv_gz(os.path.join(base, "sales.csv.gz"), QUERY_COLUMNS, table)
     recent_bytes, recent_raw = _write_csv_gz(os.path.join(base, "sales-recent.csv.gz"), QUERY_COLUMNS, recent)
     area_rows = [[names.get(a["key"], a["name"]), a["group"], a["sales12"], a["median12"], a.get("medianLow"), a.get("medianHigh"),
-                  a.get("medianYoY"), a["ppsf12"], a.get("priceGrowth1"), a.get("priceGrowth5"), a.get("growthMethod"), a["topType"],
+                  a.get("medianYoY"), a.get("medianYoYLow"), a.get("medianYoYHigh"), a["ppsf12"], a.get("change5y"), a.get("repeat1"),
+                  a.get("repeat5"), a["topType"],
                   a.get("rent"), a.get("rentAsking"), (a.get("rentPaid") or {}).get("value"), (a.get("rentPaid") or {}).get("today"),
-                  a.get("yield"), a["lat"], a["lon"]] for a in sorted(areas, key=lambda a: a["key"])]
+                  a.get("yield"), a.get("under50kShare"), a["lat"], a["lon"]] for a in sorted(areas, key=lambda a: a["key"])]
     area_bytes, _ = _write_csv_gz(os.path.join(base, "areas.csv.gz"), AREA_COLUMNS, [[_cell(v) for v in r] for r in area_rows])
     parquet = write_parquet(os.path.join(base, "sales.csv.gz"), os.path.join(base, "sales.parquet"))
     _dump(os.path.join(base, "query.json"), {

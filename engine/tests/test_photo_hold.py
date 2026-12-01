@@ -165,7 +165,7 @@ class TaggerTests(unittest.TestCase):
             doc, report = la.analyse_city(root, "philadelphia", backend=backend, loader=publisher, cropper=None,
                                           hold=hold, now=NOW, log=lambda *_: None)
             self.assertEqual(report["tagged"], 1)
-            self.assertEqual(backend.seen_files[0], [f"photo-{i}.jpg" for i in range(4)])
+            self.assertEqual(len(backend.seen_files[0]), 4)   # the four held photos, under their labels
             self.assertEqual(list(hold.listings()), [])                # deleted once tagged and cropped
             store = json.loads((root / "analysis" / "philadelphia.json").read_text())
             self.assertNotIn("photoUrls", json.dumps(store))
@@ -251,3 +251,26 @@ class GuardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DescriptionGuardTests(unittest.TestCase):
+    def test_descriptions_only_in_detail_files(self):
+        from engine.photo_hold import check_published
+        with tempfile.TemporaryDirectory() as tmp:
+            site, store = Path(tmp, "site"), Path(tmp, "store")
+            (site / "philadelphia" / "listing-detail").mkdir(parents=True)
+            store.mkdir()
+            ok = {"id": "x", "description": "Sold as-is.", "matches": [{"signal": "as_is", "start": 5, "end": 10}]}
+            (site / "philadelphia" / "listing-detail" / "a.json").write_text(json.dumps(ok))
+            self.assertEqual(check_published(site, stores=[store], hold_root=Path(tmp, "hold")), [])
+            # anywhere else on the site, or in a store: a problem
+            (site / "philadelphia" / "listing-cards.json").write_text(json.dumps({"cards": [{"description": "Sold as-is."}]}))
+            (store / "philadelphia.json").write_text(json.dumps({"x": {"description": "Sold as-is."}}))
+            problems = check_published(site, stores=[store], hold_root=Path(tmp, "hold"))
+            self.assertEqual(sum("description" in p for p in problems), 2)
+            # a detail file with a photo URL is still a problem
+            (site / "philadelphia" / "listing-detail" / "b.json").write_text(json.dumps({"id": "y", "u": "https://img.test/1.jpg"}))
+            self.assertTrue(any("b.json" in p and "photo URLs" in p for p in check_published(site, hold_root=Path(tmp, "hold"))))
+            # description statistics (an object, not text) are fine anywhere
+            (site / "philadelphia" / "listing-cards.json").write_text(json.dumps({"description": {"words": 3}}))
+            self.assertFalse(any("listing-cards" in p for p in check_published(site, hold_root=Path(tmp, "hold"))))

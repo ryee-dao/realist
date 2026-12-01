@@ -4,12 +4,13 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
 from engine import live_listings as feed
-from engine.listing_sources import atproperties, coldwell_banker, everyhome, movoto, onekey, pages, trulia, weichert
+from engine.listing_sources import atproperties, coldwell_banker, compass, everyhome, movoto, onekey, pages, trulia, weichert
 from engine.listing_sources.pages import Blocked, InactiveListing, Page
 
 
@@ -42,6 +43,45 @@ class SourceTests(unittest.TestCase):
         row, = trulia.search(page, "chicago", self.zone)
         self.assertEqual(row["date"], "2026-11-23")
         self.assertEqual(trulia.detail(page, row["url"]), {"description": "An enclosed porch.", "photos": [img]})
+
+    def test_trulia_rent_mode(self):
+        home = {"url": "/home/123", "location": {"streetAddress": "123 Main", "fullLocation": "123 Main, Chicago, IL",
+                                                  "stateCode": "IL"},
+                "price": {"currencyCode": "USD", "price": 2500},
+                "activeForRentListing": {"dateListed": "2026-11-24T01:10:00Z"},
+                "currentStatus": {"isActiveForRent": True}, "media": {"photos": []}}
+        page = state("__NEXT_DATA__", {"props": {"searchData": {"homes": [home]}}})
+        row, = trulia.search(page, "chicago", self.zone, "rent")
+        self.assertEqual((row["price"], row["date"]), (2500, "2026-11-23"))
+        self.assertEqual(trulia.search_url("chicago", 2, "rent"), trulia.HOST + "/for_rent/Chicago,IL/2_p/")
+
+    def test_trulia_sold_mode_marks_the_date_unknown(self):
+        home = {"url": "/home/123", "location": {"streetAddress": "123 Main", "fullLocation": "123 Main, Chicago, IL",
+                                                  "stateCode": "IL"},
+                "price": {"currencyCode": "USD", "price": 300000},
+                "currentStatus": {"isRecentlySold": True}, "media": {"photos": []}}
+        page = state("__NEXT_DATA__", {"props": {"searchData": {"homes": [home]}}})
+        row, = trulia.search(page, "chicago", self.zone, "sold")
+        self.assertTrue(row["dateUnknown"])
+        self.assertNotIn("date", row)
+        self.assertEqual(trulia.search_url("chicago", 2, "sold"), trulia.HOST + "/sold/Chicago,IL/2_p/")
+
+    def test_compass_search_json_marks_the_date_unknown(self):
+        payload = {"lolResults": {"data": [{"listing": {
+            "pageLink": "/homedetails/1-A-St-Philadelphia-PA-19147/abc_pid/", "title": "$300,000",
+            "media": [{"originalUrl": "https://www.compass.com/m/0/x/origin.jpg"}],
+            "subStats": [{"title": "beds", "subtitle": "2"}, {"title": "baths", "subtitle": "1"},
+                         {"title": "sqft", "subtitle": "900"}],
+            "structuredData": {
+                "singleFamilyResidence": json.dumps({"address": {"streetAddress": "1 A St", "addressLocality": "Philadelphia",
+                                                                  "addressRegion": "PA", "postalCode": "19147"},
+                                                      "geo": {"latitude": "39.9", "longitude": "-75.1"}}),
+                "product": json.dumps({"description": "A home", "offers": {"price": "300000",
+                                                                            "availability": "https://schema.org/InStock"}})},
+        }}]}}
+        row, = compass.search_json(payload, "philadelphia", self.zone)
+        self.assertEqual((row["price"], row["zip"], row["beds"], row["dateUnknown"]), (300000, "19147", 2, True))
+        self.assertEqual(row["photos"], ["https://www.compass.com/m/0/x/origin.jpg"])
 
     def test_movoto_filters_facts_and_detail_identity(self):
         row = {"status": "Active", "path": "chicago-il/example/", "listDate": "2026-11-23 00:00:00", "listPrice": 300000,
@@ -108,6 +148,13 @@ class SourceTests(unittest.TestCase):
         rows = atproperties.search(Page(html), "chicago", self.zone)
         self.assertEqual([r["date"] for r in rows], ["2026-11-21", "2026-11-20"])  # listDate is UTC
         self.assertEqual((rows[0]["baths"], rows[0]["sqft"], rows[0]["zip"]), (4, 3878, "60607"))
+        # the JSON endpoint: same rows, plus the page's CSRF/site-context headers
+        self.assertEqual([r["url"] for r in atproperties.search_json({"data": [home]}, "chicago", self.zone)], [url])
+        self.assertIsNone(atproperties.api_url("chicago", 2))
+        self.assertEqual(json.loads(atproperties.api_body("chicago", 1))["requestID"], 1)
+        meta = Page('<meta name="csrf-token" content="abc"><meta name="x-site-context-id" content="9">')
+        headers = atproperties.api_headers(meta, "chicago", 1)
+        self.assertEqual((headers["X-CSRF-Token"], headers["X-Site-Context-Id"]), ("abc", "9"))
         gallery = [{"url": f"https://resources.atproperties.com/images/MRED/12/813/435/x/{n}.jpg"} for n in (1, 2)]
         detail_page = Page("<script>\n    $app.load('listingDetails', {\n        agent: {\"bio\": \"Her listing: 40 homes\"},\n"
                            "        listing: " + json.dumps(dict(home, description="A penthouse.", images=gallery)) + ",\n    });\n</script>")
@@ -195,8 +242,10 @@ class RotationTests(unittest.TestCase):
                     "source": source.NAME, "pages": 1, "partial": False, "interrupted": False, "error": None, "rows": [home("https://x/1")]}):
                 order.append(feed.collect("chicago", when, publishers, {})["provider"])
         self.assertEqual(order, names + names)
-        self.assertNotIn("trulia", names)
+        self.assertIn("trulia", names)   # headful Patchright is the default transport
         self.assertEqual(publishers["movoto"]["failures"], 0)
+        with patch.dict("os.environ", {"REALIST_LISTING_TRANSPORT": "http"}):
+            self.assertNotIn("trulia", feed.eligible("chicago"))
 
     def test_failover_records_failure_and_staleness(self):
         publishers = {}
@@ -213,13 +262,13 @@ class RotationTests(unittest.TestCase):
         self.assertTrue(stale["stale"])
         self.assertEqual((stale["asOf"], stale["rows"]), (result["asOf"], result["rows"]))
 
-    def test_refusals_cool_down_for_one_three_then_seven_days(self):
+    def test_refusals_cool_down_for_twelve_twenty_four_then_seventy_two_hours(self):
         publishers = {}
-        for days in (1, 3, 7, 7):
+        for hours in (12, 24, 72, 168):
             with patch.object(feed, "read_source", side_effect=Blocked("HTTP 403", 403)):
                 feed.collect("nyc", self.now, publishers, {}, requested="onekey")
             until = datetime.fromisoformat(publishers["onekey"]["coolUntil"])
-            self.assertEqual(until - self.now, timedelta(days=days))
+            self.assertEqual(until - self.now, timedelta(hours=hours))
         self.assertNotIn("onekey", feed.rotation("nyc", publishers, self.now + timedelta(days=6)))
         self.assertIn("onekey", feed.rotation("nyc", publishers, self.now + timedelta(days=7)))
         note, = [n for n in feed.attention("nyc", publishers, self.now) if n["provider"] == "onekey"]
@@ -505,6 +554,105 @@ class SeedTests(unittest.TestCase):
         self.assertNotIn("seeded", a)
         self.assertEqual((a["price"], a["photos"], a["firstSeen"]), (295000, ["p"], "2026-11-20T01:00:00+00:00"))
         self.assertEqual(a["lastSeen"], self.now.isoformat())
+
+
+class ApiAndModeTests(unittest.TestCase):
+    now = datetime(2026, 11, 24, 16, tzinfo=timezone.utc)
+
+    def test_scheduled_modes(self):
+        for hour, mode in ((0, "for_sale"), (12, "for_sale"), (16, "sold"), (20, "rent"), (3, "for_sale")):
+            self.assertEqual(feed.scheduled_mode(self.now.replace(hour=hour)), mode)
+
+    def test_api_rows_are_read_through_the_session(self):
+        calls = []
+
+        class Load:
+            def __call__(self, url):
+                return SimpleNamespace(html="")
+
+            def json(self, url, page_url=None, **kwargs):
+                calls.append((url, page_url))
+                return {"homes": [{"url": "https://x/1", "address": "1 A Street, Chicago, IL 60601",
+                                   "date": "2026-11-24", "price": 300000, "source": "X"}]}
+
+        source = SimpleNamespace(NAME="X", PATHS={"chicago": "/"}, MODES=("for_sale",), MAX_PAGES=1, API=True,
+                                 api_url=lambda city, number: "https://x/api" if number == 1 else None,
+                                 search_url=lambda city, number: "https://x/search",
+                                 search_json=lambda payload, city, zone: payload["homes"])
+        result = feed.read_source(source, "chicago", self.now, Load(), lambda _: None)
+        self.assertEqual((result["transport"], len(result["rows"])), ("api", 1))
+        self.assertEqual(calls, [("https://x/api", "https://x/search")])
+
+    def test_robots_refusal_is_a_failure_not_a_page_read(self):
+        class Robots:
+            def allowed(self, url):
+                return False
+
+        with self.assertRaises(ValueError):
+            feed.read_source(everyhome, "philadelphia", self.now, lambda url: None, lambda _: None, robots=Robots())
+
+    def test_capture_redacts_credentials(self):
+        from engine.listing_sources import browser
+        self.assertEqual(browser.redact({"Cookie": "a", "Accept": "b", "X-Api-Key": "c"}),
+                         {"Cookie": "<redacted>", "Accept": "b", "X-Api-Key": "<redacted>"})
+
+    def test_day_coverage_stops_after_two_settled_days(self):
+        later = datetime(2026, 11, 26, 16, tzinfo=timezone.utc)
+        record = {}
+        feed.update_days(record, {"days": {"2026-11-24": 5}}, "chicago", later)
+        self.assertIsNone(feed.stop_day_for(record))
+        feed.update_days(record, {"days": {"2026-11-24": 5}}, "chicago", later)
+        self.assertTrue(record["days"]["2026-11-24"]["complete"])
+        feed.update_days(record, {"days": {"2026-11-25": 3}}, "chicago", later)
+        feed.update_days(record, {"days": {"2026-11-25": 3}}, "chicago", later)
+        self.assertEqual(feed.stop_day_for(record), "2026-11-24")
+        # a changed count reopens the day
+        feed.update_days(record, {"days": {"2026-11-24": 6}}, "chicago", later)
+        self.assertFalse(record["days"]["2026-11-24"]["complete"])
+
+    def test_undated_row_borrows_a_date_only_from_the_same_price(self):
+        undated = {"provider": "compass", "asOf": "2026-11-24T02:00:00+00:00", "url": "c",
+                   "address": "1 A St", "price": 300000, "source": "Compass", "dateUnknown": True}
+        dated = {"provider": "trulia", "asOf": "2026-11-24T01:00:00+00:00", "url": "t",
+                 "address": "1 A St", "date": "2026-11-23", "price": 300000, "source": "Trulia"}
+        row = feed.merge_home("1 A ST", [undated, dated])
+        self.assertEqual(row["date"], "2026-11-23")
+        self.assertNotIn("dateUnknown", row["sources"][0])
+        self.assertIsNone(feed.merge_home("1 A ST", [{"provider": "compass", "asOf": "2026-11-24T02:00:00+00:00",
+                                                      "url": "c2", "address": "1 A St", "price": 300000,
+                                                      "source": "Compass", "dateUnknown": True}]))
+
+    def test_cooldown_is_per_job_and_site(self):
+        publishers = {}
+        feed.note_failure(publishers.setdefault(feed.publisher_slot("trulia", "sold"), {}), self.now,
+                          Blocked("HTTP 403", 403))
+        self.assertIn("trulia:sold", publishers)
+        self.assertNotIn("trulia", publishers)
+        self.assertTrue(feed.publisher_record(publishers, "trulia", "sold")["coolUntil"])
+
+    def test_field_conflict_prefers_the_more_confident_source(self):
+        entries = [
+            {"provider": "trulia", "asOf": "2026-11-24T01:00:00+00:00", "url": "u1", "address": "1 A St",
+             "date": "2026-11-23", "price": 300000, "source": "Trulia", "beds": 1},
+            {"provider": "onekey", "asOf": "2026-11-23T01:00:00+00:00", "url": "u2", "address": "1 A St",
+             "date": "2026-11-22", "price": 300000, "source": "OneKey", "beds": 2, "sqft": 900},
+        ]
+        row = feed.merge_home("1 A ST", entries)
+        self.assertEqual((row["beds"], row["sqft"]), (2, 900))
+
+    def test_browser_closed_detection(self):
+        self.assertTrue(feed.is_browser_closed(OSError("Browser read failed: Playwright connection closed")))
+        self.assertTrue(feed.is_browser_closed(OSError("Target page, context or browser has been closed")))
+        self.assertFalse(feed.is_browser_closed(OSError("HTTP 403")))
+
+    def test_headless_default_follows_display(self):
+        from engine.listing_sources import browser
+        with patch.dict("os.environ", {"DISPLAY": ":99"}, clear=False):
+            self.assertFalse(browser.headless_default())
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertTrue(browser.headless_default())
+        with patch.dict("os.environ", {"DISPLAY": ":99", "REALIST_LISTING_HEADLESS": "1"}, clear=False):
+            self.assertTrue(browser.headless_default())
 
 
 if __name__ == "__main__":

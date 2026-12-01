@@ -1,7 +1,7 @@
 // Run with: node src/lib/grades.test.mjs   (Node 22.18+ strips the TypeScript types in grades.ts)
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { activityPercentiles, blendOf, geoMean, gradeOf, LISTED_SHARE, percentiles, rankPool, robustness, tiersForSorted } from './grades.ts'
+import { activityPercentiles, areaStandings, blendOf, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, TIER_IDS, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, tiersForSorted, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, hollowLine, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
 
 const F = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime']
 
@@ -149,6 +149,202 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   const moves = after.map((x) => Math.abs(x.rank - rb.get(x.key)))
   const tierMoves = after.filter((x) => before.find((y) => y.key === x.key).tier !== x.tier).length
   console.log(`  rank change: median ${moves.sort((a, b) => a - b)[moves.length >> 1]}, max ${Math.max(...moves)}; ${tierMoves} of ${after.length} areas changed tier`)
+}
+
+// 9. a 1-yr change is "clear" only when its likely range is all one side of zero; flagged yields are not graded
+{
+  assert.equal(changeClear({ medianYoY: 6, medianYoYLow: 1.2, medianYoYHigh: 11 }), 'up')
+  assert.equal(changeClear({ medianYoY: -6, medianYoYLow: -11, medianYoYHigh: -0.5 }), 'down')
+  assert.equal(changeClear({ medianYoY: 6, medianYoYLow: -3, medianYoYHigh: 15 }), 'unclear')
+  assert.equal(changeClear({ medianYoY: null }), null)
+  assert.equal(CHANGE_RANGE({ medianYoY: 6, medianYoYLow: -3, medianYoYHigh: 15 }), 'Likely −3% to +15%. Too few sales to tell.')
+  assert.equal(gradedYield({ yield: 12, under50kShare: 21 }), null)
+  assert.equal(gradedYield({ yield: 12, under50kShare: 20 }), 12)
+  assert.equal(yieldNotes({ yield: 5, under50kShare: 0, apartmentShare: 51 }).length, 1)
+}
+
+// 10. the shared Areas-page tier (listing cards use the same one): an even blend of three measures (5-yr change,
+// homes sold, yield); incidents and any 1-year figure play no part; an area missing more than half gets none
+{
+  const mk = (key, v, extra = {}) => ({ key, change5y: v, sales12: v, yield: v, violentRate: -v, ...extra })
+  const areas = Array.from({ length: 20 }, (_, i) => mk(`a${i}`, i + 1, { medianYoY: (i * 37) % 11 - 5 }))
+  areas.push({ key: 'thin', change5y: null, sales12: 3, yield: null, violentRate: 1 })
+  const st = areaStandings(areas)
+  assert.equal(st.get('a19').tier, 'S')
+  assert.equal(st.get('a0').tier, 'D')
+  assert.equal(st.get('thin').tier, null)
+  const again = areaStandings(areas.map((a) => ({ ...a, medianYoY: -(a.medianYoY ?? 0), violentRate: Math.random() * 50 })))
+  assert.deepEqual([...again].map(([k, s]) => [k, s.tier]), [...st].map(([k, s]) => [k, s.tier]))   // incidents move no tier
+  assert.ok(st.get('a19').pctl.violentRate != null)        // ...but violent incidents still get their own grade
+  // a missing 5-yr change counts as the middle (50) and keeps the area out of S, never as if it matched its other parts
+  const gap = areaStandings([...areas, { key: 'nogrowth', change5y: null, sales12: 99, yield: 99, violentRate: 1 }])
+  const ng = gap.get('nogrowth')
+  assert.deepEqual(ng.missing, ['change5y'])
+  assert.ok(Math.abs(ng.blend - Math.cbrt(ng.pctl.sales12 * ng.pctl.yield * 50)) < 1e-9)
+  assert.equal(ng.tier, 'A')                                // top blend of two parts would have been S
+  assert.deepEqual(gap.get('a19').missing, [])
+}
+
+// 10b. a noisy 5-yr change is pulled toward the middle by its weight (engine change5yWeight), not dropped; it does not
+// count as missing and does not bar S
+{
+  assert.equal(shrunkGrowth(90, 0.5), 70)
+  assert.equal(shrunkGrowth(10, 0.25), 40)
+  assert.equal(shrunkGrowth(90, 0), 50)
+  assert.equal(shrunkGrowth(90, undefined), 90)            // data with no weight is taken at face value
+  const mk = (key, v, w, extra = {}) => ({ key, change5y: v, change5yWeight: w, sales12: 50, yield: 5, violentRate: 1, ...extra })
+  // 'thinlow' has the lowest change but a weight of 0.1, so its growth part sits near 50; 'surelow' (weight 1) stays low
+  const areas = [mk('surelow', -40, 1), mk('thinlow', -41, 0.1), ...Array.from({ length: 18 }, (_, i) => mk(`m${i}`, i, 1))]
+  const st = areaStandings(areas)
+  const raw = 2.5                                           // the lowest of 20: percentile (1 − 0.5) / 20
+  assert.equal(st.get('thinlow').pctl.change5y, Math.round((50 + 0.1 * (raw - 50)) * 10) / 10)
+  assert.equal(st.get('surelow').pctl.change5y, 7.5)
+  assert.deepEqual(st.get('thinlow').missing, [])
+  assert.ok(st.get('thinlow').blend > st.get('surelow').blend)
+  // the same area with sales and yield on top of the city and a noisy, middling change can reach S
+  const top = areaStandings([...areas, mk('noisytop', 3, 0.2, { sales12: 999, yield: 99 })])
+  assert.equal(top.get('noisytop').tier, 'S')
+  assert.equal(growthSure({ change5y: 3, change5yWeight: GROWTH_SURE }), true)
+  assert.equal(growthSure({ change5y: 3, change5yWeight: 0.69 }), false)
+  assert.equal(growthSure({ change5y: null, change5yWeight: 1 }), false)
+  assert.equal(change5Range({ change5yLow: -33.2, change5yHigh: 12.6 }), '−33% to +13%')
+  assert.equal(change5Range({ change5yLow: null, change5yHigh: 4 }), null)
+}
+
+// 10c. the 1-year change is graded on its shrunk percentile but never enters the tier; thin figures read N/A with
+// the count behind them
+{
+  const mk = (key, g1, w1, extra = {}) => ({ key, change5y: 5, change5yWeight: 1, medianYoY: g1, change1yWeight: w1, change1ySales: 30, change5ySales: 40, sales12: 50, yield: 5, violentRate: 1, violentCount: 80, ...extra })
+  const areas = [mk('sure', 30, 0.9), mk('thin', 31, 0.1), ...Array.from({ length: 18 }, (_, i) => mk(`m${i}`, i, 0.9))]
+  const st = areaStandings(areas)
+  assert.equal(st.get('sure').pctl.change1y, Math.round((50 + 0.9 * (92.5 - 50)) * 10) / 10)
+  assert.equal(st.get('thin').pctl.change1y, Math.round((50 + 0.1 * (97.5 - 50)) * 10) / 10)
+  assert.deepEqual(TIER_IDS, ['change5y', 'sales12', 'yield'])
+  // the tier is the same whatever the 1-year figures are
+  const flat = areaStandings(areas.map((a) => ({ ...a, medianYoY: null, change1yWeight: null })))
+  for (const a of areas) assert.equal(st.get(a.key).tier, flat.get(a.key).tier)
+  assert.equal(growth1Sure(mk('x', 3, GROWTH_SURE)), true)
+  assert.equal(growth1Sure(mk('x', 3, 0.69)), false)
+  assert.equal(growth1Sure(mk('x', null, 1)), false)
+  assert.equal(NA, 'N/A')
+  assert.equal(gradeShown(mk('x', 3, 0.5), 'change1y'), false)
+  assert.equal(gradeShown(mk('x', 3, 0.5), 'sales12'), true)
+  assert.equal(whyNA(mk('x', 3, 0.5), 'change1y'), 'Only 30 sales, too few to grade')
+  assert.equal(whyNA(mk('x', 3, 0.5, { change5yWeight: 0.2 }), 'change5y'), 'Only 40 sales, too few to grade')
+  assert.equal(whyNA(mk('x', 3, 0.9), 'change1y'), null)
+  assert.equal(whyNA(mk('x', 3, 0.5, { violentCount: 41 }), 'violentRate'), 'Only 41 incidents, too few to grade')
+  assert.equal(whyNA(mk('x', 3, 0.5, { change1ySales: 1200 }), 'change1y', true), 'Areas differ by no more than chance in a year')
+}
+
+// 11. incident and price-change wording
+{
+  assert.equal(violentGraded({ violentCount: 49 }), false)
+  assert.equal(violentGraded({ violentCount: 50 }), true)
+  assert.equal(incidentChange({ crimeTrend: 'flat', crimeChange: 6.2 }), '+6.2%')     // always the number
+  assert.equal(incidentChange({ crimeTrend: 'down', crimeChange: -18.4 }), '−18.4%')
+  assert.equal(incidentChange({ crimeTrend: 'flat', crimeChange: 0 }), '0.0%')
+  assert.equal(incidentChange({ crimeTrend: 'flat', crimeChange: null }), null)
+  assert.equal(incidentMuted({ crimeTrend: 'flat' }), true)
+  assert.equal(incidentMuted({ crimeTrend: 'up' }), false)
+  assert.equal(whyThin({ crimeChangeFewest: 7 }, 'crime'), 'Only 7 incidents, too few to tell')
+  assert.equal(whyThin({ change1ySales: 1234 }, 'change1y'), 'Only 1,234 sales, too few to tell')
+  assert.equal(whyThin({ residents: 999 }, 'rate'), 'Only 999 residents, too few for a rate')
+  assert.equal(whyThin({}, 'change5y'), null)
+  assert.equal(priceWhy('few', 12), 'Too few sales to tell')
+  assert.equal(priceWhy('mix', 12), 'Mostly different homes selling')
+  assert.equal(priceWhy('similar', -4), 'Similar homes, lower price')
+  assert.equal(priceWhy('similar', null), null)
+  assert.equal(priceWhyMuted('mix'), true)
+  assert.equal(priceWhyMuted('similar'), false)
+}
+
+// 12. property incidents: graded from the city's floor, N/A below with the count, fewer grades higher, never in the tier
+{
+  assert.equal(propertyGraded({ propertyCount: 149, propertyMin: 150 }), false)
+  assert.equal(propertyGraded({ propertyCount: 150, propertyMin: 150 }), true)
+  assert.equal(propertyGraded({ propertyCount: 20, propertyMin: 20 }), true)     // each city its own floor
+  assert.equal(propertyGraded({ propertyCount: 500 }), false)                   // no floor published: not graded
+  assert.equal(propertyGraded({}), false)
+  const mk = (key, v, extra = {}) => ({ key, change5y: v, change5yWeight: 1, sales12: 10 + v, yield: v, violentRate: 1, violentCount: 80, propertyRate: v / 10, propertyCount: 200, propertyMin: 150, ...extra })
+  const areas = Array.from({ length: 20 }, (_, i) => mk(`a${i}`, i))
+  const st = areaStandings(areas)
+  assert.ok(st.get('a0').pctl.propertyRate > st.get('a19').pctl.propertyRate)      // fewer incidents grade higher
+  assert.ok(!TIER_IDS.includes('propertyRate'))
+  // tiers and blends do not move when the property figures change or disappear
+  const flipped = areaStandings(areas.map((a) => ({ ...a, propertyRate: -a.propertyRate })))
+  const gone = areaStandings(areas.map((a) => ({ ...a, propertyRate: null, propertyCount: null })))
+  for (const a of areas) {
+    assert.equal(flipped.get(a.key).tier, st.get(a.key).tier); assert.equal(flipped.get(a.key).blend, st.get(a.key).blend)
+    assert.equal(gone.get(a.key).tier, st.get(a.key).tier); assert.equal(gone.get(a.key).blend, st.get(a.key).blend)
+  }
+  assert.equal(gone.get('a0').pctl.propertyRate, undefined)
+  assert.equal(gradeShown(mk('x', 3, { propertyCount: 40 }), 'propertyRate'), false)
+  assert.equal(gradeShown(mk('x', 3), 'propertyRate'), true)
+  assert.equal(whyNA(mk('x', 3, { propertyCount: 40 }), 'propertyRate'), 'Only 40 incidents, too few to grade')
+  assert.equal(whyNA(mk('x', 3), 'propertyRate'), null)
+  assert.equal(whyNA(mk('x', 3, { propertyRate: null, propertyCount: null }), 'propertyRate'), null)   // no figure: no line
+}
+
+// 13. ?w= links: seven numbers now; six-number links (before property incidents) and five-number links still work
+{
+  assert.deepEqual(weightLink('5,0,1,1,2,1,3'), [5, 0, 1, 1, 2, 1, 3])
+  assert.deepEqual(weightLink('5,2,1,1,2,1'), [5, 2, 1, 1, 2, 1, 0])
+  assert.deepEqual(weightLink('5,1,1,2,1'), [5, 0, 1, 1, 2, 1, 0])
+  assert.equal(weightLink('0,0,0,0,0,0,0'), null)
+  assert.equal(weightLink('5,0,1,1,2,1,6'), null)
+  assert.equal(weightLink('1,2,3'), null)
+  assert.equal(weightLink(''), null)
+}
+
+// 14. hollow grades: every figure is graded from its shrunk value; few sales or incidents draw it hollow, not N/A
+{
+  const a = { key: 'x', change5y: 30, change5yWeight: 0.4, change5ySales: 36, medianYoY: 5, change1yWeight: 0.9, change1ySales: 200, sales12: 50,
+    violentRate: 9, violentCount: 41, propertyRate: 30, propertyCount: 160, propertyMin: 150 }
+  assert.equal(gradeHollow(a, 'change5y'), true)
+  assert.equal(gradeHollow(a, 'change1y'), false)
+  assert.equal(gradeHollow(a, 'violentRate'), true)
+  assert.equal(gradeHollow(a, 'propertyRate'), false)
+  assert.equal(gradeHollow({ ...a, propertyCount: 149 }, 'propertyRate'), true)
+  assert.equal(gradeHollow(a, 'sales12'), false)
+  // a thin top-percentile change is graded from its shrunk percentile: 50 + 0.4 x (95 - 50) = 68 -> B, not A
+  assert.equal(gradeOf(shrunkGrowth(95, 0.4)), 'B')
+  assert.equal(gradeOf(shrunkGrowth(95, 0.9)), 'A')
+  assert.equal(gradeOf(shrunkGrowth(5, 0)), 'C')                  // no weight at all: the middle grade
+  assert.equal(hollowTip(a, 'change5y', 'C'), 'Rough grade: only 36 sales')
+  assert.equal(hollowTip(a, 'violentRate', 'D'), 'Rough grade: only 41 incidents')
+  assert.equal(hollowTip({ ...a, violentCount: 1 }, 'violentRate', 'D'), 'Rough grade: only 1 incident')
+  assert.equal(hollowTip(a, 'change1y', 'C', true), FLAT_LINE)
+  assert.equal(hollowLine(a, 'change5y', '+35% to +64%'), 'Rough grade: only 36 sales. Could be +35% to +64%.')
+  assert.equal(gradeTip('B', 'change5y', 'Philadelphia'), 'Top 40% of Philadelphia areas for 5-yr growth')
+  for (const t of [hollowTip(a, 'change5y', 'C'), hollowLine(a, 'violentRate'), FLAT_LINE]) assert.ok(!/pulled|shrunk|weighted toward|closer to average/i.test(t))
+}
+
+// 15. property labels: one header and one definition (per 1,000 residents) in every city
+{
+  assert.equal(propertyHead(), 'Property / 1k')
+  assert.equal(PROPERTY_DEF, 'Police-recorded property incidents per 1,000 residents')
+  assert.ok(!/worker|people/i.test(PROPERTY_DEF))
+  assert.equal(incidentsWord(1), '1 incident')
+  assert.equal(incidentsWord(1200), '1,200 incidents')
+  assert.equal(whyThin({ residents: 3000, propertyCount: 0 }, 'property'), '0 incidents in 12 months, too few for a rate')
+  assert.equal(whyThin({ residents: 900, propertyCount: null }, 'property'), 'Only 900 residents, too few for a rate')
+  assert.equal(whyThin({ crimeChangeFewest: 1 }, 'crime'), 'Only 1 incident, too few to tell')
+}
+
+// 16. buyer competition: a plain word, never a grade; the tier is the same with or without it
+{
+  assert.equal(BUYER_LABEL, 'Buyer competition')
+  assert.equal(BUYER_TIP, 'Views per listing here vs the rest of the city')
+  assert.equal(buyerLevel({ buyerCompetition: 'high' }), 'High')
+  assert.equal(buyerLevel({ buyerCompetition: 'typical' }), 'Typical')
+  assert.equal(buyerLevel({ buyerCompetition: 'low' }), 'Low')
+  assert.equal(buyerLevel({ buyerCompetition: null }), null)
+  assert.equal(buyerLevel({}), null)
+  const data = JSON.parse(readFileSync(new URL('../../public/data/philadelphia/areas.json', import.meta.url)))
+  const strip = data.areas.map(({ buyerCompetition, buyerAttention, ...a }) => a)
+  const flip = data.areas.map((a) => ({ ...a, buyerCompetition: a.buyerCompetition === 'high' ? 'low' : 'high', buyerAttention: -(a.buyerAttention ?? 0) }))
+  const tiers = (xs) => [...areaStandings(xs)].map(([k, v]) => `${k}:${v.tier}`).join()
+  assert.equal(tiers(flip), tiers(strip))
 }
 
 console.log('all grades checks passed')

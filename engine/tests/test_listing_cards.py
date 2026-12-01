@@ -20,6 +20,9 @@ PREDICTOR = {
     "error": {"model": {"mdape": 21.0}, "ppsf": {"mdape": 25.0}},
     "errorByBand": [{"label": "$200k-350k", "model": {"mdape": 18.0}, "ppsf": {"mdape": 20.0}}],
     "bands": [[0, 200000, "Under $200k"], [200000, 350000, "$200k-350k"], [350000, 10 ** 12, "$350k+"]],
+    "saleRanges": {"bands": [{"label": "Under $100k", "min": 0, "max": 100000, "low": 0.5, "high": 1.6},
+                             {"label": "$100k+", "min": 100000, "max": 10 ** 12, "low": 0.7, "high": 1.3, "confirmHeld": 80.0}],
+                   "confirmByInterior": {"Rehabbed": {"n": 500, "held": 62.0}, "Average": {"n": 3000, "held": 79.0}}},
 }
 
 AREAS = {"through": "2026-07", "areas": [
@@ -76,11 +79,61 @@ class EstimateTests(unittest.TestCase):
         self.assertFalse(any("Garage" in lab for lab in labels))   # an unrecorded level with no column adds nothing
 
     def test_unseen_area_takes_the_pooled_effect_and_no_area_gives_none(self):
-        f = {"Floor area": None, "Basement": None, "Garage": None}
+        f = {"Floor area": math.log(1200), "Basement": None, "Garage": None}
         est = lc.model_estimate(PREDICTOR, f, "Nowhere|", "Nowhere")
         self.assertAlmostEqual(est["value"], math.exp(12.0 + 0.1 + 0.0 - 0.1), places=3)
         self.assertTrue(any(p.get("notRecorded") for p in est["parts"]))
         self.assertIsNone(lc.model_estimate(PREDICTOR, f, None, None))
+
+    def test_no_estimate_without_floor_area_or_year_built(self):
+        # the "not recorded" terms would multiply the estimate by ~7 (no floor area) or ~0.27 (no year built)
+        pred = dict(PREDICTOR, log={"Floor area": {"beta": 0.5, "centre": math.log(1200), "missing": 1.96}},
+                    cat=dict(PREDICTOR["cat"], **{"Age at sale": {"ref": "75-99 yrs", "levels": {"Not recorded": -1.31}}}))
+        whole = {"Floor area": math.log(1200), "Age at sale": "75-99 yrs", "Basement": None, "Garage": None}
+        self.assertIsNotNone(lc.model_estimate(pred, whole, "Fishtown|", "Fishtown"))
+        self.assertIsNone(lc.model_estimate(pred, dict(whole, **{"Floor area": None}), "Fishtown|", "Fishtown"))
+        self.assertIsNone(lc.model_estimate(pred, dict(whole, **{"Age at sale": None}), "Fishtown|", "Fishtown"))
+
+    def test_asking_is_placed_against_the_tested_range_and_rough_estimates_say_why(self):
+        e = lambda **kw: dict({"kind": "model", "value": 250000, "rating": "Average", "pooled": False,
+                               "compare": {"differ": []}}, **kw)
+        x = lc.place_against(e(), 260000, PREDICTOR)
+        self.assertEqual((x["low"], x["high"], x["position"]), (175000, 325000, "in"))
+        self.assertNotIn("rough", x)
+        self.assertEqual(lc.place_against(e(), 150000, PREDICTOR)["position"], "under")
+        self.assertEqual(lc.place_against(e(), 400000, PREDICTOR)["position"], "over")
+        pred = dict(PREDICTOR, saleRanges=dict(PREDICTOR["saleRanges"], bands=[
+            dict(PREDICTOR["saleRanges"]["bands"][0], confirmHeld=78.0), PREDICTOR["saleRanges"]["bands"][1]],
+            confirmByInterior={"Rehabbed": {"n": 500, "held": 70.0}, "Vacant": {"n": 80, "held": 50.0}}))
+        # rough, and the range held for such homes on the confirmation sales: range and position kept
+        for kw, reason, price in ((dict(value=90000), lc.ROUGH["cheap"], 40000), (dict(rating="Rehabbed"), "rehabbed", 150000)):
+            y = lc.place_against(e(**kw), price, pred)
+            self.assertEqual((y["rough"], y["roughReason"]), (True, reason))
+            self.assertEqual(y["position"], "under")
+            self.assertIn("vsPct", y)
+        # rough where the range was not measured or held too rarely: no range, no position
+        for kw, reason in ((dict(pooled=True), lc.ROUGH["pooled"]), (dict(compare={"differ": ["beds"]}), lc.ROUGH["mismatch"]),
+                           (dict(rating="Vacant"), "vacant"), (dict(value=90000, compare={"differ": ["sqft"]}), lc.ROUGH["mismatch"])):
+            y = lc.place_against(e(**kw), 150000, pred)
+            self.assertEqual((y["rough"], y["roughReason"]), (True, reason))
+            for k in ("low", "high", "position", "vsPct"):
+                self.assertNotIn(k, y)
+        self.assertNotIn("low", lc.place_against(e(value=90000), 40000, PREDICTOR))   # the band's hold not measured
+        self.assertNotIn("rough", lc.place_against(e(compare={"differ": ["baths"]}), 260000, PREDICTOR))   # shown only
+        self.assertNotIn("rough", lc.place_against(e(rating="Rehabbed"), 260000, dict(PREDICTOR, saleRanges=dict(
+            PREDICTOR["saleRanges"], confirmByInterior={"Rehabbed": {"n": 500, "held": 79.0}}))))
+
+    def test_record_vs_listing(self):
+        f = {"Floor area": math.log(1100), "Bedrooms": "3", "Home type": "Single family"}
+        same = lc.record_vs_listing({"beds": 3, "sqft": 1200}, f, "Single family")
+        self.assertEqual(same["differ"], [])
+        off = lc.record_vs_listing({"beds": 4, "sqft": 1600}, f, "Multi-family")
+        self.assertEqual(off["differ"], ["beds", "sqft", "type"])
+        self.assertEqual(off["record"], {"beds": "3", "sqft": 1100, "type": "Single family"})
+        self.assertEqual(lc.record_vs_listing({"beds": 6}, dict(f, Bedrooms="5+"), None)["differ"], [])
+        baths = lambda n, rec: lc.record_vs_listing({"baths": n}, dict(f, Bathrooms=rec), None)["differ"]
+        self.assertEqual((baths(1.5, "1"), baths(1.5, "2"), baths(4, "3+"), baths(2.5, "3+"), baths(2.5, "2")), ([], [], [], [], []))   # within half a bath
+        self.assertEqual((baths(2, "1"), baths(2.5, "1"), baths(3, "1"), baths(1, "2"), baths(4.5, "2")), (["baths"],) * 5)
 
     def test_band_error_falls_back_to_overall(self):
         self.assertEqual(lc.band_error(PREDICTOR, "model", 250000), (18.0, "$200k-350k"))
@@ -166,34 +219,40 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(c["area"]["key"], "Fishtown|")
         self.assertEqual(c["sold"]["ppsf12"], 250)
         self.assertAlmostEqual(c["sold"]["vsPpsfPct"], round(100 * (250000 / 1200 / 250 - 1), 1))
-        self.assertEqual(c["estimate"]["kind"], "ppsf")
-        self.assertEqual(c["estimate"]["value"], 300000)
-        self.assertIsNone(c["estimate"]["error"])          # no backtest without a model file: no range is claimed
-        self.assertNotIn("low", c["estimate"])
+        self.assertNotIn("estimate", c)                 # no price model here: the area's figures are not an estimate
+        self.assertEqual(c["noEstimate"], lc.NO_ESTIMATE["city"])
         self.assertEqual(by["https://x/2"]["area"]["key"], "Kensington|")   # ZIP code, no coordinates
 
-    def test_condos_get_no_ppsf_and_the_median_only_for_the_areas_main_type(self):
+    def test_implausible_floor_areas_get_no_sqft_comparison(self):
         _, by = self.cards()
-        condo = by["https://x/3"]
-        self.assertNotIn("vsPpsfPct", condo["sold"])
-        self.assertNotIn("estimate", condo)                # the area's sales are single family; a condo gets no median
-        odd = by["https://x/4"]                            # 200 sq ft for $900k: the floor area is not believable
-        self.assertNotIn("vsPpsfPct", odd["sold"])
-        # the median does not use the floor area, but $900k is over twice it: no number is shown (ATYPICAL_RATIO)
-        self.assertNotIn("estimate", odd)
-        self.assertEqual(odd["noEstimate"], "Floor area on the listing looks wrong")
+        self.assertNotIn("vsPpsfPct", by["https://x/3"]["sold"])     # a condo
+        self.assertNotIn("vsPpsfPct", by["https://x/4"]["sold"])     # 200 sq ft for $900k: not believable
 
     def test_cards_without_an_estimate_say_why(self):
-        _, by = self.cards()
-        self.assertEqual(by["https://x/3"]["noEstimate"], "No sold homes of this type nearby to compare")   # a condo
+        write(self.root, "philadelphia/model-predictor.json", PREDICTOR)
+        store = FakeStore({"P1": {"sqft": "1500", "yb": ""}, "P4": {"sqft": "1500"}},
+                          [{"id": "s1", "date": "2025-06-01", "price": "120000", "type": "Single family", "address": "100 Main St",
+                            "zip": "19125", "sqft": "1500", "beds": "3", "parcel": "P1"},
+                           {"id": "s4", "date": "2025-06-01", "price": "120000", "type": "Single family", "address": "9 Ash St",
+                            "zip": "19125", "sqft": "1500", "beds": "3", "parcel": "P4"}])
         doc = json.loads(Path(self.root, "philadelphia/listings.json").read_text())
-        doc["rows"][3]["type"] = "Condo"      # 200 sq ft and not the area's main type: nothing to fall back on
-        doc["rows"][1].pop("sqft")
-        doc["rows"][1]["type"] = "Condo"
+        doc["rows"].append(row("https://x/9", "11 Birch Street, Philadelphia, PA 19125", "2026-11-20", None, zip="19125",
+                               lat=39.97, lon=-75.13))
         write(self.root, "philadelphia/listings.json", doc)
-        _, by = self.cards()
-        self.assertEqual(by["https://x/4"]["noEstimate"], "No sold homes of this type nearby to compare")
-        self.assertNotIn("estimate", by["https://x/4"])
+        d, by = self.cards(store)
+        self.assertEqual(by["https://x/1"]["estimate"]["kind"], "model")
+        self.assertEqual(by["https://x/2"]["noEstimate"], lc.NO_ESTIMATE["no_record"])
+        self.assertEqual(by["https://x/3"]["noEstimate"], lc.NO_ESTIMATE["condo"])
+        self.assertEqual(by["https://x/4"]["noEstimate"], lc.NO_ESTIMATE["atypical"])     # $900k, over twice the estimate
+        self.assertEqual(by["https://x/9"]["noEstimate"], lc.NO_ESTIMATE["price"])
+        for c in d["cards"]:                       # every card has an estimate or a reason
+            self.assertTrue(("estimate" in c) != ("noEstimate" in c), c["url"])
+        self.assertEqual(sum(d["summary"]["noEstimate"].values()), len(d["cards"]) - d["summary"]["modelled"])
+        pred = dict(PREDICTOR, log={"Floor area": {"beta": 0.5, "centre": math.log(1200), "missing": 1.96}})
+        write(self.root, "philadelphia/model-predictor.json", pred)
+        _, by = self.cards(FakeStore({"P1": {"bsmt": "A"}}, [{"id": "s1", "date": "2025-06-01", "price": "120000",
+                                       "type": "Single family", "address": "100 Main St", "zip": "19125", "parcel": "P1"}]))
+        self.assertEqual(by["https://x/1"]["noEstimate"], lc.NO_ESTIMATE["no_size"])
 
     def test_items_are_split_into_pluses_and_minuses(self):
         _, by = self.cards()
@@ -203,15 +262,15 @@ class BuildTests(unittest.TestCase):
         self.assertIn("Sold as-is", minus)
         self.assertIn("Water-stained ceiling · 2 rooms", minus)
         self.assertIn("Not shown in photos: basement", minus)
-        self.assertIn("More incidents than the city figure", minus)
-        self.assertIn("Prices here -1% in a year (city +3%)", minus)
-        self.assertIn("$/sq ft 14% under sold homes here", plus)
+        self.assertFalse(any(i["kind"] == "area" for i in c["plus"] + c["minus"]))   # incidents and price trend: Area tab only
+        self.assertFalse(any("incidents" in t.lower() or t.startswith("Prices here") for t in plus + minus))
+        self.assertFalse(any("$/sq ft" in t for t in plus + minus))      # dropped: no implied bargain
         self.assertEqual(c["signals"], ["as_is", "renovated"])
         self.assertEqual(c["photo"]["findings"], 3)
         self.assertEqual([x["src"] for x in c["photo"]["crops"]], ["analysis/crops/philadelphia/a.jpg", "analysis/crops/philadelphia/b.jpg"])
         self.assertEqual([x["point"] for x in c["photo"]["crops"]], [{"x": 0.3, "y": 0.6}, None])   # parallel to src
         fish = by["https://x/1"]
-        self.assertIn("Fewer incidents than the city figure", [i["text"] for i in fish["plus"]])
+        self.assertFalse(any(i["kind"] == "area" for i in fish["plus"] + fish["minus"]))
         words = json.dumps([by[u]["plus"] + by[u]["minus"] for u in by]).lower()
         for banned in ("safe", "dangerous", "good area", "bad area"):
             self.assertNotIn(banned, words)
@@ -236,12 +295,51 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(e["kind"], "model")
         self.assertLess(e["low"], e["value"])
         self.assertLess(e["value"], e["high"])
-        self.assertEqual(e["error"], 18.0 if 200000 <= e["value"] < 350000 else 21.0)
-        self.assertIn("Finished basement", [i["text"] for i in c["plus"]])
+        self.assertIn("Finished basement", [p["label"] for p in e["parts"]])
+        self.assertFalse([i for i in c["plus"] + c["minus"] if i["kind"] == "model"])   # factors live in the estimate
         self.assertEqual(c["lastSale"], {"date": "2025-06-01", "price": 120000, "recentResale": True})
         self.assertEqual(doc["summary"]["modelled"], 1)
-        self.assertEqual(by["https://x/2"]["estimate"]["kind"], "ppsf")        # no parcel match: area $/sq ft
-        self.assertEqual(by["https://x/2"]["estimate"]["error"], 25.0)         # the ppsf rule's own backtest error
+        self.assertNotIn("estimate", by["https://x/2"])                       # no parcel match: no estimate, and why
+        self.assertEqual(by["https://x/2"]["noEstimate"], lc.NO_ESTIMATE["no_record"])
+
+    def test_photo_adjusted_figure_sits_beside_the_estimate(self):
+        from unittest import mock
+        from engine import photo_condition
+        write(self.root, "philadelphia/model-predictor.json", PREDICTOR)
+        store = FakeStore({"P1": {"sqft": "1500", "bsmt": "A", "garage": "1"}},
+                          [{"id": "s1", "date": "2025-06-01", "price": "120000", "type": "Single family",
+                            "address": "100 Main St", "zip": "19125", "sqft": "1500", "year_built": "", "beds": "3",
+                            "parcel": "P1"}])
+        _, plain = self.cards(store)
+        tags = json.loads(Path(self.root, "philadelphia/listing-tags.json").read_text())
+        tags["listings"].append({"url": "https://x/1", "urls": ["https://x/1"], "signals": {},
+                                 "photo": {"condition": "needs_repair", "rawScore": 20, "score": 20, "findings": [],
+                                           "coverage": {"rating": "good", "usefulPhotos": 14}, "editing": {}}})
+        write(self.root, "philadelphia/listing-tags.json", tags)
+        coef = {"intercept": 0.0, "slope": 0.0, "centre": 12.0, "perTenLog": 0.05, "range": [0, 90],
+                "logEstimateRange": [10.0, 15.0], "minUsefulPhotos": 6}
+        with mock.patch.object(photo_condition, "load", return_value=coef):
+            _, off = self.cards(store)
+            with mock.patch.object(lc, "SHOW_PHOTO_ESTIMATE", True):
+                doc, by = self.cards(store)
+        self.assertNotIn("photo", off["https://x/1"]["estimate"])   # held back unless switched on
+        before, e = plain["https://x/1"]["estimate"], by["https://x/1"]["estimate"]
+        for k in ("value", "low", "high", "position", "vsPct", "rough", "roughReason"):
+            self.assertEqual(e.get(k), before.get(k))         # the current estimate and its tested range untouched
+        self.assertNotIn("photo", before)
+        self.assertEqual(e["photo"]["condition"], "needs repair")
+        self.assertEqual(e["photo"]["pct"], round((math.exp(0.05 * -4) - 1) * 100, 1))
+        self.assertLess(e["photo"]["value"], e["value"])
+        self.assertEqual(doc["summary"]["withPhotoEstimate"], 1)
+        self.assertNotIn("estimate", by["https://x/2"])             # no estimate, no photo figure
+        words = json.dumps(e["photo"]).lower()
+        for banned in ("bargain", "overpriced", "deal", "under", "over"):
+            self.assertNotIn(banned, words)
+        tags["photoTagging"] = False                               # not a photo city: none
+        write(self.root, "philadelphia/listing-tags.json", tags)
+        with mock.patch.object(photo_condition, "load", return_value=coef):
+            _, by = self.cards(store)
+        self.assertNotIn("photo", by["https://x/1"]["estimate"])
 
     def test_first_and_last_seen_reach_the_card(self):
         doc = json.loads(Path(self.root, "philadelphia/listings.json").read_text())
@@ -283,7 +381,7 @@ class BuildTests(unittest.TestCase):
         write(self.root, "philadelphia/listings.json", doc)
         d, by = self.cards()
         c = by["https://x/seed"]
-        self.assertEqual(c["estimate"]["kind"], "ppsf")
+        self.assertEqual(c["noEstimate"], lc.NO_ESTIMATE["city"])
         self.assertNotIn("photo", c)
         self.assertNotIn("signals", c)
         self.assertEqual(c["lastSeen"], "2026-11-18")
@@ -386,6 +484,13 @@ class AddressLookupTests(unittest.TestCase):
         self.assertEqual(recs.match("9 Ash St #2"), (None, None))                      # a condo: the model has none
         self.assertEqual(recs.match("11 Fir St"), (None, None))                        # units only: which one?
         self.assertIsNotNone(recs.match("11 Fir St #2")[1])
+        self.assertEqual(recs.why_not("7 Elm St"), "several")
+        self.assertEqual(recs.why_not("9 Ash St #2"), "record_condo")
+        self.assertEqual(recs.why_not("9 Ash St"), "record_condo")                    # the building's units
+        self.assertEqual(recs.why_not("11 Fir St"), "no_record")                       # homes, but which unit?
+        self.assertEqual(recs.why_not("40 Nowhere St"), "no_record")                   # never looked up
+        lot = self.records(FakeCarto({"1 LOT ST": [opa_row("V1", "1 LOT ST", cat="VACANT LAND")]}), ["1 Lot St"])
+        self.assertEqual(lot.why_not("1 Lot St"), "not_home")
 
     def test_answers_are_cached_including_no_parcel_and_refreshed_after_30_days(self):
         client = FakeCarto({"5 OAK ST": [opa_row("P5", "5 OAK ST")]})
@@ -475,8 +580,8 @@ class AddressBuildTests(unittest.TestCase):
         self.assertIn("Finished basement", [p["label"] for p in c["estimate"]["parts"]])
         self.assertEqual(c["estimate"]["area"]["name"], "Kensington")
         self.assertNotIn("lastSale", c)                                  # it has none, and the card does not claim one
-        self.assertEqual(set(c["estimate"]) - {"low", "high", "vsPct"},
-                         set(by["https://x/1"]["estimate"]) - {"low", "high", "vsPct"})   # the shape the site reads
+        loose = {"low", "high", "vsPct", "position", "rough", "roughReason"}
+        self.assertEqual(set(c["estimate"]) - loose, set(by["https://x/1"]["estimate"]) - loose)   # the shape the site reads
         self.assertEqual(by["https://x/1"]["lastSale"]["date"], "2025-06-01")            # the sold home is unchanged
         self.assertEqual(doc["summary"]["estimates"]["model"], 2)
         q = " ".join(client.queries)
@@ -542,7 +647,7 @@ class AddressBuildTests(unittest.TestCase):
         self.assertNotIn("lat", by["https://x/2"])
         self.assertNotIn("pinFrom", by["https://x/2"])
         self.assertEqual(doc["summary"]["withPin"], 3)
-        self.assertEqual(by["https://x/2"]["estimate"]["kind"], "ppsf")
+        self.assertEqual(by["https://x/2"]["noEstimate"], lc.NO_ESTIMATE["no_record"])
         self.assertEqual(by["https://x/1"]["estimate"]["kind"], "model")
         self.assertEqual(len(logs), 1)
         self.assertIn("not looked up", logs[0])
@@ -551,3 +656,51 @@ class AddressBuildTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DescriptionTests(unittest.TestCase):
+    def test_description_and_matches(self):
+        from engine import listing_cards as lc
+        ctx = {"today": "2026-11-26", "removals": set()}
+        card = {"id": "k", "url": "https://m.test/a", "source": "Movoto", "date": "2026-11-20", "links": [],
+                "signals": ["as_is", "new_roof"]}
+        row = {"description": "  Home 🏡 sold as-is. New roof (2021). Token sk-abcdefghijklmnopqrstuvwxyz0123 here. "}
+        text = lc.published_description(card, row, ctx)
+        self.assertTrue(text.startswith("Home") and "[redacted]" in text and "sk-" not in text)
+        ms = lc.description_matches(text, card["signals"])
+        self.assertEqual([m["signal"] for m in ms], ["as_is", "new_roof"])
+        utf16 = text.encode("utf-16-le")
+        self.assertEqual(utf16[2 * ms[0]["start"]:2 * ms[0]["end"]].decode("utf-16-le"), "as-is")   # browser offsets
+        # older than 30 days, removed by URL or publisher, or no text: nothing
+        self.assertIsNone(lc.published_description({**card, "date": "2026-10-01"}, row, ctx))
+        self.assertIsNone(lc.published_description(card, row, {**ctx, "removals": {"https://m.test/a"}}))
+        self.assertIsNone(lc.published_description(card, row, {**ctx, "removals": {"movoto"}}))
+        self.assertIsNone(lc.published_description(card, {"description": "  "}, ctx))
+
+    def test_remove_description(self):
+        from engine import listing_cards as lc
+        with tempfile.TemporaryDirectory() as tmp:
+            root, removals = Path(tmp, "site"), Path(tmp, "removals.txt")
+            (root / "philadelphia" / "listing-detail").mkdir(parents=True)
+            lc.write_json(root / "philadelphia" / "listing-cards.json",
+                          {"cards": [{"id": "k", "url": "https://m.test/a", "links": [], "detail": "d1"}]})
+            lc.write_json(root / "philadelphia" / "listing-detail" / "d1.json", {"id": "k", "description": "x", "matches": []})
+            self.assertEqual(lc.remove_description(root, "https://m.test/a", path=removals, log=lambda *_: None), 1)
+            self.assertEqual(json.loads((root / "philadelphia" / "listing-detail" / "d1.json").read_text()), {"id": "k"})
+            self.assertEqual(lc.read_removals(removals), {"https://m.test/a"})
+
+
+class FindingPlacesTests(unittest.TestCase):
+    def test_places_published_and_checked(self):
+        f = {"room": "bedroom", "crops": ["a", "b", "c"],
+             "places": [{"room": "bedroom", "n": 1, "crops": [0, 2]}, {"room": "bedroom", "n": None, "unsure": True,
+                                                                        "crops": [1, 7]}]}
+        self.assertEqual(lc.finding_places(f), [{"room": "bedroom", "n": 1, "crops": [0, 2]},
+                                                {"room": "bedroom", "n": None, "unsure": True, "crops": [1]}])
+
+    def test_tags_without_places(self):
+        # older tags: one place; a bedroom or bathroom is not known to be the only one
+        self.assertEqual(lc.finding_places({"room": "bedroom", "crops": ["a", "b"]}),
+                         [{"room": "bedroom", "n": None, "unsure": True, "crops": [0, 1]}])
+        self.assertEqual(lc.finding_places({"room": "living_room", "crops": ["a"]}),
+                         [{"room": "living room", "n": None, "crops": [0]}])

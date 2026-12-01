@@ -198,7 +198,7 @@ function ListingsFeed({ data, fresh, shown, city, name, next }: { data: ListingI
       </div>
       <div className="term-foot">
         <span>next run in {next}</span>
-        <span>{data.homes} homes for sale on file</span>
+        <span>{data.homes} homes on file</span>
       </div>
     </div>
   </>

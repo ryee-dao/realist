@@ -16,7 +16,7 @@ ROLL = 3             # medians run over the 3 months to each month, so one thin 
 FEW_POINT = 5        # a chart point with fewer sales behind it is published but flagged as few sales
 THIN = 24            # a 12-month figure resting on fewer sales than this is flagged as few sales
 KPI_YOY_MIN = 20     # a change in median with fewer sales than this on either side is flagged as few sales
-YOY_FLOOR = 3        # below this on either side, no change is published at all
+YOY_FLOOR = 20       # below this on either side, no change is published at all (fewer is mostly luck)
 SOLD_MONTHS = 6      # Sold prices looks at the latest 6 complete months...
 SOLD_MIN = 10        # ...and needs this many sales in them for a typical price
 SOLD_YOY_MIN = 20    # each side, for "vs a year earlier"
@@ -55,8 +55,9 @@ def _stats(rows, min_n):
 
 def area_series(rows, areas, months, through):
     """Monthly sales count and rolling 3-month median price and price per sq ft for every listed area,
-    with the number of sales behind each point, plus 12-month headline figures. Nothing is withheld for
-    being thin: each figure and point carries its sales count, and `few` flags those resting on few sales."""
+    with the number of sales behind each point, plus 12-month headline figures. Levels are never withheld for being
+    thin: each figure and point carries its sales count, and `few` flags those resting on few sales. A change on a
+    year needs YOY_FLOOR sales on each side."""
     months = [m for m in months if m <= through][-SERIES_MONTHS:]
     groups = defaultdict(list)
     for r in rows:
@@ -87,6 +88,7 @@ def area_series(rows, areas, months, through):
                 "sales12": now["n"], "salesBefore": was["n"],
                 "salesYoY": pct_change(now["n"], was["n"]) if was["n"] >= YOY_FLOOR else None,
                 "median12": now["median"], "medianYoY": pct_change(now["median"], was["median"]) if both >= YOY_FLOOR else None,
+                "medianYoYWhy": a.get("medianYoYWhy"),     # engine/price_why.py: few / mix / similar
                 "ppsf12": now["ppsf"], "ppsfN12": now["nPpsf"],
                 "ppsfYoY": pct_change(now["ppsf"], was["ppsf"]) if both_ppsf >= YOY_FLOOR else None,
                 "p25": now["p25"], "p75": now["p75"],

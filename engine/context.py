@@ -1,12 +1,13 @@
 """Context data that turns sale prices into something you can act on: reported crime, population and rents.
 
-Crime is pulled already aggregated (the police APIs count incidents per ~500 m grid cell on their own
-servers), population comes from 2020 Census block groups, asking rents from Zillow's public rent index by
+Crime is pulled already aggregated (the police APIs count incidents per grid cell on their own servers: ~100 m in
+Philadelphia, ~500 m elsewhere), population comes from 2020 Census block groups, asking rents from Zillow's public rent index by
 ZIP code, and the rents tenants pay from the Census Bureau's American Community Survey by tract. None of it identifies a person. Assigning cells and block groups to areas happens in analytics.
 """
 import calendar
 import csv
 import datetime as dt
+import gzip
 import io
 import json
 import os
@@ -15,7 +16,16 @@ from . import characteristics
 from .http import FetchError
 from .schema import to_float, to_int
 
-CELL = 200            # grid cells are 1/200 of a degree, roughly 500 m
+CELL = 200            # grid cells are 1/200 of a degree, roughly 500 m (a city's spec may set a finer "cell")
+# Philadelphia's neighbourhoods are small: on the 1/200 grid, placing each cell's incidents at its centre misplaced
+# areas by a robust sd of 17% (28 of 125 off by more than 25%; Garden Court held no cell centre at all). On a
+# 1/1000-degree grid (~100 m) 5 of 125 are (audit 2026-11-30, analysis/property-audit grid_finer). New York and Chicago
+# stay on 1/200 (Chicago's large community areas: 2 of 77 off by more than 25%).
+
+
+def cell_of(spec):
+    """Grid cells per degree for a city's incident counts."""
+    return spec.get("cell", CELL)
 TIGER = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Census2020/MapServer/8/query"
 ZORI = "https://files.zillowstatic.com/research/public_csvs/zori/Zip_zori_uc_sfrcondomfr_sm_month.csv"
 # Zillow Research for-sale listing metrics by ZIP (homes and condos, raw monthly, not smoothed): field -> file id.
@@ -27,6 +37,17 @@ LISTINGS_MONTHS = 13      # the latest month, the same month a year earlier, and
 def listings_url(metric):
     return f"https://files.zillowstatic.com/research/public_csvs/{metric}/Zip_{metric}_uc_sfrcondo_month.csv"
 
+# The usual extra year-to-year swing of an area's incident count beyond chance and beyond the city's own change (log
+# points; 0.14 = about 14%), the same for small and large areas: measured once, median-based, by
+# tools/incident_swing.py on the three year pairs before the latest change (windows ending 2022-2025), with the
+# engine's own catchments, and fixed here. Never re-tuned on the latest year. See stats.swing_trend.
+# Replaced 2026-11-28 a mean-type multiplier on chance (9.08 / 7.16 / 6.36) tested against the raw change: on later
+# years the new rule shows a typical area's rise at 43% / 28% / 24% half the time (was 56 / 36 / 24), 100-incident
+# areas at 49 / 38 / 43% (was 111 / 95 / 87), and its shown changes kept their sign as often (analysis/context-v2).
+SWING_PHILADELPHIA = 0.141  # pairs 0.129, 0.170, 0.141 (neighbourhood outlines)
+SWING_NYC = 0.109           # pairs 0.109, 0.104, 0.135 (nearest-centre catchments)
+SWING_CHICAGO = 0.096       # pairs 0.065, 0.106, 0.096 (community-area outlines)
+
 # Offences counted, grouped the way the FBI's long-running "Part I" index does, so cities are comparable.
 CRIME = {
     "philadelphia": {
@@ -37,6 +58,13 @@ CRIME = {
         "property": ["Burglary Residential", "Burglary Non-Residential", "Thefts", "Theft from Vehicle",
                      "Motor Vehicle Theft", "Arson"],
         "publisher": "Philadelphia Police Department", "link": "https://opendataphilly.org/datasets/crime-incidents/",
+        "swing": SWING_PHILADELPHIA, "cell": 1000,
+        # the offence text is the only detail: retail theft sits inside "Thefts" and cannot be told apart (no premise)
+        "kinds": [("burglary_home", "text_general_code = 'Burglary Residential'"),
+                  ("burglary_other", "text_general_code = 'Burglary Non-Residential'"),
+                  ("vehicle_theft", "text_general_code = 'Motor Vehicle Theft'"),
+                  ("from_vehicle", "text_general_code = 'Theft from Vehicle'"),
+                  ("arson", "text_general_code = 'Arson'")],
     },
     "nyc": {
         "kind": "socrata", "base": "https://data.cityofnewyork.us", "datasets": ["qgea-i56i", "5uac-w243"], "latest": "5uac-w243",
@@ -44,6 +72,18 @@ CRIME = {
         "violent": ["MURDER & NON-NEGL. MANSLAUGHTER", "RAPE", "ROBBERY", "FELONY ASSAULT"],
         "property": ["BURGLARY", "GRAND LARCENY", "GRAND LARCENY OF MOTOR VEHICLE", "PETIT LARCENY", "ARSON"],
         "publisher": "New York City Police Department", "link": "https://data.cityofnewyork.us/d/5uac-w243",
+        # complaints are dated when they happened and some are filed months later: the latest months read low, so
+        # the 1-year change ends 3 months before the latest data (audit 2026-11-26: ~2% short over a 12-month window)
+        "lag": 3, "swing": SWING_NYC,
+        # the detailed offence code (pd_desc) names residential burglary, thefts from vehicles and shoplifting
+        "kinds": [("burglary_home", "ofns_desc = 'BURGLARY' and pd_desc like 'BURGLARY,RESIDENCE%'"),
+                  ("burglary_other", "ofns_desc = 'BURGLARY'"),
+                  ("vehicle_theft", "ofns_desc = 'GRAND LARCENY OF MOTOR VEHICLE'"),
+                  ("from_vehicle", "pd_desc in ('LARCENY,PETIT FROM AUTO', 'LARCENY,GRAND FROM VEHICLE/MOTORCYCLE', "
+                                   "'LARCENY,PETIT OF VEHICLE ACCES', 'LARCENY,GRAND OF VEHICULAR/MOTORCYCLE ACCESSORIES', "
+                                   "'LARCENY,PETIT OF LICENSE PLATE', 'LARCENY,PETIT FROM TRUCK', 'LARCENY,GRAND FROM TRUCK, UNATTENDED')"),
+                  ("retail", "pd_desc like '%SHOPL%' or pd_desc = 'LARCENY,GRAND FROM RETAIL STORE, UNATTENDED'"),
+                  ("arson", "ofns_desc = 'ARSON'")],
     },
     "chicago": {
         "kind": "socrata", "base": "https://data.cityofchicago.org", "datasets": ["ijzp-q8t2"], "latest": "ijzp-q8t2",
@@ -51,6 +91,16 @@ CRIME = {
         "violent": ["01A", "02", "03", "04A", "04B"],
         "property": ["05", "06", "07", "09"],
         "publisher": "Chicago Police Department", "link": "https://data.cityofchicago.org/d/ijzp-q8t2",
+        "swing": SWING_CHICAGO,
+        # residential burglary from the location description; thefts from vehicles and retail theft from the description
+        "kinds": [("burglary_home", "fbi_code = '05' and (description = 'HOME INVASION' or location_description like 'RESIDEN%' "
+                                    "or location_description like '%APARTMENT%' or location_description in ('DRIVEWAY - RESIDENTIAL', "
+                                    "'COLLEGE / UNIVERSITY - RESIDENCE HALL', 'HOUSE', 'PORCH', 'YARD', 'COACH HOUSE', 'ROOMING HOUSE'))"),
+                  ("burglary_other", "fbi_code = '05'"),
+                  ("vehicle_theft", "fbi_code = '07'"),
+                  ("from_vehicle", "description in ('BURGLARY FROM MOTOR VEHICLE', 'THEFT FROM MOTOR VEHICLE')"),
+                  ("retail", "description = 'RETAIL THEFT'"),
+                  ("arson", "fbi_code = '09'")],
     },
 }
 
@@ -70,10 +120,12 @@ def month_add(year, month, delta):
     return idx // 12, idx % 12 + 1
 
 
-def windows(max_date):
-    """The latest 12 complete months of data, and the 12 before them, as [start, end) ISO dates."""
+def windows(max_date, lag=0):
+    """The latest 12 complete months of data, and the 12 before them, as [start, end) ISO dates; with `lag`, the same
+    two windows ending that many months earlier."""
     d = dt.date.fromisoformat(max_date[:10])
     y, m = (d.year, d.month) if d.day == calendar.monthrange(d.year, d.month)[1] else month_add(d.year, d.month, -1)
+    y, m = month_add(y, m, -lag)
     end = dt.date(*month_add(y, m, 1), 1)
     mid = dt.date(*month_add(y, m, -11), 1)
     start = dt.date(*month_add(y, m, -23), 1)
@@ -84,28 +136,68 @@ def _quoted(values):
     return ",".join("'" + v.replace("'", "''") + "'" for v in values)
 
 
-def _crime_cells(client, spec, start, end):
-    """Incident counts per grid cell and offence between two dates, counted by the source's own server."""
-    offences = spec["violent"] + spec["property"]
+# Kinds of property incident, kept per grid cell beside the property total (they add up to it). Which ones a city can
+# tell apart depends on what its police data record (CRIME[city]["kinds"]); one it cannot is left blank, not zero.
+# Anything matching none of a city's kinds is "theft_other" (in Philadelphia that includes retail theft).
+PROPERTY_KINDS = ["burglary_home", "burglary_other", "vehicle_theft", "from_vehicle", "retail", "theft_other", "arson"]
+OTHER_KIND = "theft_other"
+
+
+def kinds_held(spec):
+    """The property kinds a city's data separate (the catch-all "theft_other" always)."""
+    named = {k for k, _ in spec.get("kinds", [])}
+    return [k for k in PROPERTY_KINDS if k in named or k == OTHER_KIND]
+
+
+def kind_case(spec):
+    """The server-side expression that names each incident's property kind (first matching condition wins)."""
+    kinds = spec.get("kinds", [])
+    if not kinds:
+        return f"'{OTHER_KIND}'"
     if spec["kind"] == "carto":
-        sql = (f"select round({spec['lat']}::numeric*{CELL})/{CELL} la, round({spec['lon']}::numeric*{CELL})/{CELL} lo, "
-               f"{spec['offence']} o, count(*) n from {spec['table']} where {spec['date']} >= '{start}' and {spec['date']} < '{end}' "
-               f"and {spec['offence']} in ({_quoted(offences)}) and {spec['lat']} is not null group by 1,2,3")
-        yield from client.get_json(spec["url"], {"q": sql}).get("rows", [])
+        return "case " + " ".join(f"when {cond} then '{k}'" for k, cond in kinds) + f" else '{OTHER_KIND}' end"
+    return "case(" + ", ".join(f"{cond}, '{k}'" for k, cond in kinds) + f", true, '{OTHER_KIND}')"
+
+
+PAGE = 50000          # rows per request when reading counted cells
+
+
+def _crime_cells(client, spec, start, end):
+    """Incident counts per grid cell, offence and property kind (`k`, see kind_case; meaningless for violent offences)
+    between two dates, counted by the source's own server."""
+    offences = spec["violent"] + spec["property"]
+    case = kind_case(spec)
+    cell = cell_of(spec)
+    if spec["kind"] == "carto":
+        offset = 0
+        while True:
+            sql = (f"select round({spec['lat']}::numeric*{cell})/{cell} la, round({spec['lon']}::numeric*{cell})/{cell} lo, "
+                   f"{spec['offence']} o, {case} k, count(*) n from {spec['table']} where {spec['date']} >= '{start}' and {spec['date']} < '{end}' "
+                   f"and {spec['offence']} in ({_quoted(offences)}) and {spec['lat']} is not null group by 1,2,3,4 "
+                   f"order by 1,2,3,4 limit {PAGE} offset {offset}")
+            rows = client.get_json(spec["url"], {"q": sql})
+            rows = rows.get("rows") if isinstance(rows, dict) else None
+            if not isinstance(rows, list):
+                raise FetchError(f"{spec['table']}: unexpected response")
+            yield from rows
+            if len(rows) < PAGE:
+                break
+            offset += PAGE
         return
     for dataset in spec["datasets"]:
         offset = 0
         while True:
-            q = (f"select round({spec['lat']}*{CELL},0)/{CELL} as la, round({spec['lon']}*{CELL},0)/{CELL} as lo, {spec['offence']} as o, count(*) as n "
+            q = (f"select round({spec['lat']}*{cell},0)/{cell} as la, round({spec['lon']}*{cell},0)/{cell} as lo, {spec['offence']} as o, "
+                 f"{case} as k, count(*) as n "
                  f"where {spec['date']} >= '{start}' and {spec['date']} < '{end}' and {spec['offence']} in ({_quoted(offences)}) "
-                 f"and {spec['lat']} is not null group by la, lo, o order by la, lo, o limit 50000 offset {offset}")
+                 f"and {spec['lat']} is not null group by la, lo, o, k order by la, lo, o, k limit {PAGE} offset {offset}")
             rows = client.get_json(f"{spec['base']}/resource/{dataset}.json", {"$query": q})
             if not isinstance(rows, list):
                 raise FetchError(f"{dataset}: unexpected response {str(rows)[:200]}")
             yield from rows
-            if len(rows) < 50000:
+            if len(rows) < PAGE:
                 break
-            offset += 50000
+            offset += PAGE
 
 
 def _max_date(client, spec):
@@ -116,23 +208,57 @@ def _max_date(client, spec):
     return str(rows[0]["d"])
 
 
+CRIME_COLUMNS = ["violent_cur", "property_cur", "violent_prev", "property_prev", "change_cur", "change_prev"] + \
+    [f"{k}_{p}" for k in PROPERTY_KINDS for p in ("cur", "prev")]
+
+
+def property_kind(spec, row):
+    """The property kind of one counted row (None for a violent offence)."""
+    if row.get("o") in spec["violent"]:
+        return None
+    k = row.get("k")
+    return k if k in PROPERTY_KINDS and k in kinds_held(spec) else OTHER_KIND
+
+
 def harvest_crime(ctx, city, report):
+    """Incidents per grid cell: the latest 12 months and the 12 before (rates, map), and, for a city whose latest
+    months are still filling in (`lag`), all counted offences in the two 12-month windows the 1-year change uses."""
     spec = CRIME[city]
-    win = windows(_max_date(ctx.client, spec))
+    latest = _max_date(ctx.client, spec)
+    win = windows(latest)
+    lag = spec.get("lag", 0)
+    blank = dict.fromkeys(CRIME_COLUMNS, 0)
+    if not lag:
+        blank["change_cur"] = blank["change_prev"] = ""     # the change uses the two windows above
+    held = kinds_held(spec)
+    for k in PROPERTY_KINDS:
+        if k not in held:                                   # not told apart in this city's data: unknown, not zero
+            blank[f"{k}_cur"] = blank[f"{k}_prev"] = ""
     cells = {}
-    for period in ("cur", "prev"):
-        for row in _crime_cells(ctx.client, spec, *win[period]):
+    jobs = [("cur", win["cur"]), ("prev", win["prev"])]
+    if lag:
+        chg = windows(latest, lag)
+        jobs += [("change_cur", chg["cur"]), ("change_prev", chg["prev"])]
+    for period, (start, end) in jobs:
+        for row in _crime_cells(ctx.client, spec, start, end):
             la, lo, n = to_float(row.get("la")), to_float(row.get("lo")), to_int(row.get("n")) or 0
-            report["fetched"] += n
             if la is None or lo is None or not (24 < la < 50 and -125 < lo < -66):
-                report["rejected"]["no usable location"] = report["rejected"].get("no usable location", 0) + n
+                if period in ("cur", "prev"):
+                    report["fetched"] += n
+                    report["rejected"]["no usable location"] = report["rejected"].get("no usable location", 0) + n
                 continue
-            kind = "violent" if row.get("o") in spec["violent"] else "property"
-            cell = cells.setdefault(f"{la:.3f},{lo:.3f}", {"violent_cur": 0, "property_cur": 0, "violent_prev": 0, "property_prev": 0})
-            cell[f"{kind}_{period}"] += n
-            report["kept"] += n
-    ctx.store.write_lookup(f"{city}_crime", cells, ["violent_cur", "property_cur", "violent_prev", "property_prev"])
+            pkind = property_kind(spec, row)
+            kind = "violent" if pkind is None else "property"
+            cell = cells.setdefault(f"{la:.3f},{lo:.3f}", dict(blank))
+            cell[period if period.startswith("change") else f"{kind}_{period}"] += n
+            if pkind and period in ("cur", "prev"):
+                cell[f"{pkind}_{period}"] += n
+            if period in ("cur", "prev"):
+                report["fetched"] += n
+                report["kept"] += n
+    ctx.store.write_lookup(f"{city}_crime", cells, CRIME_COLUMNS)
     ctx.state["crime_through"] = win["through"]
+    ctx.state["crime_change_through"] = windows(latest, lag)["through"]
 
 
 def harvest_population(ctx, city, report):
@@ -509,12 +635,117 @@ def harvest_listings(ctx, city, report, cache):
     ctx.state["listings_month"] = month
 
 
+# ---- buyer attention by ZIP: Realtor.com Economic Research "hotness" history ----------------------------------------
+# One national monthly file (~380 MB): per ZIP, listing page views per property against the US (`demand_score` is that
+# figure rescaled; within a city their ranks agree exactly). Streamed and cut down to the cities' ZIPs as it is read.
+# The site shows the level, ranked within the city, as a neutral attribute (analysis/buyer-attention: a lasting ZIP
+# trait; not a grade, a weight or a forecast).
+ATTENTION_URL = "https://econdata.s3-us-west-2.amazonaws.com/Reports/Hotness/RDC_Inventory_Hotness_Metrics_Zip_History.csv"
+ATTENTION_MONTHS = 3      # the figure is the mean of the latest three months (a ZIP needs all three)
+# First three ZIP digits of each city's counties: wider than the city (it is the sales' own ZIPs that are mapped onto
+# areas), and the file names no county.
+ATTENTION_ZIP3 = {
+    "philadelphia": ("191",),
+    "nyc": ("100", "101", "102", "103", "104", "110", "111", "112", "113", "114", "116"),
+    "chicago": ("600", "601", "602", "603", "604", "605", "606", "607", "608"),
+}
+ATTENTION_COLUMNS = ["month", "demand", "views_vs_us", "months"]
+
+
+def parse_attention(lines, zip3, months=ATTENTION_MONTHS):
+    """The attention history as an iterable of text lines, cut down to ZIPs starting with one of `zip3` and to the
+    latest `months` months held for them. Only those months are kept while reading (memory stays small whatever the
+    file's order). Returns (month labels YYYY-MM, oldest first; {zip: {month: (demand_score, views vs US)}})."""
+    lines = iter(lines)
+    head = next(csv.reader([next(lines).strip("\ufeff\r\n")]))
+    col = {name.strip(): i for i, name in enumerate(head)}
+    mi, zi, di = col["month_date_yyyymm"], col["postal_code"], col["demand_score"]
+    vi = col.get("page_view_count_per_property_vs_us")
+    prefixes = tuple(zip3)
+    held = {}                      # month -> {zip: (demand, views)}
+    for line in lines:
+        # the ZIP is the second field: a cheap check before the line is parsed
+        comma = line.find(",")
+        field = line[comma + 1:line.find(",", comma + 1)] if comma >= 0 else ""
+        if field.isdigit() and not field.zfill(5).startswith(prefixes):
+            continue
+        row = next(csv.reader([line.rstrip("\r\n")]))
+        if len(row) <= max(mi, zi, di):
+            continue
+        z, m = row[zi].strip().zfill(5), row[mi].strip()
+        if not z.startswith(prefixes) or len(m) != 6 or not m.isdigit():
+            continue
+        demand = to_float(row[di])
+        if demand is None:
+            continue
+        month = f"{m[:4]}-{m[4:]}"
+        if month not in held:
+            if len(held) >= months and month < min(held):
+                continue
+            held[month] = {}
+            if len(held) > months:
+                del held[min(held)]
+        held[month][z] = (demand, to_float(row[vi]) if vi is not None and vi < len(row) else None)
+    labels = sorted(held)
+    out = {}
+    for month in labels:
+        for z, v in held[month].items():
+            out.setdefault(z, {})[month] = v
+    return labels, out
+
+
+def attention_rows(labels, parsed, zip3):
+    """Lookup rows for one city: ZIPs with a figure in every one of the latest months, and their mean."""
+    if not labels:
+        return None, {}
+    month = labels[-1]
+    rows = {}
+    for z, by_month in parsed.items():
+        if not z.startswith(tuple(zip3)) or any(m not in by_month for m in labels):
+            continue
+        demand = [by_month[m][0] for m in labels]
+        views = [by_month[m][1] for m in labels]
+        rows[z] = {"month": month, "demand": round(sum(demand) / len(demand), 3),
+                   "views_vs_us": round(sum(views) / len(views), 4) if all(v is not None for v in views) else "",
+                   "months": len(labels)}
+    return month, rows
+
+
+def harvest_attention(ctx, city, report, cache):
+    """Buyer attention by ZIP from Realtor.com Economic Research (monthly). A HEAD request first: when the file has
+    not changed since the last pull and the lookup is held, nothing is downloaded. The file is read once per run for
+    every city, streamed line by line and never held whole."""
+    name = f"{city}_attention"
+    if "version" not in cache:
+        h = ctx.client.head(ATTENTION_URL)
+        cache["version"] = h.get("etag") or h.get("last-modified") or ""
+    version = cache["version"]
+    if version and version == ctx.state.get("attention_version") and ctx.store.read_lookup(name) and not ctx.full:
+        report["skipped"] = "unchanged since the last pull"
+        return
+    if "parsed" not in cache:
+        every = tuple(p for prefixes in ATTENTION_ZIP3.values() for p in prefixes)
+        cache["parsed"] = ctx.client.get_lines(ATTENTION_URL, lambda lines: parse_attention(lines, every))
+    labels, parsed = cache["parsed"]
+    month, rows = attention_rows(labels, parsed, ATTENTION_ZIP3[city])
+    report["fetched"] = sum(1 for z in parsed if z.startswith(ATTENTION_ZIP3[city]))
+    report["kept"] = len(rows)
+    if report["fetched"] > len(rows):
+        report["rejected"]["not in all of the latest three months"] = report["fetched"] - len(rows)
+    if not rows:
+        raise FetchError("no buyer-attention figures for this city's ZIP codes")
+    ctx.store.write_lookup(name, rows, ATTENTION_COLUMNS)
+    ctx.state["attention_version"] = version
+    ctx.state["attention_month"] = month
+
+
 def harvest_boundaries(ctx, city, report):
-    """Neighbourhood outlines, for cities whose sales files do not name the neighbourhood."""
+    """Official area outlines: they place sales where the sales files do not name the neighbourhood (Philadelphia),
+    and they decide which area each resident and incident counts in (Philadelphia, Chicago)."""
     spec = CITIES_BOUNDARIES.get(city)
     path = ctx.store.boundary_path(city)
     if not spec:
-        report["skipped"] = "sales already carry a neighbourhood"
+        report["skipped"] = "no official outlines for this city's areas"
         return
     if os.path.exists(path) and not ctx.full:
         report["skipped"] = "boundaries already held"
@@ -525,6 +756,82 @@ def harvest_boundaries(ctx, city, report):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
         f.write(body)
+
+
+# ---- jobs by census block: Census LEHD LODES Workplace Area Characteristics -----------------------------------------
+# Not part of the build (owner decision 2026-11-30): the property figure is per residents only, so harvest() no longer
+# runs this and production makes no LODES request. Kept for the analysis that tested residents plus workers
+# (analysis/property-v2). All jobs (segment S000, job type JT00), total jobs (C000) only, per 2020 census block, at the block's internal point from the LODES geography crosswalk. No other column is
+# kept (the files also hold breakdowns by worker characteristics; the site carries no demographic data).
+LODES = "https://lehd.ces.census.gov/data/lodes/LODES8/{st}/"
+LODES_STATE = {"philadelphia": "pa", "nyc": "ny", "chicago": "il"}
+JOBS_COLUMNS = ["lat", "lon", "jobs", "year"]
+
+
+def _gunzip_text(body):
+    return (gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body).decode("utf-8")
+
+
+def parse_wac(text):
+    """{block: total jobs} from a LODES WAC file (w_geocode, C000; every other column is ignored)."""
+    rows = csv.reader(io.StringIO(text))
+    head = next(rows)
+    gi, ji = head.index("w_geocode"), head.index("C000")
+    return {r[gi]: int(r[ji]) for r in rows if r and int(r[ji]) > 0}
+
+
+def parse_xwalk(text, blocks):
+    """{block: (lat, lon)} for the wanted blocks from a LODES geography crosswalk (tabblk2020, blklatdd, blklondd)."""
+    rows = csv.reader(io.StringIO(text))
+    head = next(rows)
+    bi, la, lo = head.index("tabblk2020"), head.index("blklatdd"), head.index("blklondd")
+    return {r[bi]: (float(r[la]), float(r[lo])) for r in rows if r and r[bi] in blocks}
+
+
+def jobs_rows(city, jobs, points, year):
+    """The lookup rows for one city: blocks in its counties with jobs and a point. Block GEOIDs start with the county."""
+    prefixes = tuple(s + c for s, c in COUNTIES[city]["fips"])
+    return {b: {"lat": round(points[b][0], 6), "lon": round(points[b][1], 6), "jobs": n, "year": year}
+            for b, n in jobs.items() if b.startswith(prefixes) and b in points}
+
+
+def harvest_jobs(ctx, city, report, cache):
+    """Total jobs per census block for the city's counties, from the latest LODES year published (looked for at most
+    monthly; the release is yearly). One WAC file and one crosswalk per state, read once per run."""
+    name = f"{city}_jobs"
+    checked = ctx.state.get("jobs_checked")
+    if ctx.store.read_lookup(name) and not ctx.full and checked and (ctx.today - dt.date.fromisoformat(checked)).days < ACS_REFRESH_DAYS:
+        report["skipped"] = f"checked {checked}; published yearly"
+        return
+    st = LODES_STATE[city]
+    base = LODES.format(st=st)
+    key = f"lodes_{st}"
+    if key not in cache:
+        year = None
+        for y in range(ctx.today.year - 1, ctx.today.year - 6, -1):
+            try:
+                ctx.client.head(f"{base}wac/{st}_wac_S000_JT00_{y}.csv.gz")
+                year = y
+                break
+            except FetchError:
+                continue
+        if year is None:
+            raise FetchError("no LODES WAC year answered")
+        if year == ctx.state.get("jobs_year") and ctx.store.read_lookup(name) and not ctx.full:
+            ctx.state["jobs_checked"] = ctx.today.isoformat()
+            report["skipped"] = f"LODES {year} unchanged"
+            return
+        jobs = parse_wac(_gunzip_text(ctx.client.get_bytes(f"{base}wac/{st}_wac_S000_JT00_{year}.csv.gz")))
+        points = parse_xwalk(_gunzip_text(ctx.client.get_bytes(f"{base}{st}_xwalk.csv.gz")), jobs)
+        cache[key] = (year, jobs, points)
+    year, jobs, points = cache[key]
+    rows = jobs_rows(city, jobs, points, year)
+    report["fetched"] = len(rows)
+    report["kept"] = len(rows)
+    if not rows:
+        raise FetchError("no jobs for this city's counties")
+    ctx.store.write_lookup(name, rows, JOBS_COLUMNS)
+    ctx.state.update(jobs_year=year, jobs_checked=ctx.today.isoformat())
 
 
 def harvest(ctx, city, cache):
@@ -538,6 +845,8 @@ def harvest(ctx, city, cache):
         ("Small Area Fair Market Rents by ZIP code", "U.S. Department of Housing and Urban Development (HUD USER)",
          lambda r: harvest_safmr(ctx, city, r)),
         ("Listings by ZIP code", "Zillow Research", lambda r: harvest_listings(ctx, city, r, cache.setdefault("listings", {}))),
+        ("Buyer attention by ZIP code", "Realtor.com® Economic Research",
+         lambda r: harvest_attention(ctx, city, r, cache.setdefault("attention", {}))),
         ("Neighborhood boundaries", "City open data (GeoJSON)", lambda r: harvest_boundaries(ctx, city, r)),
     ]
     # property characteristics and assessment history for the price-drivers model (each skipped while current)

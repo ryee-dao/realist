@@ -4,6 +4,8 @@ The engine trades speed for consistency. Every request is spaced out per host,
 transient failures are retried with exponential backoff, and a response only
 counts once it parses as JSON.
 """
+import gzip
+import io
 import json
 import os
 import random
@@ -58,6 +60,18 @@ def _read_capped(resp, gzipped, limit=MAX_BODY):
     return body
 
 
+def _stream_lines(resp, stats, limit=MAX_BODY):
+    """Decoded text lines of a response (gunzipped as it arrives when the server compressed it), counted in `stats`."""
+    raw = gzip.GzipFile(fileobj=resp) if resp.headers.get("Content-Encoding") == "gzip" else resp
+    seen = 0
+    for line in io.TextIOWrapper(raw, encoding="utf-8", errors="replace", newline=""):
+        seen += len(line)
+        if seen > limit:
+            raise FetchError("response exceeds the size limit")
+        yield line
+    stats["bytes"] += seen
+
+
 class FetchError(RuntimeError):
     pass
 
@@ -82,11 +96,16 @@ class Client:
     def get_bytes(self, url):
         return self._get(url, {}, lambda body: body)
 
+    def get_lines(self, url, consume):
+        """A large text file read line by line, never held whole: `consume(lines)` gets an iterator of decoded lines
+        and its result is returned. A failure part-way is retried from the start, like any other request."""
+        return self._get(url, {}, None, consume=consume)
+
     def head(self, url):
         """Response headers only (for Last-Modified / ETag change checks on large files)."""
         return self._get(url, {}, None, method="HEAD")
 
-    def _get(self, url, params, parse, method="GET", headers=None):
+    def _get(self, url, params, parse, method="GET", headers=None, consume=None):
         full = url + ("?" + urllib.parse.urlencode(params) if params else "")
         host = urllib.parse.urlsplit(url).netloc
         extra, headers = headers or {}, {"User-Agent": "realist-engine/2.0", "Accept-Encoding": "gzip"}
@@ -101,6 +120,10 @@ class Client:
             try:
                 req = urllib.request.Request(full, headers=headers, method=method)
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    if consume is not None:
+                        result = consume(_stream_lines(resp, self.stats))
+                        self._last[host] = time.monotonic()
+                        return result
                     if parse is None:
                         self._last[host] = time.monotonic()
                         return {k.lower(): v for k, v in resp.headers.items()}

@@ -20,3 +20,30 @@
 .misses li span { grid-column: 1; color: var(--text-2); font-size: 12.5px; }
 .misses li em { grid-column: 2; grid-row: 1 / 3; align-self: center; font-style: normal; color: var(--text); }
 .misses .footnote { margin-top: 8px; }
+/* What photos tell us: before/after line, clear effects as bars, the rest folded away */
+.photo-gain { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 12px; color: var(--text-2); }
+.photo-gain b { font: 700 20px var(--font); color: var(--text); }
+.photo-gain b.after { color: var(--brand-ink); }
+.photo-gain .muted { font-size: 12.5px; }
+.photo-lead { margin: 0 0 4px; color: var(--muted); font-size: 12.5px; }
+/* parts of a photo finding (e.g. the kinds of "Other damage"): indented, smaller, lighter sub-bars */
+.chart .eff-label.child { fill: var(--text-2); font: 400 11.5px var(--font); }
+.chart .eff-value.child { font-size: 10.5px; }
+.chart .eff-bar.child { fill: var(--series-1); fill-opacity: 0.6; }
+.chart .eff-part.faint .eff-bar.child { fill-opacity: 0.3; }
+.chart .eff-ci.child line { stroke-width: 1.2; }
+.chart .eff-part.faint .eff-ci line { stroke: var(--muted); }
+.chart .eff-part.faint .eff-value, .chart .eff-part.faint .eff-label { fill: var(--muted); }
+.chart .eff-branch { fill: none; stroke: var(--line); stroke-width: 1.2; }
+.photo-gain .photo-gain-note { flex-basis: 100%; font-size: 12px; }
+/* tooltips stay inside the chart on phones: wrap instead of running off the edge */
+.eff-chart .tooltip { max-width: min(250px, 100%); white-space: normal; }
+.eff-chart .tooltip-row b { text-align: right; }
+/* the range crosses zero: bar, whisker and value drawn muted */
+.chart .eff-row.faint .eff-bar, .chart .eff-row.faint .eff-dot { fill-opacity: 0.3; }
+.chart .eff-row.faint .eff-ci line { stroke: var(--muted); }
+.chart .eff-row.faint .eff-value { fill: var(--muted); }
+.chart .eff-row.faint .eff-sub { fill: var(--muted); }
+.chart .eff-band { fill: var(--series-1); fill-opacity: 0.45; stroke: var(--series-1); stroke-width: 1; }
+.drivers-accuracy { margin: 6px 0 0; max-width: 80ch; padding-left: 15px; font-size: 14px; }
+.drivers-accuracy .drivers-level { display: block; font-size: 12px; }

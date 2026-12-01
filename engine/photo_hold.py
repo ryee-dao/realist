@@ -334,6 +334,9 @@ def check_published(*roots, stores=(), hold_root=HOLD_DIR):
     - no file byte-identical to a held photo.
     For ``stores`` also: no JSON mentions a publisher photo URL ("photoUrls" or an http(s) image link). The
     harvester's own listing snapshots carry photo URLs by design and are not checked for them.
+    Descriptions: a publisher's description text (a string-valued "description" field) may appear only in a published
+    ``<city>/listing-detail/*.json`` file; anywhere else in ``roots`` or in ``stores`` it is a problem, and a
+    listing-detail file must not carry a photo URL either.
     """
     held = set()
     hold_root = Path(hold_root)
@@ -359,11 +362,27 @@ def check_published(*roots, stores=(), hold_root=HOLD_DIR):
                     problems.append(f"{root}/{rel}: larger than a defect crop")
                 if held and hashlib.sha256(f.read_bytes()).hexdigest() in held:
                     problems.append(f"{root}/{rel}: identical to a held photo")
-            if root in store_roots and f.suffix == ".json" and f.stat().st_size < 50_000_000:
+            if f.suffix == ".json" and f.stat().st_size < 50_000_000:
                 text = f.read_text(errors="replace")
-                if '"photoUrls"' in text or _has_image_url(text):
+                detail = root not in store_roots and _is_detail(rel)
+                if (root in store_roots or detail) and ('"photoUrls"' in text or _has_image_url(text)):
                     problems.append(f"{root}/{rel}: contains publisher photo URLs")
+                if _DESCRIPTION.search(text) and not detail and not _is_snapshot(rel, root in store_roots):
+                    problems.append(f"{root}/{rel}: publisher description outside a listing-detail file")
     return problems
+
+
+_DESCRIPTION = re.compile(r'"description"\s*:\s*"')
+
+
+def _is_detail(rel):
+    parts = rel.split("/")
+    return len(parts) == 3 and parts[1] == "listing-detail" and parts[2].endswith(".json")
+
+
+def _is_snapshot(rel, in_store):
+    """The harvester's own raw snapshots (never published: the pipeline deletes them from the site folder first)."""
+    return not in_store and rel.split("/")[-1] in ("listings.json", "new-listings.json")
 
 
 def _has_image_url(text):

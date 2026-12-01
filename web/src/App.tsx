@@ -13,6 +13,7 @@ const PAGES = {
   areas: () => import('./pages/Areas'),
   sold: () => import('./pages/Sold'),
   about: () => import('./pages/About'),
+  methods: () => import('./pages/Methods'),
   listings: () => import('./pages/NewListings'),
   compare: () => import('./pages/Compare'),
   find: () => import('./pages/Screener'),
@@ -26,6 +27,7 @@ const Drivers = lazy(PAGES.drivers)
 const AreasPage = lazy(PAGES.areas)
 const SoldPage = lazy(PAGES.sold)
 const About = lazy(PAGES.about)
+const Methods = lazy(PAGES.methods)
 const NewListings = lazy(PAGES.listings)
 const ComparePage = lazy(PAGES.compare)
 const ScreenerPage = lazy(PAGES.find)
@@ -34,7 +36,7 @@ const Explore = lazy(PAGES.explore)
 // The page being opened starts downloading alongside the app and index.json, not after them.
 {
   const at = window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean)
-  const first = at[0] === 'engine' || at[0] === 'pipeline' ? 'pipeline' : at[0] === 'about' ? at[0] : at[1] ?? 'find'
+  const first = at[0] === 'engine' || at[0] === 'pipeline' ? 'pipeline' : at[0] === 'about' || at[0] === 'methods' ? at[0] : at[1] ?? 'find'
   preload(first === 'sales' ? 'sold' : first)
 }
 
@@ -48,6 +50,7 @@ const ICON: Record<string, string> = {
   compare: 'M12 3v18M4 6h5v12H4zM15 6h5v12h-5z',
   drivers: 'M4 6h10M4 12h16M4 18h6',
   explore: 'M4 17l5-5-5-5M12 19h8',
+  methods: 'M9 4h6M10 4v6l-5 9a1.500 1.500 0 001.300 2.200h11.400A1.500 1.500 0 0019 19l-5-9V4M7.500 15h9',
   about: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 16v-5M12 8h.01',
 }
 
@@ -65,7 +68,7 @@ const CITY_PAGES = ['find', 'areas', 'listings', 'compare', 'market', 'sold', 'd
 const ALIAS: Record<string, string> = { sales: 'sold' }
 const MAIN = [['find', 'Find areas'], ['listings', 'New listings']]
 const RESEARCH = [['areas', 'Neighborhoods'], ['compare', 'Crime'], ['explore', 'Explore']]
-const DATA = [['market', 'Market'], ['sold', 'Sold prices'], ['drivers', 'Price drivers']]
+const DATA = [['market', 'Market'], ['sold', 'Sold prices'], ['drivers', 'Price drivers'], ['methods', 'Methods']]
 const LABEL: Record<string, string> = Object.fromEntries([...MAIN, ...RESEARCH, ...DATA, ['pipeline', 'Data Engine'], ['about', 'About']])
 
 export default function App() {
@@ -79,13 +82,13 @@ export default function App() {
   const cities = index?.cities ?? []
   const city: City | undefined = cities.find((c) => c.id === route.city) ?? cities[0]
   const asked = ALIAS[route.page] ?? route.page
-  const global = asked === 'about' || (route.city === null && asked === 'pipeline')
+  const global = asked === 'about' || asked === 'methods' || (route.city === null && asked === 'pipeline')
   const page = global ? asked : CITY_PAGES.includes(asked) ? asked : 'find'
   const last = status?.last
   const warnings = last?.checks.filter((c) => c.status === 'warn').length ?? 0
   const noun = city?.areaNoun.toLowerCase() ?? 'area'
   const title = { market: 'housing market', drivers: 'price drivers', areas: `by ${noun}`, sold: `sold prices by ${noun}`, explore: 'sales explorer', listings: 'new listings', compare: 'reported incidents', find: 'area finder' }[page] ?? ''
-  const href = (id: string) => (id === 'pipeline' ? '#/engine' : id === 'about' ? '#/about' : `#/${city?.id ?? ''}/${id}`)
+  const href = (id: string) => (id === 'pipeline' ? '#/engine' : id === 'about' || id === 'methods' ? `#/${id}` : `#/${city?.id ?? ''}/${id}`)
   const item = ([id, label]: string[]) => <Item key={id} id={id} label={label} href={href(id)} on={page === id} />
   const inMore = !MAIN.some(([id]) => id === page)
 
@@ -147,9 +150,11 @@ export default function App() {
           <>
             <nav className="ticker" aria-label="City">
               {cities.map((c) => (
-                <a key={c.id} href={`#/${c.id}/${page}`} className={c.id === city.id ? 'on' : ''} aria-current={c.id === city.id ? 'true' : undefined}>
+                <a key={c.id} href={`#/${c.id}/${page}`} className={c.id === city.id ? 'on' : ''} aria-current={c.id === city.id ? 'true' : undefined}
+                  title={`${c.name}: median sale price, last 12 months, and its change on the 12 months before`}>
                   <small>{c.name}</small>
-                  <b>{usd(c.kpi.median)}<em>{c.kpi.medianYoY == null ? '' : `${c.kpi.medianYoY > 0 ? '▲' : '▼'} ${pct(Math.abs(c.kpi.medianYoY)).replace('+', '')}`}</em></b>
+                  {/* the 12-month median and its 12-month change: the figures Areas and Market use */}
+                  <b>{usd(c.kpi.median12)}<em>{c.kpi.median12YoY == null ? '' : `${c.kpi.median12YoY > 0 ? '▲' : '▼'} ${pct(Math.abs(c.kpi.median12YoY)).replace('+', '')}`}</em></b>
                   <Sparkline values={c.spark} width={88} height={30} />
                 </a>
               ))}
@@ -159,8 +164,9 @@ export default function App() {
                 {/* New listings puts its result count beside the heading, outside the h1 so the count arriving later does
                     not repaint the heading (the row takes the h1's type so the two sit on one line as before). */}
                 {page === 'listings' ? <div className="title-row"><h1>{city.name} {title}</h1></div> : <h1>{city.name} {title}</h1>}
-                {page !== 'listings' && <p className="muted">
-                  {city.rows.toLocaleString('en-US')} recorded home sales since {city.firstSale.slice(0, 4)}. Statistics run through {monthLabel(city.through)}, the latest month with complete public records.
+                {page === 'compare' ? <p className="muted">Police-recorded incidents</p>
+                  : page !== 'listings' && <p className="muted">
+                  {city.rows.toLocaleString('en-US')} recorded home sales since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}
                 </p>}
               </div>
             </div>
@@ -176,12 +182,12 @@ export default function App() {
         )}
         {index && status && page === 'pipeline' && global && <Pipeline index={index} status={status} />}
         {page === 'about' && <About />}
+        {page === 'methods' && <Methods />}
         </Suspense>
 
         <footer className="footer">
           <span className="footer-note">
-            Built from open public records and public listings. Figures, estimates and photo findings are automated and can be wrong.
-            For research only: not an appraisal, inspection, or legal or financial advice. Confirm anything important with the original source or a professional.
+            <b>Public records and listings, analysed. Not an appraisal or financial advice — check the facts before you buy.</b>{' '}
             Corrections or removals: <a href={`mailto:${site.email}`}>{site.email}</a>
           </span>
           <span>Built by <a href={site.authorUrl} target="_blank" rel="noopener noreferrer">{site.author}</a></span>

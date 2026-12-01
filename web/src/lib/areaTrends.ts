@@ -12,6 +12,7 @@ export interface AreaSeries {
     ppsfN: number[]
     kpi: {
       sales12: number; salesBefore: number; salesYoY: number | null; median12: number | null; medianYoY: number | null
+      medianYoYWhy?: 'few' | 'mix' | 'similar' | null     // engine/price_why.py
       ppsf12: number | null; ppsfN12: number; ppsfYoY: number | null; p25: number | null; p75: number | null
       /** figures resting on few sales: shown, with a warning marker */
       few: { median: boolean; medianYoY: boolean; ppsf: boolean; ppsfYoY: boolean; salesYoY: boolean; range: boolean }

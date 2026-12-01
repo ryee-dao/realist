@@ -62,7 +62,7 @@ STATE = {"publishers": {
                         "failures": 1, "coolUntil": None, "lastError": "no listings dated in the last 7 days"},
 }}
 TAGS = {"listings": [{"url": "https://www.movoto.com/gone-1/", "address": "9 Omega St", "date": "2026-11-15", "price": 150000,
-                      "source": "Movoto", "photos": [PHOTO], "description": "text"}]}
+                      "source": "Movoto", "photos": [PHOTO]}]}
 
 
 class ListingsIntakeTest(unittest.TestCase):

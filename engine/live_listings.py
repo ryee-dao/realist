@@ -22,21 +22,31 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from .listing_sources import atproperties, coldwell_banker, everyhome, movoto, northrop, onekey, trulia, urban, weichert
+from .listing_sources import atproperties, coldwell_banker, compass, everyhome, movoto, northrop, onekey, trulia, urban, weichert
 from .listing_sources.browser import browser_loader
 from .listing_sources.pages import CITIES, Blocked, InactiveListing, fetch, valid_price, zip_of
 
 PROVIDERS = {"movoto": movoto, "weichert": weichert, "coldwell_banker": coldwell_banker, "everyhome": everyhome,
-             "atproperties": atproperties, "onekey": onekey, "trulia": trulia, "northrop": northrop, "urban": urban}
+             "atproperties": atproperties, "onekey": onekey, "trulia": trulia, "northrop": northrop, "urban": urban,
+             "compass": compass}
 # Paused for direct HTTP. Trulia is eligible when the browser transport is selected.
 PAUSED = {"trulia": "answered HTTP 403 to every search page in November 2026"}
 PAGE_LIMIT = 8
 PROPERTY_LIMIT = 16
+MODES = ("for_sale", "sold", "rent")
+# The four scheduled harvests rotate the data type as well as the publisher. A source that has not grown a mode
+# yet simply keeps serving for_sale, so the schedule never goes empty.
+MODE_BY_HOUR = {0: "for_sale", 12: "for_sale", 16: "sold", 20: "rent"}
 WINDOW_DAYS = 7
 KEEP_DAYS = 180     # the merged file keeps a home until its list date is this old (or a publisher says it is off the market)
 SLIM_DAYS = 30      # past this age a kept home drops its photo URLs and per-publisher copies of the description
-COOL_DOWN_DAYS = (1, 3, 7)  # after the first, second and every later consecutive refusal
+COOL_DOWN_HOURS = (12, 24, 72, 168)  # per job/site, after the first, second and later consecutive refusals
+COOL_DOWN_DAYS = (1, 3, 7)  # kept for the sold-photo readers, which still back off in days
 ATTENTION_FAILURES = 3
+# On a field conflict, the more authoritative source wins. MLS-backed feeds rank above portals, portals above
+# single-brokerage sites. Missing fields are always filled from any source.
+SOURCE_CONFIDENCE = {"onekey": 4, "atproperties": 4, "coldwell_banker": 3, "weichert": 3,
+                     "movoto": 2, "trulia": 2, "compass": 2, "everyhome": 1, "northrop": 1, "urban": 1}
 FACT_FIELDS = ("beds", "baths", "sqft", "type", "lat", "lon", "zip")
 DETAIL_FIELDS = ("description", "photos") + FACT_FIELDS
 ENTRY_FIELDS = ("url", "address", "date", "price", "source", "photos", "description", "summary", "broker") + FACT_FIELDS
@@ -48,12 +58,116 @@ def window(city, now):
     return (today - timedelta(days=WINDOW_DAYS - 1)).isoformat(), today.isoformat()
 
 
-def read_properties(source, links, now, load, pause):
+def source_modes(source):
+    return tuple(getattr(source, "MODES", ("for_sale",)))
+
+
+def scheduled_mode(now):
+    """The data type for this run: for-sale twice a day, then sold and rentals."""
+    return MODE_BY_HOUR.get(now.astimezone(timezone.utc).hour, "for_sale")
+
+
+def source_search_url(source, city, number, mode):
+    if getattr(source, "MODE_AWARE", False):
+        return source.search_url(city, number, mode)
+    return source.search_url(city, number)
+
+
+def source_api_url(source, city, number, mode):
+    if getattr(source, "MODE_AWARE", False):
+        return source.api_url(city, number, mode)
+    return source.api_url(city, number)
+
+
+def source_detail_api_url(source, url, mode):
+    if getattr(source, "MODE_AWARE", False):
+        return source.detail_api_url(url, mode)
+    return source.detail_api_url(url)
+
+
+def source_detail_json(source, payload, url, mode):
+    if getattr(source, "MODE_AWARE", False):
+        return source.detail_json(payload, url, mode)
+    return source.detail_json(payload, url)
+
+
+def source_search(source, page, city, zone, mode):
+    if getattr(source, "MODE_AWARE", False):
+        return source.search(page, city, zone, mode)
+    return source.search(page, city, zone)
+
+
+def source_detail(source, page, url, mode):
+    if getattr(source, "MODE_AWARE", False):
+        return source.detail(page, url, mode)
+    return source.detail(page, url)
+
+
+def source_api_headers(source, page, city, number, mode):
+    if not hasattr(source, "api_headers"):
+        return None
+    if getattr(source, "MODE_AWARE", False):
+        return source.api_headers(page, city, number, mode)
+    return source.api_headers(page, city, number)
+
+
+def source_api_body(source, city, number, mode):
+    if not hasattr(source, "api_body"):
+        return None
+    if getattr(source, "MODE_AWARE", False):
+        return source.api_body(city, number, mode)
+    return source.api_body(city, number)
+
+
+def check_robots(robots, url):
+    if robots is not None and not robots.allowed(url):
+        raise ValueError(f"robots.txt disallows {url}")
+
+
+def day_counts(rows):
+    counts = {}
+    for row in rows:
+        day = row.get("date")
+        if isinstance(day, str):
+            counts[day] = counts.get(day, 0) + 1
+    return counts
+
+
+def stop_day_for(record):
+    """The older of the two most recent complete days; None until two days have settled."""
+    complete = sorted(day for day, entry in (record.get("days") or {}).items()
+                      if isinstance(entry, dict) and entry.get("complete"))
+    return complete[-2] if len(complete) >= 2 else None
+
+
+def update_days(record, candidate, city, now):
+    """Remember how many rows each day produced. A day is complete after two reads with the same count."""
+    _, today = window(city, now)
+    days = record.setdefault("days", {})
+    for day, count in (candidate.get("days") or {}).items():
+        entry = days.setdefault(day, {"count": 0, "stable": 0, "complete": False})
+        if entry.get("count") == count:
+            entry["stable"] = entry.get("stable", 0) + 1
+        else:
+            entry["stable"] = 0
+            entry["complete"] = False   # a changed count reopens the day
+        entry["count"] = count
+        entry["checkedAt"] = now.isoformat()
+        if day < today and entry["stable"] >= 1:
+            entry["complete"] = True
+    cutoff = (now - timedelta(days=30)).date().isoformat()
+    for day in list(days):
+        if day < cutoff:
+            del days[day]
+
+
+def read_properties(source, links, now, load, pause, robots=None):
     """Rows from property pages (publishers that publish the list date only there), and the error that stopped them."""
     rows = []
     for url in links[:PROPERTY_LIMIT]:
         pause(getattr(source, "REQUEST_INTERVAL", 1))
         try:
+            check_robots(robots, url)
             row = source.property_row(load(url), url)
         except SOURCE_ERRORS as exc:
             print(f"{source.NAME} property page unavailable: {exc}", file=sys.stderr)
@@ -66,43 +180,110 @@ def read_properties(source, links, now, load, pause):
     return rows, None
 
 
-def read_source(source, city, now, load, pause):
+def read_api(source, city, now, load, pause, mode):
+    """Rows from the publisher's own JSON endpoint, called inside the browser session.
+
+    An adapter opts in with API=True, api_url(city, number) and search_json(payload, city, zone); MODE_AWARE=True
+    adds the mode argument to search_url/api_url/search_json. The page parser stays the fallback."""
     zone = ZoneInfo(CITIES[city][2])
     earliest, today = window(city, now)
     limit = min(getattr(source, "MAX_PAGES", PAGE_LIMIT), PAGE_LIMIT)
-    rows, pages, error = {}, 0, None
+    rows, pages, days = {}, 0, {}
+    skipped = {"date": 0, "price": 0}
+    partial = getattr(source, "SAMPLE", False)
+    search_page = source_search_url(source, city, 1, mode)
+    page = load(search_page)   # mint the session and read the page's CSRF/site-context metadata
+    if hasattr(load, "wait") and getattr(source, "API_WAIT_MS", 0):
+        load.wait(source.API_WAIT_MS)
+    url = source_api_url(source, city, 1, mode)
+    for number in range(1, limit + 1):
+        payload = load.json(url, page_url=search_page, method=getattr(source, "API_METHOD", "GET"),
+                            headers=source_api_headers(source, page, city, number, mode),
+                            body=source_api_body(source, city, number, mode))
+        candidates = (source.search_json(payload, city, zone, mode)
+                      if getattr(source, "MODE_AWARE", False) else source.search_json(payload, city, zone))
+        pages += 1
+        days.update(day_counts(candidates))
+        for row in candidates:
+            day = row.get("date")
+            if day and not earliest <= day <= today:
+                skipped["date"] += 1
+            elif not valid_price(row.get("price")):
+                skipped["price"] += 1
+            else:
+                if not day:
+                    row["dateUnknown"] = True
+                rows.setdefault(row["url"], row)
+        next_url = source_api_url(source, city, number + 1, mode)
+        if next_url is None or next_url == url:
+            break
+        if number == limit:
+            partial = True
+            break
+        url = next_url
+        pause(1)
+    return {"source": source.NAME, "pages": pages, "partial": partial, "interrupted": False, "error": None,
+            "skipped": skipped, "transport": "api", "days": days,
+            "rows": sorted(rows.values(), key=lambda r: r.get("date") or "", reverse=True)}
+
+
+def read_source(source, city, now, load, pause, mode="for_sale", robots=None, stop_day=None):
+    zone = ZoneInfo(CITIES[city][2])
+    earliest, today = window(city, now)
+    limit = min(getattr(source, "MAX_PAGES", PAGE_LIMIT), PAGE_LIMIT)
+    rows, pages, error, days = {}, 0, None, {}
     skipped = {"date": 0, "price": 0}   # rows read but not kept: listed outside the window, or no usable price
     partial, interrupted = getattr(source, "SAMPLE", False), False
-    url = source.search_url(city, 1)
+    if (getattr(source, "API", False) and hasattr(load, "json") and hasattr(source, "api_url")
+            and hasattr(source, "search_json")):
+        try:
+            check_robots(robots, source_search_url(source, city, 1, mode))
+            check_robots(robots, source_api_url(source, city, 1, mode))
+            return read_api(source, city, now, load, pause, mode)
+        except SOURCE_ERRORS as exc:
+            if not hasattr(source, "search"):
+                raise   # API-only publisher: there is no page parser to fall back to
+            print(f"{city}: {source.NAME} API unavailable, falling back to pages: {exc}", file=sys.stderr)
+    url = source_search_url(source, city, 1, mode)
     for number in range(1, limit + 1):
         links = None
         try:
+            check_robots(robots, url)
             page = load(url)
             if hasattr(source, "detail_links"):
                 links = list(dict.fromkeys(source.detail_links(page, city)))
-                candidates, error = read_properties(source, links, now, load, pause)
+                candidates, error = read_properties(source, links, now, load, pause, robots)
             else:
-                candidates = source.search(page, city, zone)
+                candidates = source_search(source, page, city, zone, mode)
         except SOURCE_ERRORS as exc:
             if not pages:
                 raise
             print(f"{city}: {source.NAME} page {number}: {exc}", file=sys.stderr)
             error, candidates = exc, []
         pages += 1
+        days.update(day_counts(candidates))
         for row in candidates:
-            if not earliest <= row["date"] <= today:
+            day = row.get("date")
+            if day and not earliest <= day <= today:
                 skipped["date"] += 1
-            elif not valid_price(row["price"]):
+            elif not valid_price(row.get("price")):
                 skipped["price"] += 1
             else:
+                if not day:
+                    row["dateUnknown"] = True
                 rows.setdefault(row["url"], row)
         if error is not None:
             interrupted = partial = True
             break
+        if getattr(source, "DATE_ORDERED", False) and candidates:
+            page_dates = [r.get("date") for r in candidates if isinstance(r.get("date"), str)]
+            # Newest-first pages: past the window, or past the older of two settled days, there is nothing new.
+            if page_dates and (max(page_dates) < earliest or (stop_day and min(page_dates) < stop_day)):
+                break
         if links:  # one results page with listings is sampled through its property pages
             partial = True
             break
-        next_url = source.search_url(city, number + 1)
+        next_url = source_search_url(source, city, number + 1, mode)
         if next_url is None or next_url == url:
             break
         if getattr(source, "LINKED_PAGES", True) and next_url not in page.links and urlsplit(next_url).path not in page.links:
@@ -113,26 +294,53 @@ def read_source(source, city, now, load, pause):
         url = next_url
         pause(1)
     return {"source": source.NAME, "pages": pages, "partial": partial, "interrupted": interrupted, "error": error,
-            "skipped": skipped, "rows": sorted(rows.values(), key=lambda r: r["date"], reverse=True)}
+            "skipped": skipped, "transport": "page", "days": days,
+            "rows": sorted(rows.values(), key=lambda r: r.get("date") or "", reverse=True)}
+
+
+def transport_name():
+    return os.environ.get("REALIST_LISTING_TRANSPORT", "patchright")
+
+
+def is_browser_closed(exc):
+    text = str(exc).lower()
+    return any(s in text for s in ("connection closed", "target closed", "browser has been closed",
+                                   "target page, context or browser has been closed"))
 
 
 def paused_publishers():
-    if os.environ.get("REALIST_LISTING_TRANSPORT") == "patchright":
+    if transport_name() == "patchright":
         return {key: reason for key, reason in PAUSED.items() if key != "trulia"}
     return PAUSED
 
 
-def eligible(city):
-    return [key for key, source in PROVIDERS.items() if city in getattr(source, "PATHS", CITIES) and key not in paused_publishers()]
+def capabilities():
+    """What each publisher can be asked for. The runner only requests a mode a source declares."""
+    return {key: {"modes": list(source_modes(source)), "api": bool(getattr(source, "API", False))}
+            for key, source in PROVIDERS.items()}
 
 
-def rotation(city, publishers, now, requested=None):
+def eligible(city, mode="for_sale"):
+    return [key for key, source in PROVIDERS.items()
+            if city in getattr(source, "PATHS", CITIES) and mode in source_modes(source) and key not in paused_publishers()]
+
+
+def publisher_slot(key, mode):
+    """Per job, per site: for-sale keeps the historical key, sold/rent get their own cooldown record."""
+    return key if mode == "for_sale" else f"{key}:{mode}"
+
+
+def publisher_record(publishers, key, mode):
+    return publishers.get(publisher_slot(key, mode)) or {}
+
+
+def rotation(city, publishers, now, requested=None, mode="for_sale"):
     """Publishers to try this run: the least recently attempted first, leaving out those cooling down."""
     if requested:
         return [requested]
-    names = eligible(city)
-    ready = [k for k in names if ((publishers.get(k) or {}).get("coolUntil") or "") <= now.isoformat()]
-    return sorted(ready, key=lambda k: ((publishers.get(k) or {}).get("lastAttemptAt") or "", names.index(k)))
+    names = eligible(city, mode)
+    ready = [k for k in names if (publisher_record(publishers, k, mode).get("coolUntil") or "") <= now.isoformat()]
+    return sorted(ready, key=lambda k: (publisher_record(publishers, k, mode).get("lastAttemptAt") or "", names.index(k)))
 
 
 def note_success(record, now, rows):
@@ -144,22 +352,32 @@ def note_failure(record, now, exc):
     record["lastError"] = str(exc)[:300]
     if isinstance(exc, Blocked):
         record["blocks"] = record.get("blocks", 0) + 1
-        days = COOL_DOWN_DAYS[min(record["blocks"], len(COOL_DOWN_DAYS)) - 1]
-        record["coolUntil"] = (now + timedelta(days=days)).isoformat()
+        hours = COOL_DOWN_HOURS[min(record["blocks"], len(COOL_DOWN_HOURS)) - 1]
+        record["coolUntil"] = (now + timedelta(hours=hours)).isoformat()
 
 
-def collect(city, now, publishers, previous, requested=None, load=fetch, pause=time.sleep):
+def collect(city, now, publishers, previous, requested=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None, store=None):
+    keys = rotation(city, publishers, now, requested, mode)
+    if not keys and mode != "for_sale":
+        mode, keys = "for_sale", rotation(city, publishers, now, requested, "for_sale")
     best = None
-    for key in rotation(city, publishers, now, requested):
-        record = publishers.setdefault(key, {})
+    for key in keys:
+        record = publishers.setdefault(publisher_slot(key, mode), {})
         record["lastAttemptAt"] = now.isoformat()
+        record["lastMode"] = mode
         try:
-            candidate = read_source(PROVIDERS[key], city, now, load, pause)
+            candidate = read_source(PROVIDERS[key], city, now, load, pause, mode, robots, stop_day_for(record))
         except SOURCE_ERRORS as exc:
+            if is_browser_closed(exc):
+                raise   # let the caller restart the browser rather than failing every later publisher
             print(f"{city}: {key} unavailable: {exc}", file=sys.stderr)
             note_failure(record, now, exc)
             continue
         candidate["provider"] = key
+        candidate["mode"] = mode
+        if mode == "sold" and candidate.get("rows"):
+            match_record_dates(candidate["rows"], city, store)
+        update_days(record, candidate, city, now)
         error = candidate.pop("error")
         if candidate["rows"] and not candidate["interrupted"]:
             note_success(record, now, len(candidate["rows"]))
@@ -176,7 +394,7 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
     return {**best, "status": "ready", "asOf": now.isoformat(), "stale": False}
 
 
-def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactive=None):
+def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactive=None, robots=None):
     """Add property-page details to rows that lack them; returns the refusal that stopped it, if any.
 
     A property page that says the listing is no longer for sale removes the row, and its URL is added to `inactive`."""
@@ -184,10 +402,10 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
     cached = {row["url"]: row for row in previous.get("rows", [])}
     pending = []
     for row in snapshot["rows"]:
-        if row.get("detailAt"):
-            continue
+        if row.get("detailAt") or not row.get("date"):
+            continue   # an undated row is filled from another source at merge, not from a detail page here
         old = cached.get(row["url"], {})
-        if old.get("date") == row["date"] and old.get("price") == row["price"]:
+        if old.get("date") == row.get("date") and old.get("price") == row.get("price"):
             for key in DETAIL_FIELDS + ("detailAt", "detailAttemptAt"):
                 if old.get(key) not in (None, "", []) and (key != "photos" or len(old[key]) >= len(row.get(key) or [])):
                     row[key] = old[key]
@@ -195,9 +413,17 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             pending.append(row)
     for row in sorted(pending, key=lambda r: r.get("detailAttemptAt", ""))[:limit]:
         row["detailAttemptAt"] = now.isoformat()
+        snapshot["detailsRead"] = snapshot.get("detailsRead", 0) + 1
         try:
             pause(1)
-            detail = source.detail(load(row["url"]), row["url"])
+            check_robots(robots, row["url"])
+            if (getattr(source, "API", False) and hasattr(load, "json") and hasattr(source, "detail_api_url")
+                    and hasattr(source, "detail_json")):
+                mode = snapshot.get("mode", "for_sale")
+                detail = source_detail_json(source, load.json(source_detail_api_url(source, row["url"], mode),
+                                                             page_url=row["url"]), row["url"], mode)
+            else:
+                detail = source_detail(source, load(row["url"]), row["url"], mode)
             row.update({k: v for k, v in detail.items() if k in DETAIL_FIELDS and v not in (None, "", [])})
             row["detailAt"] = now.isoformat()
             if detail.get("galleryUrl"):
@@ -208,6 +434,8 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             if inactive is not None:
                 inactive.append(row["url"])
         except SOURCE_ERRORS as exc:
+            if is_browser_closed(exc):
+                raise
             print(f"{source.NAME} detail unavailable: {exc}", file=sys.stderr)
             if isinstance(exc, Blocked):
                 return exc
@@ -218,12 +446,16 @@ def attention(city, publishers, now):
     """Publishers the owner should look at: paused, cooling down after a refusal, or failing repeatedly."""
     notes = [{"provider": key, "paused": reason} for key, reason in paused_publishers().items()
              if city in getattr(PROVIDERS[key], "PATHS", CITIES)]
-    for key in eligible(city):
-        record = publishers.get(key) or {}
+    for key, mode in dict.fromkeys((k, m) for m in MODES for k in eligible(city, m)):
+        record = publisher_record(publishers, key, mode)
         cooling = (record.get("coolUntil") or "") > now.isoformat()
         if cooling or record.get("failures", 0) >= ATTENTION_FAILURES:
-            notes.append({"provider": key, "failures": record.get("failures", 0), "coolUntil": record.get("coolUntil") if cooling else None,
-                          "lastSuccessAt": record.get("lastSuccessAt"), "lastError": record.get("lastError")})
+            note = {"provider": key, "failures": record.get("failures", 0),
+                    "coolUntil": record.get("coolUntil") if cooling else None,
+                    "lastSuccessAt": record.get("lastSuccessAt"), "lastError": record.get("lastError")}
+            if mode != "for_sale":
+                note["mode"] = mode
+            notes.append(note)
     return notes
 
 
@@ -339,17 +571,61 @@ def base_key(key):
     return str(key).split(" ~")[0]
 
 
+def match_record_dates(rows, city, store_root):
+    """Give an undated sold row the recorded sale's date when address and price identify exactly one sale."""
+    if not store_root:
+        return 0
+    try:
+        from .sold_photos import keys_of, recorded_sales
+        sales, _, _ = recorded_sales(store_root)
+    except (SystemExit, OSError, ValueError):
+        return 0
+    by_key = {}
+    for sale in sales:
+        key, _ = keys_of(sale["address"], sale["zip"])
+        if key:
+            by_key.setdefault(key, []).append(sale)
+    filled = 0
+    for row in rows:
+        if not row.get("dateUnknown"):
+            continue
+        key, _ = keys_of(row.get("address") or "", row.get("zip"))
+        candidates = [s for s in by_key.get(key, []) if same_price(s["price"], row.get("price"))]
+        if len(candidates) == 1:
+            row["date"] = candidates[0]["date"]
+            row.pop("dateUnknown", None)
+            filled += 1
+    return filled
+
+
+def source_confidence(entry):
+    return SOURCE_CONFIDENCE.get(entry.get("provider"), 0)
+
+
 def merge_home(key, entries):
     entries.sort(key=lambda e: e["asOf"], reverse=True)  # the most recent read first
+    # An undated row (for example Compass) borrows a date only from another source at the same price.
+    dated = [e for e in entries if e.get("date")]
+    for entry in entries:
+        if not entry.get("date"):
+            twin = next((e for e in dated if same_price(e.get("price"), entry.get("price"))), None)
+            if twin is not None:
+                entry["date"] = twin["date"]
+                entry.pop("dateUnknown", None)
+    dated = [e for e in entries if e.get("date")]
+    if not dated:
+        return None   # genuinely missing: skip rather than invent a date
     latest = entries[0]
     gallery = max(entries, key=lambda e: len(e.get("photos") or []))
     text = max(entries, key=lambda e: len(e.get("description") or ""))
-    row = {"key": key, "url": latest["url"], "address": latest["address"], "date": min(e["date"] for e in entries),
+    ranked = sorted(entries, key=lambda e: (source_confidence(e), e.get("asOf") or ""), reverse=True)
+    row = {"key": key, "url": latest["url"], "address": latest["address"], "date": min(e["date"] for e in dated),
            "price": latest["price"], "source": latest["source"], "photos": gallery.get("photos") or [],
-           "description": text.get("description"), "summary": next((e["summary"] for e in entries if e.get("summary")), None),
-           "broker": next((e["broker"] for e in entries if e.get("broker")), None)}
+           "description": text.get("description"), "summary": next((e["summary"] for e in ranked if e.get("summary")), None),
+           "broker": next((e["broker"] for e in ranked if e.get("broker")), None)}
     for field in FACT_FIELDS:
-        value = next((e[field] for e in entries if e.get(field) is not None), None)
+        # Fill from any source; on a conflict the higher-confidence source wins.
+        value = next((e[field] for e in ranked if e.get(field) is not None), None)
         if value is not None:
             row[field] = value
     row["sources"] = entries
@@ -426,7 +702,7 @@ def fold_variants(rows):
     return out
 
 
-def merge_city(root, city, now, inactive=()):
+def merge_city(root, city, now, inactive=(), mode="for_sale"):
     """One row per home: every publisher's latest snapshot read within the last WINDOW_DAYS, plus every home kept from
     the previous merged file, so homes accumulate while they are on the market.
 
@@ -439,23 +715,31 @@ def merge_city(root, city, now, inactive=()):
     _, today = window(city, now)
     earliest = (datetime.fromisoformat(today) - timedelta(days=KEEP_DAYS)).date().isoformat()
     slim_before = (datetime.fromisoformat(today) - timedelta(days=SLIM_DAYS)).date().isoformat()
-    previous = read_snapshot(root / city / "listings.json")
+    name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
+    output = "listings.json" if mode == "for_sale" else ("rentals.json" if mode == "rent" else "sold-listings.json")
+    previous = read_snapshot(root / city / output)
     off = {u: d for u, d in (previous.get("offMarket") or {}).items() if isinstance(d, str) and d >= earliest}
     off.update({u: today for u in inactive})
     cutoff = (now - timedelta(days=WINDOW_DAYS)).isoformat()
     homes, publishers = {}, {}
-    for path in sorted((root / "sources").glob(f"*/{city}/new-listings.json")):
+    for path in sorted((root / "sources").glob(f"*/{city}/{name}")):
         snapshot, provider = read_snapshot(path), path.parts[-3]
         if snapshot.get("status") != "ready" or (snapshot.get("asOf") or "") < cutoff:
             continue
-        publishers[provider] = {"source": snapshot.get("source"), "asOf": snapshot["asOf"], "partial": snapshot.get("partial"), "rows": 0}
+        publishers[provider] = {"source": snapshot.get("source"), "asOf": snapshot["asOf"], "partial": snapshot.get("partial"),
+                                "rows": 0, "requests": snapshot.get("pages", 0) + snapshot.get("detailsRead", 0)}
         if isinstance(snapshot.get("skipped"), dict):
             publishers[provider]["skipped"] = snapshot["skipped"]
         for row in snapshot.get("rows") or []:
-            if not (isinstance(row, dict) and row.get("url") and earliest <= (row.get("date") or "") <= today and valid_price(row.get("price"))):
+            if not (isinstance(row, dict) and row.get("url") and valid_price(row.get("price"))):
+                continue
+            date = row.get("date")
+            if date and not earliest <= date <= today:
                 continue
             entry = {"provider": provider, "asOf": snapshot["asOf"],
                      **{k: row[k] for k in ENTRY_FIELDS if row.get(k) not in (None, "", [])}}
+            if not date:
+                entry["dateUnknown"] = True
             key = home_key(row.get("address"), row.get("zip")) or row["url"]
             # Two URLs from one publisher at one address are two homes only when their prices differ (units listed
             # without a unit number). At the same price it is one home under two links (a publisher's search and
@@ -474,13 +758,21 @@ def merge_city(root, city, now, inactive=()):
                 continue
             homes.setdefault(slot, []).append(entry)
             publishers[provider]["rows"] += 1
-    fresh = fold_variants([merge_home(key, entries) for key, entries in homes.items()])
+    # Source scorecard: how many rows were the only copy of a home, and how many duplicated another publisher.
+    for entries in homes.values():
+        providers = {e["provider"] for e in entries}
+        for entry in entries:
+            stat = publishers.get(entry["provider"])
+            if stat is not None:
+                stat["duplicate" if len(providers) > 1 else "unique"] = \
+                    stat.get("duplicate" if len(providers) > 1 else "unique", 0) + 1
+    fresh = fold_variants([row for key, entries in homes.items() if (row := merge_home(key, entries)) is not None])
     rows = carry_forward(fresh, previous.get("rows") or [], off, earliest)
     for r in rows:
         if r["date"] < slim_before:
             slim(r)
     rows.sort(key=lambda r: (r["date"], r.get("address") or ""), reverse=True)
-    return {"status": "ready", "city": city, "asOf": now.isoformat(),
+    return {"status": "ready", "city": city, "mode": mode, "asOf": now.isoformat(),
             "from": min((r["date"] for r in rows), default=today), "through": today, "keepDays": KEEP_DAYS,
             "publishers": publishers, "entries": sum(len(r["sources"]) for r in rows), "homes": len(rows),
             "seenThisWeek": len(fresh), "offMarket": off, "rows": rows}
@@ -594,31 +886,44 @@ def write_snapshot(path, snapshot):
     os.replace(tmp.name, path)
 
 
-def publish(root, city, requested, details, now=None, load=fetch, pause=time.sleep):
+def resolve_mode(city, mode, store=None):
+    """The scheduled mode when any publisher supports it, else for_sale (so a run is never empty)."""
+    if mode == "for_sale" or (mode == "sold" and not store):
+        return "for_sale"
+    return mode if eligible(city, mode) else "for_sale"
+
+
+def publish(root, city, requested, details, now=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None,
+            store=None):
     now = now or datetime.now(timezone.utc)
-    target, state_path = root / city / "new-listings.json", root / city / "harvest-state.json"
+    mode = resolve_mode(city, mode, store)
+    name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
+    target, state_path = root / city / name, root / city / "harvest-state.json"
     publishers = read_snapshot(state_path).get("publishers") or {}
-    snapshot = collect(city, now, publishers, read_snapshot(target), requested, load, pause)
+    snapshot = collect(city, now, publishers, read_snapshot(target), requested, load, pause, mode, robots, store)
     fresh = snapshot["status"] == "ready" and not snapshot["stale"]
+    mode = snapshot.get("mode", mode)
     inactive = []
     if fresh:
-        per_source = root / "sources" / snapshot["provider"] / city / "new-listings.json"
-        refused = enrich(snapshot, read_snapshot(per_source), now, details, load, pause, inactive)
+        per_source = root / "sources" / snapshot["provider"] / city / name
+        refused = enrich(snapshot, read_snapshot(per_source), now, details, load, pause, inactive, robots)
         if refused:
-            note_failure(publishers[snapshot["provider"]], now, refused)
+            slot = publisher_slot(snapshot["provider"], snapshot.get("mode", mode))
+            note_failure(publishers.setdefault(slot, {}), now, refused)
         write_snapshot(per_source, snapshot)
     notes = attention(city, publishers, now)
     write_snapshot(target, {**snapshot, "attention": notes})
     write_snapshot(state_path, {"updatedAt": now.isoformat(), "publishers": publishers, "attention": notes})
-    merged = merge_city(root, city, now, inactive)
-    write_snapshot(root / city / "listings.json", merged)
+    merged = merge_city(root, city, now, inactive, mode)
+    output = "listings.json" if mode == "for_sale" else ("rentals.json" if mode == "rent" else "sold-listings.json")
+    write_snapshot(root / city / output, merged)
     for note in notes:
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "attention: "
         print(f"{prefix}{city}: {note['provider']} " + ", ".join(f"{k}={v}" for k, v in note.items() if k != "provider" and v),
               file=sys.stderr)
-    print(f"{city}: {snapshot.get('source', 'unavailable')}, {len(snapshot.get('rows', []))} listings"
-          f"{' (stale)' if snapshot.get('stale') else ''}; merged {merged['homes']} homes from {merged['entries']} rows"
-          f" of {len(merged['publishers'])} publishers", flush=True)
+    print(f"{city}: {snapshot.get('source', 'unavailable')}, {len(snapshot.get('rows', []))} {mode} listings"
+          f" via {snapshot.get('transport', 'page')}{' (stale)' if snapshot.get('stale') else ''}; merged "
+          f"{merged['homes']} homes from {merged['entries']} rows of {len(merged['publishers'])} publishers", flush=True)
     return fresh
 
 
@@ -704,8 +1009,14 @@ if __name__ == "__main__":
     parser.add_argument("--import-seed", type=Path, metavar="DIR", help="add a seed's homes to the merged listings and stop")
     parser.add_argument("--city", choices=CITIES)
     parser.add_argument("--source", choices=PROVIDERS, help="read this publisher now, ignoring the rotation and cool-downs")
+    parser.add_argument("--mode", choices=MODES + ("auto",), default="for_sale",
+                        help="data type to read; auto follows the four-a-day schedule (for_sale, for_sale, sold, rent)")
+    parser.add_argument("--capture", choices=PROVIDERS, metavar="PROVIDER",
+                        help="open the publisher's search page and record its XHR/fetch calls for building an adapter")
+    parser.add_argument("--capture-out", type=Path, default=Path("capture"), help="directory for --capture output")
     parser.add_argument("--details", default=20, type=int, help="maximum extra property pages per city, per run")
     parser.add_argument("--output", type=Path, default=Path("web/public/data"))
+    parser.add_argument("--store", type=Path, help="harvest store (data-branch checkout) for sold-date matching")
     args = parser.parse_args()
     if args.export_seed or args.import_seed:
         chosen = [args.city] if args.city else list(CITIES)
@@ -716,15 +1027,57 @@ if __name__ == "__main__":
         sys.exit(0)
     if args.details < 0:
         parser.error("--details must be nonnegative")
+    transport = os.environ.get("REALIST_LISTING_TRANSPORT", "patchright")
+    if transport not in ("http", "patchright"):
+        parser.error("REALIST_LISTING_TRANSPORT must be http or patchright")
+    chosen = [args.city] if args.city else list(getattr(PROVIDERS.get(args.source), "PATHS", CITIES))
+    if args.capture:
+        source = PROVIDERS[args.capture]
+        supported = getattr(source, "PATHS", CITIES)
+        city = args.city or next(iter(supported))
+        if city not in supported:
+            parser.error(f"{args.capture} does not cover {city}")
+        if transport != "patchright":
+            parser.error("--capture needs REALIST_LISTING_TRANSPORT=patchright")
+        mode = scheduled_mode(datetime.now(timezone.utc)) if args.mode == "auto" else args.mode
+        url = source_search_url(source, city, 1, mode)
+        from .photo_hold import Robots
+        with browser_loader() as session:
+            check_robots(Robots(), url)
+            requests = session.capture(url)
+        args.capture_out.mkdir(parents=True, exist_ok=True)
+        path = args.capture_out / f"{args.capture}-{city}-{mode}.json"
+        write_snapshot(path, {"provider": args.capture, "city": city, "mode": mode, "url": url,
+                              "capturedAt": datetime.now(timezone.utc).isoformat(), "requests": requests})
+        print(f"captured {len(requests)} XHR/fetch requests from {url} into {path}", flush=True)
+        for request in requests:
+            body = request.get("body") or ""
+            if "json" in (request.get("contentType") or "") or body.lstrip().startswith(("{", "[")):
+                print(f"  {request['method']} {request['status']} {request['url']} ({len(body)} bytes)", flush=True)
+        sys.exit(0)
     supported = getattr(PROVIDERS.get(args.source), "PATHS", CITIES)
     if args.city and args.city not in supported:
         parser.error(f"{args.source} does not cover {args.city}")
-    transport = os.environ.get("REALIST_LISTING_TRANSPORT", "http")
-    if transport not in ("http", "patchright"):
-        parser.error("REALIST_LISTING_TRANSPORT must be http or patchright")
-    print(f"Listing transport: {transport}", flush=True)
-    with (browser_loader() if transport == "patchright" else nullcontext(fetch)) as load:
-        results = [publish(args.output, c, args.source, args.details, load=load) for c in ([args.city] if args.city else supported)]
+    mode = scheduled_mode(datetime.now(timezone.utc)) if args.mode == "auto" else args.mode
+    from .photo_hold import Robots
+    robots = Robots()
+    print(f"Listing transport: {transport}; mode: {mode}", flush=True)
+
+    def run_city(city):
+        # One browser per city, so a renderer crash cannot take the other cities with it. A crash gets one restart.
+        for attempt in (1, 2):
+            try:
+                with (browser_loader() if transport == "patchright" else nullcontext(fetch)) as load:
+                    return publish(args.output, city, args.source, args.details, load=load, mode=mode, robots=robots,
+                                   store=args.store)
+            except SOURCE_ERRORS as exc:
+                if transport == "patchright" and attempt == 1 and is_browser_closed(exc):
+                    print(f"{city}: browser closed; restarting once", file=sys.stderr, flush=True)
+                    continue
+                raise
+        return False
+
+    results = [run_city(c) for c in chosen]
     from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)
-    listing_cards.refresh(args.output, [args.city] if args.city else supported)
+    listing_cards.refresh(args.output, chosen)
     sys.exit(0 if all(results) else 1)

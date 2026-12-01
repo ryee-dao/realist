@@ -373,3 +373,13 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 }
 /* the footer's longer note keeps a readable line length beside the byline */
 .footer-note { flex: 1 1 28rem; max-width: 86ch; line-height: 1.5; }
+
+/* Instant popover for grades, N/A marks and column definitions (components/InfoTip.tsx); drawn in a portal, fixed. */
+.info-trig { display: inline-flex; vertical-align: middle; cursor: help; }
+.info-trig.is-full { border-radius: 3px; }
+.info-trig.is-full:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.info-tip { position: fixed; z-index: 1250; width: max-content; max-width: min(260px, calc(100vw - 16px)); box-sizing: border-box;
+  background: var(--surface); color: var(--text-2); border: 1px solid var(--line-strong); border-top: 2px solid var(--brand); border-radius: 8px;
+  padding: 6px 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); font: 400 12.5px/1.45 var(--font); display: flex; flex-direction: column; gap: 2px;
+  pointer-events: none; text-align: left; white-space: normal; letter-spacing: normal; text-transform: none; }
+.info-tip b { color: var(--text); font-weight: 600; }

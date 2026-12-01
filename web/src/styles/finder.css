@@ -1,6 +1,6 @@
 /* ---- Grade squares and tier tiles, shared by Find areas and Areas ---- */
 .g-sq { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; font: 700 10px/1 var(--mono); flex: none; cursor: default; vertical-align: middle; }
-.g-sq.e { background: color-mix(in srgb, var(--bad) 18%, var(--surface)); color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.g-sq.e { background: var(--bad); color: #fff; }
 .g-sq.sm { width: 13px; height: 13px; font-size: 9px; border-radius: 3px; margin-left: 6px; opacity: 0.9; }
 .f-tier { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; font: 700 11px/1 var(--mono); flex: none; vertical-align: middle; }
 .f-tier.mid { width: 28px; height: 28px; border-radius: 6px; font-size: 14px; }
@@ -20,7 +20,7 @@
 .f-inline select { padding-block: 5px; }
 .weights.f-weights { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 18px; }
 .f-weights .weight { font-size: 12.5px; }
-.f-weights .weight-top b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.f-weights .weight-top b { font-weight: 600; min-width: 0; }
 .f-weights .weight-top span { white-space: nowrap; }
 
 /* ranked table */
@@ -46,10 +46,11 @@
 .f-detail-score b { font: 700 26px/1 var(--mono); }
 .f-detail-score span { font: 500 11px var(--mono); color: var(--muted); margin-top: 4px; white-space: nowrap; }
 .f-facts { display: grid; }
-.f-fact { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.f-fact { display: grid; grid-template-columns: minmax(0, 1fr) auto 26px; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .f-fact:last-child { border-bottom: 0; }
 .f-fact-label { font-size: 13px; color: var(--text-2); }
-.f-fact-label em { font: 500 10.5px var(--mono); font-style: normal; color: var(--muted); margin-left: 6px; }
+/* "not weighted": its own small muted tag, apart from the factor's name */
+.f-fact-label em { display: inline-block; font: 500 10px/1.2 var(--mono); font-style: normal; color: var(--muted); margin-left: 8px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 3px; vertical-align: 1px; white-space: nowrap; }
 .f-fact.off .f-fact-label { color: var(--muted); }
 .f-fact-val { font: 600 13px var(--mono); text-align: right; white-space: nowrap; }
 .f-more { justify-self: start; text-decoration: none; }
@@ -103,7 +104,7 @@
 .f-weights .weight-top { min-width: 0; }
 /* slider grid: real gutters, label + weight on top, slider + must pill below */
 .weights.f-weights { column-gap: 22px; row-gap: 10px; }
-.f-weights .weight-top { display: flex; justify-content: space-between; gap: 8px; }
+.f-weights .weight-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 @media (max-width: 1480px) { .weights.f-weights { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .weights.f-weights { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; } }
 .f-listings { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
@@ -111,13 +112,13 @@
 
 /* fact notes: a full-width small line under the value (units, yield caveat) */
 .f-fact-note { grid-column: 1 / -1; margin-top: -4px; font-size: 11.5px; color: var(--muted); text-align: right; }
-.f-weights .weight-top b span { font: inherit; color: inherit; letter-spacing: inherit; text-transform: none; white-space: nowrap; }
+.f-weights .weight-top b span { font: inherit; color: inherit; letter-spacing: inherit; text-transform: none; }
 .f-weights .f-sm { display: none; }
 .f-crime { display: inline-grid; justify-items: end; font-size: 10.5px; line-height: 1.1; }
 @media (max-width: 1400px) { .f-table .f-name { max-width: 230px; } }
 .f-table td .f-cell { vertical-align: middle; }
-/* incidents is always the last factor column: let its two-word unit header wrap */
-.f-table thead th.num:last-child .sort { white-space: normal; max-width: 92px; text-align: right; line-height: 1.25; }
+/* incident columns (the last one or two factors): let their unit headers wrap */
+.f-table thead th.num:last-child .sort, .f-table thead th.num.f-inc-h .sort { white-space: normal; max-width: 92px; text-align: right; line-height: 1.25; }
 
 /* phone: compact controls, short labels, tighter table */
 @media (max-width: 560px) {
@@ -142,7 +143,7 @@
 
 /* phones: long values wrap under a readable label; the ranked table keeps rank and name pinned while it scrolls sideways */
 @media (max-width: 560px) {
-  .f-fact { grid-template-columns: minmax(5.5em, 1fr) auto 16px; }
+  .f-fact { grid-template-columns: minmax(5.5em, 1fr) auto 26px; }
   .f-fact-val { white-space: normal; text-align: right; }
   .f-table table.data th:nth-child(-n+2), .f-table table.data td:nth-child(-n+2) { position: sticky; z-index: 1; background: var(--surface); }
   .f-table table.data th:nth-child(-n+2) { z-index: 3; }
@@ -152,3 +153,28 @@
   .f-table table.data tr.click:hover td:nth-child(-n+2) { background: var(--surface-2); }
   .f-table table.data tr.sel:hover td:nth-child(-n+2) { background: var(--brand-soft); }
 }
+
+/* what the chosen goal counts, in one line under the goal buttons */
+.f-goal { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.f-tierlist .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.f-flag { display: block; color: var(--muted); }
+/* the grade's slot: a fixed width after every graded figure, so figures line up whether it holds a letter, N/A or nothing */
+/* the grade slot is wide enough for the N/A box; letter grades sit centred in it, so columns line up either way */
+.g-slot { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 16px; flex: none; vertical-align: middle; }
+.g-slot.sm { width: 24px; height: 13px; margin-left: 4px; }
+.g-slot .g-sq.sm { margin-left: 0; }
+/* too thin to grade (lib/grades.ts gradeShown): the text N/A, muted, in the same slot */
+/* N/A: a box like a grade square, neutral (no grade colour), wide enough for the three characters */
+.g-sq.na { width: 26px; background: color-mix(in srgb, var(--muted) 10%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 45%, transparent); color: var(--muted); font: 700 8px/1 var(--mono); letter-spacing: -0.03em; }
+.g-sq.sm.na { width: 24px; font-size: 7.5px; opacity: 1; }
+.a-legend .g-slot.sm { width: auto; margin: 0 5px 0 0; vertical-align: -2px; }
+/* seven factors (home burglaries offered): one row on wide screens, then 4 + 3, then pairs */
+.weights.f-weights.n7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+@media (max-width: 1480px) { .weights.f-weights.n7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .weights.f-weights.n7 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .weights.f-weights.n7 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* a figure too thin to work out: "N/A" in place of the number, muted like the N/A grade mark */
+.na-val { color: var(--muted); font: 600 0.78em/1 var(--mono); letter-spacing: -0.02em; }
+/* A hollow grade (lib/grades.ts gradeHollow): few sales or incidents, graded from the figure pulled toward the city middle */
+.g-sq.hollow { background: transparent; }
+.g-sq.e.hollow { background: transparent; color: var(--bad); box-shadow: inset 0 0 0 1.5px var(--bad); }

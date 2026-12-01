@@ -4,75 +4,93 @@ import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact } from '../lib/format'
 import { rentLines, yieldRange } from '../lib/rent'
-import { activityPercentiles, gradeOf, gradeStyle, percentiles, rankPool, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
+import { activityPercentiles, change5Range, gradeHollow, hollowStyle, hollowTip, shrunkGrowth, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradedYield, gradeOf, weightLink, gradeStyle, percentiles, rankPool, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
-import { revealOnPhone, Segmented, SortHead } from '../components/bits'
+import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from '../components/bits'
+import { InfoTip } from '../components/InfoTip'
 
-type Factor = 'yield' | 'growth1' | 'growth5' | 'price' | 'activity' | 'crime'
+// The 1-year change is a weightable data point, off (0) in every goal: much of an area's one-year change in median is
+// the luck of which homes sold (tools/area_stress.py), so it is shrunk toward the middle by its engine weight
+// (change1yWeight) as the 5-year change is. It is never part of the Areas tier.
+// Property incidents are weightable and part of every goal, offered where the city publishes them (elsewhere their
+// weight counts as 0). Below their floor an area counts at the city middle (50).
+// An old ?w= link that matches no goal opens as Custom with its own weights.
+type Factor = 'yield' | 'growth5' | 'growth1' | 'price' | 'activity' | 'crime' | 'property'
 type Weights = Record<Factor, number>
 
 const FACTORS: { id: Factor; label: string; short: string; hint: string }[] = [
-  { id: 'yield', label: 'Rental yield', short: 'Yield', hint: 'A year of rent as a share of the typical sale price' },
-  { id: 'growth1', label: 'Growth, 1 yr', short: '1-yr growth', hint: 'Change in the median sale price over a year' },
-  { id: 'growth5', label: 'Growth, 5 yr', short: '5-yr growth', hint: 'Change in the median sale price over five years' },
+  { id: 'yield', label: 'Rental yield', short: 'Yield', hint: 'A year of ZIP-wide rent divided by the typical sale price' },
+  { id: 'growth5', label: '5-yr growth', short: '5-yr growth', hint: 'Change in the median sale price over five years' },
+  { id: 'growth1', label: '1-yr growth', short: '1-yr growth', hint: 'Change in the median sale price over one year' },
   { id: 'price', label: 'Lower price', short: 'Price', hint: 'A lower median sale price scores higher' },
-  { id: 'activity', label: 'Active market', short: 'Sold', hint: 'Mostly recorded sales in the last 12 months; homes for sale now and newly listed add a minor part' },
-  { id: 'crime', label: 'Fewer incidents', short: 'Incidents', hint: 'Police-reported violent and property incidents per 1,000 residents; fewer scores higher' },
+  { id: 'activity', label: 'Active market', short: 'Sold', hint: 'Homes sold in the last 12 months (3 parts) and homes listed now (1 part)' },
+  { id: 'crime', label: 'Fewer violent incidents', short: 'Violent', hint: 'Police-recorded, per 1,000 residents; fewer scores higher' },
+  { id: 'property', label: 'Fewer property incidents', short: 'Property', hint: PROPERTY_DEF },
 ]
 const PRESETS: { id: string; label: string; w: Weights }[] = [
-  { id: 'rental', label: 'Rental income', w: { yield: 5, growth1: 1, growth5: 1, price: 1, activity: 2, crime: 1 } },
-  { id: 'growth', label: 'Price growth', w: { yield: 0, growth1: 4, growth5: 4, price: 0, activity: 2, crime: 1 } },
-  { id: 'entry', label: 'Low entry price', w: { yield: 2, growth1: 1, growth5: 0, price: 5, activity: 2, crime: 1 } },
-  { id: 'balanced', label: 'Balanced', w: { yield: 2, growth1: 2, growth5: 2, price: 2, activity: 2, crime: 2 } },
+  { id: 'rental', label: 'Rental income', w: { yield: 5, growth5: 1, growth1: 0, price: 1, activity: 2, crime: 1, property: 1 } },
+  { id: 'hold', label: 'Buy and hold', w: { yield: 1, growth5: 4, growth1: 0, price: 0, activity: 2, crime: 1, property: 1 } },
+  { id: 'home', label: 'Homebuyer', w: { yield: 0, growth5: 2, growth1: 0, price: 2, activity: 1, crime: 3, property: 2 } },
+  { id: 'balanced', label: 'Balanced', w: { yield: 2, growth5: 2, growth1: 0, price: 2, activity: 2, crime: 2, property: 1 } },
 ]
 
-// best available growth from the engine (repeat-sales where possible), else change in the median
-const g1 = (a: Area) => a.priceGrowth1 ?? a.medianYoY
-const g5 = (a: Area) => a.priceGrowth5 ?? a.change5y
+// one method for every area: the change in the median sale price
+const g5 = (a: Area) => a.change5y
+const sgn = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(0)}%`
+/** "−8% to +12%": where a 1-year change likely lies; null without a range. */
+const range1 = (a: Area) => (a.medianYoYLow != null && a.medianYoYHigh != null ? `${sgn(a.medianYoYLow)} to ${sgn(a.medianYoYHigh)}` : null)
 
 /** The raw number behind each factor, oriented so that higher is better. */
 function raw(a: Area, f: Factor): number | null {
   switch (f) {
-    case 'yield': return a.yield
-    case 'growth1': return g1(a)
+    case 'yield': return gradedYield(a)          // none where many sales are homes needing work
     case 'growth5': return g5(a)
+    case 'growth1': return a.medianYoY
     case 'price': return a.median12 == null ? null : -a.median12
     case 'activity': return a.sales12
-    case 'crime': return a.violentRate == null || a.propertyRate == null ? null : -(a.violentRate * 3 + a.propertyRate)   // violent incidents weigh three times
+    case 'crime': return a.violentRate == null ? null : -a.violentRate
+    case 'property': return a.propertyRate == null ? null : -a.propertyRate
   }
 }
 
 /** Short display value for a factor. */
 function value(a: Area, f: Factor): string | null {
-  if (raw(a, f) == null) return null
+  if (f === 'yield' ? a.yield == null : raw(a, f) == null) return null   // a flagged yield is shown, not graded
   switch (f) {
     case 'yield': return `${a.yield!.toFixed(1)}%`
-    case 'growth1': return pct(g1(a))
     case 'growth5': return pct(g5(a), 0)
+    case 'growth1': return pct(a.medianYoY, 0)
     case 'price': return usdCompact(a.median12)
     case 'activity': return num(a.sales12)
-    case 'crime': return `${a.violentRate!.toFixed(1)} violent · ${a.propertyRate!.toFixed(1)} property`
+    case 'crime': return `${a.violentRate!.toFixed(1)}`
+    case 'property': return `${a.propertyRate!.toFixed(1)}`
   }
 }
-const UNIT: Partial<Record<Factor, string>> = { activity: 'Sold: recorded sales in the last 12 months. For sale: current listings, a minor part of this factor', crime: 'Police-reported incidents per 1,000 residents per year' }
-const YIELD_NOTE = 'Gross yield ignores taxes, insurance, repairs and vacancy, which run highest in the lowest-priced areas.'
+/** Factors whose figure is missing only for being too thin (too few sales or residents): shown as N/A. */
+/** The grade each factor shows (lib/grades.ts GRADED), for the N/A box's reason. */
+const GRADED_OF: Partial<Record<Factor, Graded>> = { growth5: 'change5y', growth1: 'change1y', crime: 'violentRate', property: 'propertyRate' }
+const THIN: Partial<Record<Factor, Thin>> = { growth1: 'change1y', growth5: 'change5y', crime: 'violent', property: 'property' }
 
 interface Scored { area: Area; score: number; pctl: Partial<Record<Factor, number>>; missing: Factor[]; rank: number; tier: Tier; demoted: boolean }
 const IDS = FACTORS.map((f) => f.id)
 const HOW = [
-  'Each area is compared with the rest of the city on each factor.',
-  'Sliders set how much each factor counts. 0 ignores it.',
-  'A low result on something you care about a lot pulls the score down hard.',
-  '"Must" hides areas near the bottom of the city on that factor.',
-  'Letters run from S (best match) to E.',
+  'Each area is ranked against the city on each factor, today.',
+  'A weak result on a heavily weighted factor pulls hard.',
+  'Tiers S to D: closest to your weights first.',
 ]
 
-/** Optional URL seeds for screenshots and sharing: ?w=5,1,1,1,2,5 (factor order) and ?must=crime,yield */
+/** Order of the weights in a ?w= link: the six-number order of the older links (1-year weight second), then property
+ *  incidents seventh. A six-number link reads that weight as 0; a five-number link (no 1-year weight) reads
+ *  both as 0. */
+const LINK_ORDER: Factor[] = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime', 'property']
+/** Optional URL seeds for screenshots and sharing: ?w=5,0,1,1,2,1,0 (LINK_ORDER) and ?must=crime,yield. */
+function parseWeights(text: string): Weights | null {
+  const nums = weightLink(text)
+  return nums ? Object.fromEntries(LINK_ORDER.map((id, i) => [id, nums[i]])) as Weights : null
+}
 function seed(): { w: Weights | null; must: Factor[] } {
   const q = new URLSearchParams(window.location.search)
-  const nums = (q.get('w') ?? '').split(',').map(Number)
-  const w = nums.length === 6 && nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 5) && nums.some((n) => n > 0)
-    ? Object.fromEntries(IDS.map((id, i) => [id, nums[i]])) as Weights : null
+  const w = parseWeights(q.get('w') ?? '')
   const must = (q.get('must') ?? '').split(',').filter((x): x is Factor => (IDS as string[]).includes(x))
   return { w, must }
 }
@@ -94,6 +112,10 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
   // The controls answer at once; the scoring, tier list, map and table follow from these deferred copies, so a slider
   // drag or typing a price skips the in-between results instead of queueing a full re-render for each.
   const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
+  // property incidents are offered where the city publishes them; elsewhere their weight counts as 0
+  const offered = (f: Factor) => f !== 'property' || city.context.propertyRate != null
+  const shown = FACTORS.filter((f) => offered(f.id))
+  const ew = useMemo(() => (offered('property') ? dw : { ...dw, property: 0 }), [dw, city])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // percentile of each area within the pool, per factor (mid-rank, ties share a percentile)
   const pool = useMemo(() => {
@@ -102,17 +124,26 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
     const pc = FACTORS.map((f) => f.id === 'activity'
       ? activityPercentiles(list, (a) => a.key, (a) => a.sales12, [(a) => a.listings?.active ?? null, (a) => a.listings?.newListings ?? null])
       : percentiles(list, (a) => a.key, (a) => raw(a, f.id)))
+    // the 5-year and 1-year changes are pulled toward the middle by their noise, as in the Areas grades (lib/grades.ts shrunkGrowth)
+    const g5i = IDS.indexOf('growth5'), g1i = IDS.indexOf('growth1')
+    // incidents (violent and property) enter with the percentile of the engine's rate, already shrunk toward the city
+    // rate: below the count floor too (the same principle as the shrunk growth figures)
+    for (const a of list) {
+      const p5 = pc[g5i].get(a.key), p1 = pc[g1i].get(a.key)
+      if (p5 != null) pc[g5i].set(a.key, shrunkGrowth(p5, a.change5yWeight))
+      if (p1 != null) pc[g1i].set(a.key, shrunkGrowth(p1, a.change1yWeight))
+    }
     return list.map((a) => ({ area: a, key: a.key, pctl: Object.fromEntries(IDS.flatMap((id, i) => (pc[i].has(a.key) ? [[id, pc[i].get(a.key)]] : []))) as Partial<Record<Factor, number>> }))
   }, [data, dbudget, dmin])
 
   const { scored, hidden } = useMemo(() => {
     const byKey = new Map(pool.map((r) => [r.key, r]))
-    const r = rankPool(pool, IDS, dw, dmust)
+    const r = rankPool(pool, IDS, ew, dmust.filter(offered))
     return {
       scored: r.ranked.map((x): Scored => ({ area: byKey.get(x.key)!.area, pctl: byKey.get(x.key)!.pctl, score: x.score, rank: x.rank, tier: x.tier, missing: x.incomplete, demoted: x.demoted })),
       hidden: r.hidden.map((h) => ({ area: byKey.get(h.key)!.area, reasons: h.reasons })),
     }
-  }, [pool, dw, dmust])
+  }, [pool, ew, dmust])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // the map: every area as a filled section, coloured by tier; areas left out by the filters or must-haves are muted
   const { data: grid } = useData<Grid>(`${city.id}/grid.json`)
@@ -153,21 +184,34 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
 
   if (!data) return <div className="loading">Loading areas…</div>
 
-  const active = FACTORS.filter((f) => dw[f.id] > 0)
+  const active = shown.filter((f) => ew[f.id] > 0)
   const apply = (id: string) => { setPreset(id); setW(PRESETS.find((p) => p.id === id)!.w); setMust([]) }
   const toggleMust = (f: Factor) => setMust((m) => (m.includes(f) ? m.filter((x) => x !== f) : [...m, f]))
   const short = (f: Factor) => FACTORS.find((x) => x.id === f)!.short.toLowerCase()
+  const missingWord = (a: Area, f: Factor) => (f === 'yield' && a.yield != null ? 'yield grade' : `${short(f)} data`)
   const hiddenTip = hidden.slice(0, 40).map((h) => `${h.area.name}: ${h.reasons.map((f) => (h.area && raw(h.area, f) == null ? `no ${short(f)} data` : `${short(f)} ${gradeOf(pool.find((r) => r.key === h.area.key)?.pctl[f])}`)).join(', ')}`).join('\n') + (hidden.length > 40 ? `\n…and ${hidden.length - 40} more` : '')
   const sel = scored.find((s) => s.area.key === picked) ?? scored[0]
+  const flat1 = ((data as { cityGrowth?: { spread1?: number | null } }).cityGrowth?.spread1 ?? 1) <= SPREAD_FLOOR_SD
   const onSort = (key: string) => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))
 
   const tierBadge = (t: Tier, size = '') => <span className={`f-tier ${size}`} style={tierStyle(t, ramp)} aria-label={`${t} tier`}>{t}</span>
-  const gradeBox = (s: Scored, f: Factor) => {
+  // the grade square's instant popover: what a letter is ranked on, or why N/A (with the count); `more` adds the cell's
+  // own detail (a range, rent lines)
+  const gradeBox = (s: Scored, f: Factor, more?: string | null) => {
+    void more   // hover is one line; the detail panel has the rest
     const g = gradeOf(s.pctl[f])
-    if (g == null) return <span className="f-nodata">no data</span>
+    if (g == null) return <span className="f-nodata">{f === 'yield' && s.area.yield != null ? 'not graded' : THIN[f] ? '' : 'no data'}</span>
     const label = FACTORS.find((x) => x.id === f)!.label
-    return <span className={`g-sq ${g === 'E' ? 'e' : ''}`} style={gradeStyle(g, ramp)} title={`${label}: better than ${s.pctl[f]}% of ranked areas`}>{g}</span>
+    const id = GRADED_OF[f]
+    const hollow = id != null && gradeHollow(s.area, id)      // few sales or incidents (lib/grades.ts gradeHollow)
+    const head = hollow ? hollowTip(s.area, id!, g, f === 'growth1' && flat1)
+      : id ? gradeTip(g, id, city.name) : `Better than ${s.pctl[f]}% of ranked areas for ${label.toLowerCase()}`
+    const tip = head   // one line on hover; the detail panel has the rest
+    const sq = <span className={`g-sq ${g === 'E' ? 'e' : ''} ${hollow ? 'hollow' : ''}`} style={hollow ? hollowStyle(g, ramp) : gradeStyle(g, ramp)}>{g}</span>
+    return <span className="g-slot"><InfoTip tip={tip} label={head}>{sq}</InfoTip></span>
   }
+  const detailOf = (a: Area, f: Factor) => f === 'yield' && a.rent != null ? [...rentLines(a, city.context), yieldRange(a)].filter(Boolean).join(' · ')
+    : f === 'growth5' && change5Range(a) ? `Range ${change5Range(a)}` : f === 'growth1' && range1(a) ? `Range ${range1(a)}` : null
 
   return (
     <div className="finder">
@@ -181,8 +225,8 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
               <select id="scr-min" value={minSales} onChange={(e) => setMinSales(+e.target.value)}>{[12, 30, 60, 120, 250].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           </div>
         </div>
-        <div className="weights f-weights">
-          {FACTORS.map((f) => (
+        <div className={`weights f-weights n${shown.length}`}>
+          {shown.map((f) => (
             <div className="weight" key={f.id}>
               <label className="weight-top" htmlFor={`w-${f.id}`} title={f.hint}><b><span className="f-lg">{f.label}</span><span className="f-sm">{f.short}</span></b><span>{w[f.id] === 0 ? 'ignored' : `weight ${w[f.id]}`}</span></label>
               <div className="f-slide">
@@ -193,6 +237,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
             </div>
           ))}
         </div>
+        <p className="f-goal">0 ignores a factor · must hides its bottom {WEAK_BELOW}%</p>
         <p className="f-how">
           <details><summary>How scoring works</summary><span className="f-how-body">{HOW.map((l) => <span key={l}>{l}</span>)}</span></details>
           {hidden.length > 0 && <span className="f-hidden" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
@@ -202,7 +247,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
       {scored.length > 0 && (
         <section className="card f-tierlist">
           <header className="card-head">
-            <div><h3>Matches by tier</h3></div>
+            <div><h3>By tier</h3></div>
             {scored.length > 60 && <button className="ghost small" aria-expanded={allTiers} onClick={() => setAllTiers(!allTiers)}>{allTiers ? 'Show less' : 'Show all'}</button>}
           </header>
           <div className={`f-tiers ${scored.length > 60 && !allTiers ? 'capped' : ''}`}>
@@ -254,20 +299,21 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
             {(sel.demoted || sel.missing.length > 0) && (
               <div className="f-why">
                 {sel.demoted && <span className="f-warn">Held out of S: weak on a heavily weighted factor</span>}
-                {sel.missing.length > 0 && <span className="f-warn">Incomplete: no {sel.missing.map(short).join(', ')} data, counted at the city median</span>}
+                {sel.missing.length > 0 && <span className="f-warn">No {sel.missing.map((f) => missingWord(sel.area, f)).join(', ')}</span>}
               </div>
             )}
             <div className="f-facts">
-              {FACTORS.map((f) => {
-                const on = dw[f.id] > 0
+              {shown.map((f) => {
+                const on = ew[f.id] > 0
                 const v = f.id === 'activity' && sel.area.listings?.active != null ? `${num(sel.area.sales12)} sold · ${num(sel.area.listings.active)} for sale` : value(sel.area, f.id)
                 return (
-                  <div className={`f-fact ${on ? '' : 'off'}`} key={f.id} title={f.id === 'yield' && sel.area.rent != null ? [...rentLines(sel.area, city.context), yieldRange(sel.area)].filter(Boolean).join('\n') : f.hint}>
-                    <span className="f-fact-label">{f.label}{!on && <em> not weighted</em>}</span>
-                    <span className="f-fact-val" title={UNIT[f.id]}>{v ?? <span className="muted">no data</span>}</span>
-                    {v == null ? <span /> : gradeBox(sel, f.id)}
-                    {v != null && f.id === 'crime' && <span className="f-fact-note">per 1,000 residents</span>}
-                    {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)}/mo · before taxes, insurance, repairs and vacancy</span>}
+                  <div className={`f-fact ${on ? '' : 'off'}`} key={f.id}>
+                    <span className="f-fact-label">{f.label}{!on && <em>not weighted</em>}</span>
+                    <span className="f-fact-val">{v ?? (THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
+                    {v == null ? <span /> : gradeBox(sel, f.id, detailOf(sel.area, f.id))}
+                    {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 mo</span>}
+                    {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 mo</span>}
+                    {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)}/mo · before costs</span>}
                   </div>
                 )
               })}
@@ -287,7 +333,9 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                 <SortHead id="rank" label="#" sort={sort} onSort={onSort} />
                 <SortHead id="name" label={city.areaNoun} sort={sort} onSort={onSort} />
                 <SortHead id="score" label="Tier · score" sort={sort} onSort={onSort} />
-                {active.map((f) => <SortHead key={f.id} id={f.id} label={f.id === 'crime' ? 'Incidents per 1,000' : f.id === 'yield' ? 'Gross yield' : f.short} sort={sort} onSort={onSort} num />)}
+                {active.map((f) => f.id === 'property'
+                  ? <SortHeadTip key={f.id} id={f.id} label={propertyHead()} tip={PROPERTY_DEF} sort={sort} onSort={onSort} num className="f-inc-h" />
+                  : <SortHead key={f.id} id={f.id} label={f.id === 'crime' ? 'Violent / 1k' : f.id === 'yield' ? 'Gross yield' : f.short} sort={sort} onSort={onSort} num className={f.id === 'crime' ? 'f-inc-h' : undefined} />)}
               </tr></thead>
               <tbody>
                 {rows.map((s) => {
@@ -295,15 +343,13 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                   return (
                     <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => { setPicked(s.area.key); revealOnPhone(detailRef.current) }}>
                       <td className="rank">{s.rank}</td>
-                      <td className="f-name" title={`${s.area.name}${sub ? ` · ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`Incomplete: no ${s.missing.map(short).join(', ')} data, counted at the city median`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
+                      <td className="f-name" title={`${s.area.name}${sub ? ` · ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
                       <td><span className="f-ts">{tierBadge(s.tier)}<b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
                       {active.map((f) => {
                         const v = value(s.area, f.id)
                         return (
-                          <td key={f.id} className="num" title={UNIT[f.id]}>
-                            {v == null ? <span className="f-nodata">no data</span> : <span className="f-cell">{f.id === 'crime'
-                              ? <span className="f-crime"><span>{s.area.violentRate!.toFixed(1)} violent</span><span>{s.area.propertyRate!.toFixed(1)} property</span></span>
-                              : v}{gradeBox(s, f.id)}</span>}
+                          <td key={f.id} className="num">
+                            {v == null ? (THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id, f.id === 'growth5' || f.id === 'growth1' ? detailOf(s.area, f.id) : null)}</span>}
                           </td>
                         )
                       })}
@@ -316,7 +362,6 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
         )}
       </section>
 
-      {active.some((f) => f.id === 'yield') && scored.length > 0 && <p className="footnote">{YIELD_NOTE}</p>}
     </div>
   )
 }
@@ -329,5 +374,5 @@ function ListingLine({ l }: { l: Listings }) {
     l.priceCutShare != null && `${l.priceCutShare.toFixed(0)}% with a price cut`,
   ].filter(Boolean)
   if (!parts.length) return null
-  return <p className="f-listings" title="Current listings from Zillow Research, by ZIP code. Not recorded sales.">Listings, {monthLabel(l.month)}: {parts.join(' · ')}</p>
+  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(' · ')}</p>
 }

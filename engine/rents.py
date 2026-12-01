@@ -8,7 +8,8 @@ Two kinds of figure measure different things, and each is kept with its date and
 
 The survey figure is "brought to today" by the area's own asking-rent change since that dollar year (the ACS has
 already adjusted the five years to the final year's dollars, so the change is counted from that year, not from the
-survey midpoint). The headline is the midpoint of the two current figures; the two ends give a range. Pure functions
+survey midpoint). The headline is the midpoint of the two current figures where they roughly agree; otherwise (and
+always in New York) it is the asking rent, with the other figure kept beside it. The two ends give a range. Pure functions
 only: analytics.add_context reads the lookups and calls these.
 """
 from collections import Counter, defaultdict
@@ -131,19 +132,26 @@ def roll_factor(zips, zori, year):
     return now / then if then else None
 
 
-def blend(asking, paid, factor):
+def blend(asking, paid, factor, average=True):
     """The headline rent and its range from whichever figures exist.
 
     Returns {rent, low, high, basis, disagree, paidToday}: basis "blend" (midpoint of paid-brought-to-today and asking),
-    "asking" (Zillow only), "paid" (Census brought to today only) or "survey" (Census survey figure, not brought
-    forward, used only when there is no asking rent either). A Census figure that fails the reliability tests is
-    reported but left out of the headline.
+    "asking" (Zillow, the rent new leases are advertised at), "paid" (Census brought to today only) or "survey"
+    (Census survey figure, not brought forward, used only when there is no asking rent either). A Census figure that
+    fails the reliability tests is reported but left out of the headline.
+
+    The two are averaged only where they roughly agree and `average` is set. Where they differ by more than DISAGREE,
+    or in a city where asking rents run well above what tenants report (New York: about 1.45 times), the headline is
+    the asking rent and both figures are kept (low, high) to be shown side by side, never as a midpoint.
     """
     today = round(paid["value"] * factor) if paid and paid["reliable"] and factor else None
     if today and asking:
         lo, hi = sorted((today, asking))
         mid = round((today + asking) / 2)
-        return {"rent": mid, "low": lo, "high": hi, "basis": "blend", "disagree": (hi - lo) / mid > DISAGREE, "paidToday": today}
+        disagree = (hi - lo) / mid > DISAGREE
+        if average and not disagree:
+            return {"rent": mid, "low": lo, "high": hi, "basis": "blend", "disagree": False, "paidToday": today}
+        return {"rent": asking, "low": lo, "high": hi, "basis": "asking", "disagree": disagree, "paidToday": today}
     if asking:
         return {"rent": asking, "low": asking, "high": asking, "basis": "asking", "disagree": False, "paidToday": None}
     if today:

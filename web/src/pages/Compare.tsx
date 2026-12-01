@@ -5,7 +5,9 @@ import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact } from '../lib/format'
 import { classOf, quintiles, SCALE } from '../components/MapView'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
-import { Delta, Segmented, StatTile } from '../components/bits'
+import { Delta, NAVal, Segmented, StatTile } from '../components/bits'
+import { InfoTip } from '../components/InfoTip'
+import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, VIOLENT_MIN } from '../lib/grades'
 
 type Metric = 'violent' | 'property' | 'change' | 'price'
 type Rate = 'violent' | 'property'
@@ -20,7 +22,7 @@ const RAMP: Record<Metric, string> = { violent: SCALE.incidents, property: SCALE
 /** Words at each end of a legend; the swatches between carry the class ranges. */
 const ENDS: Record<Metric, [string, string]> = {
   violent: ['Fewer', 'more incidents per 1,000 residents'],
-  property: ['Fewer', 'more incidents per 1,000 residents'],
+  property: ['Fewer', 'more property incidents per 1,000 residents'],
   change: ['Change in reported incidents:', ''],
   price: ['Lower', 'higher price'],
 }
@@ -37,16 +39,17 @@ function Legend({ metric, labels, extra }: { metric: Metric; labels: string[]; e
     </div>
   )
 }
-const CHANGE_LABELS = ['Down 20%+', 'Down', 'No clear change', 'Up', 'Up 20%+']
+const CHANGE_LABELS = ['Down 20%+', 'Down', 'Little change', 'Up', 'Up 20%+']
 
 const rateOf = (a: Area, r: Rate) => (r === 'violent' ? a.violentRate : a.propertyRate)
 const valueOf = (a: Area, m: Metric) => (m === 'change' ? a.crimeYoY : m === 'price' ? a.median12 : rateOf(a, m))
-const r1 = (v: number | null | undefined) => (v == null ? '–' : v.toFixed(1))
+const r1 = (v: number | null | undefined) => (v == null ? 'N/A' : v.toFixed(1))   // none here means too few to tell
 const fmtMetric = (m: Metric, v: number | null | undefined) => (m === 'price' ? usdCompact(v) : m === 'change' ? pct0(v) : r1(v))
 const pct0 = (v: number | null | undefined) => (v != null && Math.abs(v) < 0.5 ? '0%' : pct(v, 0))
-/** The year-on-year change, or "no clear change" when it is not distinguishable from chance. */
-const changeText = (a: { crimeTrend?: string | null; crimeYoY: number | null }, flat = 'No clear change') =>
-  a.crimeTrend === 'flat' ? flat : pct0(a.crimeYoY)
+/** The year-on-year change, or "no clear change" when it is no further from the city's than an ordinary year's swing. */
+const changeText = (a: { crimeTrend?: string | null; crimeChange?: number | null }) => incidentChange(a) ?? 'N/A'
+const few = (a: Area) => a.violentCount != null && a.violentCount < VIOLENT_MIN
+const fewProperty = (a: Area) => a.propertyCount != null && !propertyGraded(a)
 /** 0-4 class for the change map: significant falls and rises either side of a "no clear change" middle. */
 const changeClass = (a: Area) => {
   if (a.crimeTrend === 'flat') return 2
@@ -77,12 +80,12 @@ function classify(areas: Area[], m: Metric): Classing {
 function tipHtml(a: Area) {
   const esc = escapeHtml
   return `<b>${esc(a.name)}</b>${a.group ? ` <span style="color:var(--muted)">${esc(a.group)}</span>` : ''}<br>` +
-    `Violent ${r1(a.violentRate)} · Property ${r1(a.propertyRate)} per 1,000<br>` +
-    `Change: ${changeText(a, 'no clear change')} · Median ${usdCompact(a.median12)}`
+    `Violent / 1k ${r1(a.violentRate)} (${incidentsWord(a.violentCount ?? 0, num)})<br>${propertyHead()} ${r1(a.propertyRate)} (${incidentsWord(a.propertyCount ?? 0, num)})<br>` +
+    `Change: ${changeText(a)} · Median ${usdCompact(a.median12)}`
 }
 
-function Meter({ label, value, cityValue, lo, hi, log, zero, fmt, text, cityText, color }: {
-  color?: string; label: string; value: number | null; cityValue: number | null; lo: number; hi: number; log?: boolean; zero?: boolean; fmt: (v: number | null) => string
+function Meter({ label, value, cityValue, lo, hi, log, zero, fmt, text, cityText, color, muted, why }: {
+  muted?: boolean; color?: string; label: string; why?: string | null; value: number | null; cityValue: number | null; lo: number; hi: number; log?: boolean; zero?: boolean; fmt: (v: number | null) => string
   text?: string; cityText?: string
 }) {
   const pos = (v: number) => {
@@ -92,8 +95,8 @@ function Meter({ label, value, cityValue, lo, hi, log, zero, fmt, text, cityText
   const base = zero ? pos(0) : 0
   const p = value == null ? null : pos(value)
   return (
-    <div className="meter-row" title={`${label}: ${text ?? fmt(value)}, city ${cityText ?? fmt(cityValue)}`}>
-      <div className="meter-top"><span>{label}</span><span><b>{text ?? fmt(value)}</b> <small>city {cityText ?? fmt(cityValue)}</small></span></div>
+    <div className="meter-row">
+      <div className="meter-top"><span>{label}</span><span>{value == null && text == null && why ? <NAVal title={why} /> : <b className={muted ? 'muted' : undefined}>{text ?? fmt(value)}</b>} <small>city {cityText ?? fmt(cityValue)}</small></span></div>
       <div className="meter">
         {zero && <i className="meter-zero" style={{ left: `${base}%` }} />}
         {p != null && <i className="meter-fill" style={{ background: color, left: `${Math.min(base, p)}%`, width: `${Math.max(Math.abs(p - base), 1.5)}%` }} />}
@@ -112,7 +115,7 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
     return {
       violent: quantile(vals((x) => x.violentRate), 0.95),
       property: quantile(vals((x) => x.propertyRate), 0.95),
-      change: Math.max(25, quantile(vals((x) => (x.crimeYoY == null ? null : Math.abs(x.crimeYoY))), 0.95)),
+      change: Math.max(25, quantile(vals((x) => (x.crimeChange == null ? null : Math.abs(x.crimeChange))), 0.95)),
       pmin: Math.min(...prices), pmax: Math.max(...prices),
     }
   }, [areas])
@@ -121,7 +124,7 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
   const order = useMemo(() => areas.map((x, i) => ({ x, i })).sort((p, q) => p.x.name.localeCompare(q.x.name)), [areas])
   if (!a) return null
   const top = (v: number, c: number | null, cap: number) => Math.max(cap * 1.1, (c ?? 0) * 1.6, v * 1.05)
-  const chg = Math.max(dom.change, Math.abs(a.crimeYoY ?? 0), Math.abs(cx.crimeYoY ?? 0)) * 1.1
+  const chg = Math.max(dom.change, Math.abs(a.crimeChange ?? 0), Math.abs(cx.crimeChange ?? 0)) * 1.1
   return (
     <aside className="crime-panel">
       <label className="field"><span>Neighbourhood</span>
@@ -133,11 +136,14 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
         <h4>{a.name}</h4>
         <div className="sub">{a.residents ? `${num(a.residents)} residents · ` : ''}ZIP {a.zips.join(', ')}</div>
       </div>
-      <Meter color={col('violent')} label="Violent per 1,000" value={a.violentRate} cityValue={cx.violentRate} lo={0} hi={top(a.violentRate ?? 0, cx.violentRate, dom.violent)} fmt={r1} />
-      <Meter color={col('property')} label="Property per 1,000" value={a.propertyRate} cityValue={cx.propertyRate} lo={0} hi={top(a.propertyRate ?? 0, cx.propertyRate, dom.property)} fmt={r1} />
-      <Meter color={col('change')} label="1-year change" value={a.crimeTrend === 'flat' ? 0 : a.crimeYoY} cityValue={cx.crimeTrend === 'flat' ? 0 : cx.crimeYoY} lo={-chg} hi={chg} zero fmt={pct0}
-        text={a.crimeTrend === 'flat' ? 'no clear change' : undefined} cityText={cx.crimeTrend === 'flat' ? 'no clear change' : undefined} />
+      <Meter color={few(a) ? 'var(--muted)' : col('violent')} label="Violent / 1k" value={a.violentRate} cityValue={cx.violentRate} lo={0} hi={top(a.violentRate ?? 0, cx.violentRate, dom.violent)} fmt={r1}
+        why={whyThin(a, a.violentCount == null ? 'rate' : 'violent')} />
+      <Meter color={fewProperty(a) ? 'var(--muted)' : col('property')} label="Property incidents / 1k" value={a.propertyRate} cityValue={cx.propertyRate} lo={0} hi={top(a.propertyRate ?? 0, cx.propertyRate, dom.property)} fmt={r1}
+        why={whyThin(a, a.propertyCount == null ? 'rate' : 'property')} />
+      <Meter color={incidentMuted(a) ? 'var(--muted)' : col('change')} label="Incidents, 1 yr" value={a.crimeChange ?? null} cityValue={cx.crimeChange ?? null} lo={-chg} hi={chg} zero fmt={pct0}
+        text={changeText(a)} cityText={changeText(cx)} muted={incidentMuted(a)} />
       <Meter color={col('price')} label="Median sale price" value={a.median12} cityValue={city.kpi.median12} lo={dom.pmin} hi={dom.pmax} log fmt={usdCompact} />
+      <div className="meter-row"><div className="meter-top"><span><InfoTip tip={BUYER_TIP}>{BUYER_LABEL}</InfoTip></span><span><b>{buyerLevel(a) ?? '–'}</b>{buyerAbove(a, cx) && <> <small>{buyerAbove(a, cx)}</small></>}</span></div></div>
     </aside>
   )
 }
@@ -150,7 +156,7 @@ function Sections({ city, theme, areas, selected, onSelect }: { city: City; them
     const colors = [1, 2, 3, 4, 5].map((k) => cssVar(`--${RAMP[metric]}-${k}`))
     return (ai: number): SectionFill | null => { const c = classing.cls[ai]; return c == null ? null : { color: colors[c] } }
   }, [classing, metric, theme])   // eslint-disable-line react-hooks/exhaustive-deps
-  const tipOf = useMemo(() => (ai: number) => (areas[ai] ? tipHtml(areas[ai]) : ''), [areas])
+  const tipOf = useMemo(() => (ai: number) => (areas[ai] ? tipHtml(areas[ai]) : ''), [areas, city])
   const missing = classing.cls.some((c) => c == null)
   return (
     <>
@@ -185,17 +191,19 @@ export default function ComparePage({ city, theme }: { city: City; theme: Theme 
 
   const cx = city.context
   const sel = selected ?? 0
+  const violentTotal = areas.reduce((t, a) => t + (a.violentCount ?? 0), 0)
+  const propertyTotal = areas.reduce((t, a) => t + (a.propertyCount ?? 0), 0)
   return (
     <>
       <div className="tiles crime-tiles">
         <StatTile label="Violent per 1,000" value={r1(cx.violentRate)}>
-          <span className="muted">12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
+          <span className="muted">{num(violentTotal)} incidents, 12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
         </StatTile>
-        <StatTile label="Property per 1,000" value={r1(cx.propertyRate)}>
-          <span className="muted">12 months, citywide</span>
+        <StatTile label={<InfoTip tip={PROPERTY_DEF}>{propertyHead()}</InfoTip>} value={r1(cx.propertyRate)}>
+          <span className="muted">{num(propertyTotal)} incidents, 12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
         </StatTile>
-        <StatTile label="Incidents, 1 year" value={changeText(cx)}><span className="muted">vs the year before</span></StatTile>
-        <StatTile label="Median sale price" value={usd(city.kpi.median12)}><Delta value={city.kpi.medianYoY} suffix="in a year" /></StatTile>
+        <StatTile label="Incidents, 1 year" value={changeText(cx)}><span className="muted">{cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? `12 months to ${monthLabel(cx.crimeChangeThrough)} vs the 12 before` : 'vs the year before'}</span></StatTile>
+        <StatTile label="Median sale price, 12 months" value={usd(city.kpi.median12)}><Delta value={city.kpi.median12YoY ?? null} suffix="vs prior 12" /></StatTile>
       </div>
 
       <section className="card">
@@ -207,8 +215,7 @@ export default function ComparePage({ city, theme }: { city: City; theme: Theme 
       </section>
 
       <p className="footnote">
-        Police reports from the <a href={city.crimeLink} target="_blank" rel="noopener noreferrer">{city.crimeSource}</a>, last 12 months. Violent: homicide, rape, robbery, aggravated assault. Property: burglary, theft, vehicle theft, arson.<br />
-        Rates are per resident, so busy places with few residents read high. Where few people live, rates are pulled toward the city rate. A change shows only when it is unlikely to be chance.
+        Police reports from the <a href={city.crimeLink} target="_blank" rel="noopener noreferrer">{city.crimeSource}</a>, last 12 months. Violent: homicide, rape, robbery, aggravated assault. Property: burglary, theft, vehicle theft, arson.
       </p>
     </>
   )
