@@ -10,17 +10,17 @@
   "crime_through": "2026-10",
   "last_pull": {
    "Assessor parcel sales + parcel lookups": {
-    "date": "2026-11-24",
-    "fetched": 368109,
-    "kept": 216691,
+    "date": "2026-12-01",
+    "fetched": 22809,
+    "kept": 14242,
     "rejected": {
-     "deed covers several properties": 104180,
-     "duplicate of a sale within a year": 1047,
-     "nominal price (under $10,000)": 15723,
-     "non-market deed type (quit claim etc.)": 13211,
-     "not a residential home type": 15494,
-     "parking space or garage unit, not a home": 1746,
-     "price above $100M": 17
+     "deed covers several properties": 6954,
+     "duplicate of a sale within a year": 85,
+     "nominal price (under $10,000)": 43,
+     "non-market deed type (quit claim etc.)": 240,
+     "not a residential home type": 1105,
+     "parking space or garage unit, not a home": 137,
+     "price above $100M": 3
     }
    }
   },
@@ -28,7 +28,7 @@
   "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
   "safmr_checked": "2026-11-24",
   "safmr_year": "2027",
-  "sales_updated_at": 1794745762
+  "sales_updated_at": 1796131021
  },
  "nyc": {
   "acris_reach": "2026-10-31",
@@ -88,8 +88,8 @@
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
   "characteristics_pulled": "2026-12-01",
-  "crime_change_through": "2026-10",
-  "crime_through": "2026-10",
+  "crime_change_through": "2026-11",
+  "crime_through": "2026-11",
   "last_pull": {
    "Condo sales from property records": {
     "date": "2026-11-23",
