@@ -88,6 +88,8 @@
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
   "characteristics_pulled": "2026-12-01",
+  "condo_pulled": "2026-12-02",
+  "condo_tax_year": "2027",
   "crime_change_through": "2026-11",
   "crime_through": "2026-11",
   "last_pull": {
