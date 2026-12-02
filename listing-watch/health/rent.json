@@ -1,0 +1,30 @@
+{
+ "generatedAt": "2026-12-02T02:18:08+00:00",
+ "minCleanDays": 4,
+ "sources": [
+  {
+   "source": "3JT4",
+   "city": "philadelphia",
+   "mode": "rent",
+   "cleanDays7": 0,
+   "cleanDays30": 0,
+   "lastClean": null,
+   "lastRead": "2026-12-02T02:14:31+00:00",
+   "lastOutcome": "partial",
+   "coolUntil": null,
+   "warnings": []
+  },
+  {
+   "source": "OBPH",
+   "city": "philadelphia",
+   "mode": "rent",
+   "cleanDays7": 1,
+   "cleanDays30": 1,
+   "lastClean": "2026-12-02T02:14:03+00:00",
+   "lastRead": "2026-12-02T02:14:03+00:00",
+   "lastOutcome": "clean",
+   "coolUntil": null,
+   "warnings": []
+  }
+ ]
+}
