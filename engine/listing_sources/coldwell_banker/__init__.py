@@ -14,7 +14,8 @@ NAME = "Coldwell Banker Realty"
 HOST = "https://www.coldwellbankerhomes.com"
 PATHS = {"nyc": "/ny/new-york/", "philadelphia": "/pa/philadelphia/", "chicago": "/il/chicago/"}
 # A full-enumeration watch (engine.listing_watch). Not in MODES, so the for-sale harvester never reads rentals here.
-WATCH = {"rent": {"paths": {"philadelphia": "/pa/philadelphia/rentals/"}}}
+WATCH = {"rent": {"paths": {"philadelphia": "/pa/philadelphia/rentals/"}, "interval": 12, "jitter": 0.3,
+                  "restEvery": 25, "restFor": 60}}
 AGO = {"minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400, "year": 365 * 86400}
 
 
@@ -100,7 +101,9 @@ def watch_page(page, city, mode):
     for card in html.split(CARD)[1:]:
         head = card[:card.find(">")]
         pid, detail = _attr(head, "data-pid"), _attr(head, "data-detailurl")
-        if not (pid and pid.isdigit() and detail and detail.startswith(path.split("/rentals/")[0] + "/") and "/pid_" in detail):
+        # the detail link's town can differ from the index's (a Philadelphia street filed under another town's name), so
+        # only the state part of the path is required
+        if not (pid and pid.isdigit() and detail and detail.startswith("/" + path.split("/")[1] + "/") and "/pid_" in detail):
             raise ValueError("Unexpected rental card")
         street = re.search(r'<span class="street-address">(.*?)</span>', card, re.S)
         unit = re.search(r'<span class="unit-number">(.*?)</span>', card, re.S)

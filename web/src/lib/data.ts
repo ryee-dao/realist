@@ -208,6 +208,20 @@ export interface ModelDriver {
 export interface ModelScore { n: number; mdape: number | null; within10: number | null; within20: number | null; bias: number | null }
 export interface ModelMethod { id: string; name: string; aligned: ModelScore; forecast: ModelScore }   // assessor, model, nearby, adjusted, ppsf, assessorNow
 export type ModelBreakdown = { label: string; n: number; forecast: Record<string, ModelScore>; [method: string]: ModelScore | Record<string, ModelScore> | string | number }
+export interface CondoRatio { ratio: number | null; n: number; own?: boolean }
+export interface CondoSection {
+  basis: string; estimateDate: string; taxYear: number; status: 'ok' | 'stale' | 'few' | 'values'
+  window: { from: string; to: string }; sales: number; salesInWindow: number; newestSale: string | null
+  ratios: { high: CondoRatio; other: CondoRatio; pooled: CondoRatio }
+  minEstimate: number; minWindowSales: number; maxAgeMonths: number
+  ranges: { from: string; to: string; pooled: { low: number; high: number; n: number }
+    bands: { label: string; min: number; max: number | null; low: number; high: number; n: number; pooled: boolean }[] } | null
+  stored: { units: number; sales: number; latestSale: string | null }
+  clockSale: string | null; clockRank: number
+  walkForward: { protocol: string; naive: string; testedThrough: string; deedsStopped: string
+    underFloorBias: string; januaryMoved: { share: string; over: number; note: string }
+    years: { year: string; mdape: number; within20: number; held: number; coverage: number; n: number; matched: number; naive: number }[] }
+}
 export interface PriceModel {
   city: string; through: string | null; latestSale: string; seconds?: number
   sales: number; modelled: number; dropped?: Record<string, number>
@@ -230,6 +244,8 @@ export interface PriceModel {
       confirmByInterior?: Record<string, { n: number; held: number }>
     } | null
   }
+  /** The condo rule as applied on the build date (engine/condos.py, engine/condo_rule.json). */
+  condo?: CondoSection
   assessorMisses?: { assessorElasticity: number; drivers: { name: string; oos: number | null; headline?: ModelEffect | null }[] } | null
   assessorHistory?: boolean
   currentRecord?: {

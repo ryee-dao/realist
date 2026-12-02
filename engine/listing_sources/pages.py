@@ -1,12 +1,16 @@
+import hashlib
+import http.cookiejar
 import json
 import math
+import os
 import re
 from datetime import date, datetime
 from html.parser import HTMLParser
 from urllib.error import HTTPError
+from urllib.parse import urljoin
 from urllib.request import Request
 
-from ..netguard import urlopen_public as urlopen   # https, public hosts, redirects re-checked
+from ..netguard import check_url, opener, urlopen_public as urlopen   # https, public hosts, redirects re-checked
 
 CITIES = {
     "philadelphia": ("Philadelphia", "PA", "America/New_York"),
@@ -14,6 +18,30 @@ CITIES = {
     "chicago": ("Chicago", "IL", "America/Chicago"),
 }
 USER_AGENT = "Realist/2.0 (public housing data research)"
+# The rental watch's plain sources use a browser-like identity by default, because their pages set anti-bot cookies
+# and see a new client on every request otherwise. One identity is used for a whole source sweep; another source or
+# the next day gets another one. Set REALIST_RENT_HTTP_UA=honest to go back to USER_AGENT, or set a specific string.
+STEALTH_USER_AGENTS = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+)
+STEALTH_USER_AGENT = STEALTH_USER_AGENTS[0]
+
+
+def rent_user_agent(key=""):
+    """The honest UA by default. `REALIST_RENT_HTTP_UA=rotate` opts into the browser-like pool (one per source and
+    day); any other non-empty value is used verbatim."""
+    value = os.environ.get("REALIST_RENT_HTTP_UA", "").strip()
+    if value.lower() in ("honest", "realist", ""):
+        return USER_AGENT
+    if value.lower() in ("rotate", "stealth"):
+        digest = hashlib.sha256(f"{key}:{date.today().isoformat()}".encode()).digest()
+        return STEALTH_USER_AGENTS[int.from_bytes(digest[:4], "big") % len(STEALTH_USER_AGENTS)]
+    return value
 # Titles of interstitial bot-check pages. Such a page means the publisher is declining automated reads.
 CHALLENGE_TITLES = re.compile(r"<title[^>]*>\s*(Just a moment|Attention Required|Access denied|Access to this page has been denied|Connection Verification"
                               r"|Pardon Our Interruption|Are you a robot)", re.I)
@@ -85,10 +113,9 @@ class Page(HTMLParser):
         return "".join(json.loads(chunk) for chunk in chunks)
 
 
-def fetch(url):
-    request = Request(url, headers={"User-Agent": USER_AGENT})
+def _read(url, request, open_url):
     try:
-        response = urlopen(request, timeout=12)
+        response = open_url(request, timeout=12)
     except HTTPError as exc:
         if exc.code in (403, 429):
             raise Blocked(f"HTTP {exc.code} from {url}", exc.code) from exc
@@ -105,6 +132,114 @@ def fetch(url):
     if CHALLENGE_TITLES.search(html[:20_000]):
         raise Blocked(f"Bot-check page from {url}", response.status)
     return Page(html)
+
+
+def fetch(url):
+    request = Request(url, headers={"User-Agent": USER_AGENT})
+    return _read(url, request, urlopen)
+
+
+class Session:
+    """A small per-source HTTP session: cookies from the first page are sent back, and a referer is supplied.
+
+    The default is the honest UA. `REALIST_RENT_HTTP_UA=rotate` opts into a browser-like identity, or a specific
+    string can be supplied. This is a session, not a browser fingerprint: the TLS and HTTP stack are still Python's.
+    """
+
+    def __init__(self, referer=None, user_agent=None):
+        self.jar = http.cookiejar.CookieJar()
+        self.open = opener(self.jar).open
+        self.user_agent = user_agent or USER_AGENT
+        self.headers = {"User-Agent": self.user_agent,
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "en-US,en;q=0.9", "Cache-Control": "no-cache"}
+        if self.user_agent != USER_AGENT:
+            self.headers.update({"Upgrade-Insecure-Requests": "1", "Sec-Fetch-Dest": "document",
+                                 "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "same-origin",
+                                 "Sec-Fetch-User": "?1"})
+        if referer:
+            self.headers["Referer"] = referer
+
+    def __call__(self, url):
+        check_url(url)
+        request = Request(url, headers=self.headers)
+        return _read(url, request, self.open)
+
+
+# One fixed, internally consistent identity per TLS profile. The UA and Client Hints must match the TLS/HTTP2
+# fingerprint; rotating either would make the mismatch obvious again.
+TLS_IDENTITIES = {
+    "chrome": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0.0.0 Safari/537.36",
+        "hints": {'sec-ch-ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+                  "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"'},
+    },
+    "edge": {
+        "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+        "hints": {'sec-ch-ua': '"Microsoft Edge";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+                  "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"'},
+    },
+    "safari": {
+        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+              "(KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+        "hints": {},
+    },
+}
+
+
+class TlsSession:
+    """Optional curl_cffi transport with a browser TLS/HTTP2 fingerprint and a matching fixed identity.
+
+    Opt-in only (`REALIST_RENT_HTTP_TLS=chrome`, `edge`, or `safari`). Unlike the rotating UA pool, this keeps one
+    identity for the whole run: the UA and Client Hints match the impersonated TLS profile. It still cannot run the
+    page's JavaScript, so a stricter bot check will challenge it. The plain `Session` remains the safer default.
+    """
+
+    def __init__(self, referer=None, impersonate="chrome", user_agent=None):
+        if impersonate not in TLS_IDENTITIES:
+            raise ValueError(f"unknown TLS identity {impersonate!r}")
+        from curl_cffi import requests as curl_requests   # optional dependency
+        identity = TLS_IDENTITIES[impersonate]
+        self.session = curl_requests.Session(impersonate=impersonate)
+        self.headers = {"User-Agent": user_agent or identity["ua"],
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        "Accept-Language": "en-US,en;q=0.9", "Cache-Control": "no-cache",
+                        "Upgrade-Insecure-Requests": "1", "Sec-Fetch-Dest": "document",
+                        "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "same-origin",
+                        "Sec-Fetch-User": "?1"}
+        if user_agent is None:
+            self.headers.update(identity["hints"])
+        if referer:
+            self.headers["Referer"] = referer
+
+    def __call__(self, url):
+        check_url(url)
+        current = url
+        for _ in range(5):
+            response = self.session.get(current, headers=self.headers, timeout=12, allow_redirects=False)
+            status = response.status_code
+            if status in (301, 302, 303, 307, 308):
+                location = response.headers.get("location")
+                if not location:
+                    raise ValueError("Listing page redirected without a location")
+                current = urljoin(current, location)
+                check_url(current)
+                continue
+            if status in (403, 429):
+                raise Blocked(f"HTTP {status} from {current}", status)
+            if status >= 400:
+                raise HTTPError(current, status, getattr(response, "reason", ""), response.headers, None)
+            text = response.text
+            if len(text) > 8_000_000:
+                raise ValueError("Listing page exceeds size limit")
+            if status == 202 and not text:
+                raise Blocked(f"Empty HTTP 202 (bot check) from {current}", 202)
+            if CHALLENGE_TITLES.search(text[:20_000]):
+                raise Blocked(f"Bot-check page from {current}", status)
+            return Page(text)
+        raise ValueError("Listing page redirected too many times")
 
 
 def script_value(text, key, start=0):

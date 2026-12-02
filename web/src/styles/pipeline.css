@@ -64,6 +64,12 @@
 .lights > .lights-key { justify-content: flex-start; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); font: 500 11px var(--mono); color: var(--muted); }
 .lights-key span { display: inline-flex; align-items: center; gap: 6px; }
 .lights-key .light { width: 9px; height: 9px; }
+.src-card .lights > div > div { flex-wrap: wrap; justify-content: flex-end; }
+.src-card .card-head { align-items: flex-start; }
+.src-down { list-style: none; margin: 4px 0 0; padding: 9px 0 0; border-top: 1px solid var(--line); display: grid; gap: 7px; }
+.src-down li { display: flex; gap: 8px; align-items: baseline; font-size: 12px; line-height: 1.45; color: var(--text-2); }
+.src-down .light { width: 9px; height: 9px; transform: translateY(1px); }
+.src-down b { font: 600 11.5px var(--mono); color: var(--text); }
 
 /* city cards */
 .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }

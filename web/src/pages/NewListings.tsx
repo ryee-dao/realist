@@ -8,7 +8,7 @@ import { usdCompact } from '../lib/format'
 import { areaStandings, Tier, TIER_TIP, TIERS, tierStyle, useRamp } from '../lib/grades'
 import type { ListingPin } from '../components/ListingsMap'
 import ListingPanel from '../components/ListingPanel'
-import { Breakdown, Card, CardsDoc, CropImage, EstChip, estimateLabel, FactsLine, LOW_MSG, modelEstimate, money, monthYear, RangeBar, shortDate, WarnMark } from '../components/listingParts'
+import { Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, LOW_MSG, modelEstimate, money, monthYear, RangeBar, shortDate, WarnMark } from '../components/listingParts'
 import { InfoTip } from '../components/InfoTip'
 import { safeUrl } from '../lib/safeUrl'
 import { cardTags, TagChips } from '../components/listingTags'
@@ -379,6 +379,7 @@ function ListingCard({ c, on, onHover, city, tiers, ramp, daysSince, hiddenSet, 
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>
     </div>}
     {e && <RangeBar e={e} price={c.price!} />}
+    {e?.kind === 'condo' && <div className="muted lc-small">{CONDO_BASIS}</div>}
     <TagChips tags={cardTags(c)} show="quote" max={SHOWN_TAGS} label="Description" />
     {photoCity && c.photo && <Photos c={c} />}
     <div className="lc-foot">

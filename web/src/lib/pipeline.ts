@@ -37,3 +37,27 @@ export function cityStages(run: Run, cityId: string) {
   const checks = run.checks.filter((c) => c.city === cityId)
   return { ...f, requests, checks, passed: checks.filter((c) => c.status === 'pass').length }
 }
+
+/** listing-sources.json (engine/source_status.py): every listing source by an opaque code, never its name. */
+export type SourceKind = 'for_sale' | 'sold' | 'rent'
+export interface ListingSource {
+  code: string
+  kind: SourceKind
+  status: 'up' | 'down' | 'paused'
+  reason: 'refused' | 'failing' | 'no recent read' | null
+  since: string | null
+  lastGood: string | null
+  retryAfter: string | null
+  /** down now, and not down in the previous build (the run is flagged red only then); the card ignores it */
+  new?: boolean
+}
+export interface ListingSources { generatedAt: string; noCleanReadDays?: number; sources: ListingSource[] }
+
+export const KIND_LABEL: Record<SourceKind, string> = { for_sale: 'For sale', sold: 'Sold', rent: 'Rentals' }
+
+/** Why a down source is down, in a few plain words. */
+export function downWhy(s: ListingSource, days = 7): string {
+  if (s.reason === 'refused') return 'the site declined our read, retrying after the wait'
+  if (s.reason === 'failing') return 'reads keep failing, retried each run'
+  return `no good read in ${days} days`
+}

@@ -52,11 +52,19 @@ anything does not compact. Replay never raises: a read that fails to apply is sk
 `health` writes the only public file: per source code (keyed hash, never the name), city and mode, counts of clean
 days, dates and cool-downs.
 
-The rental reader (`watch_source`, the `read` command) uses plain HTTP with the honest User-Agent only
-(listing_sources.pages.fetch); never the browser transport. One request at a time, WATCH_INTERVAL apart or the robots.txt
-Crawl-delay if longer; a Crawl-delay over MAX_CRAWL_DELAY means the source is not read (refused "crawl-delay"). A
-403/429/bot-check stops the read and starts the cool-down, shared with the for-sale harvester for that host. Sweeps
-have a time budget; a full sweep's attempt is saved before it starts, so a killed sweep still counts as tried.
+The rental reader (`watch_source`, the `read` command) reads server-rendered indexes over plain HTTP. The plain
+sources use `listing_sources.pages.Session` (cookie jar, referer, honest `Realist/2.0` UA by default; opt-in
+`REALIST_RENT_HTTP_UA=rotate` or a specific string, and `REALIST_RENT_HTTP_TLS=chrome` for a curl_cffi TLS fingerprint
+with one fixed matching browser identity), and can use the shared Patchright browser session for a source whose own
+UI/API needs it (Compass rentals, RE/MAX,
+Zillow). `REALIST_LISTING_TRANSPORT=patchright` selects the browser; the
+`--source` option reads one source at a time for staging and diagnosis. One request at a time, the source's interval
+(or WATCH_INTERVAL) or the robots.txt Crawl-delay if longer; a Crawl-delay over MAX_CRAWL_DELAY means the source is
+not read (refused "crawl-delay"). A 403/429/bot-check stops the read and starts the cool-down, shared with the
+for-sale harvester for that host. A source that only publishes a sample of its index declares `sample`: it is always
+read as a sample and sets `absentReads` to 0, so it adds price history and cross-checks but never blocks another
+source's removal. Sweeps have a time budget; a full sweep's attempt is saved before it starts, so a killed sweep still
+counts as tried.
 """
 import argparse
 import base64
@@ -80,8 +88,8 @@ from tempfile import NamedTemporaryFile
 from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
-from .listing_sources import ocf
-from .listing_sources.pages import CITIES, Blocked, fetch, valid_price
+from .listing_sources import human, ocf, remax, zillow
+from .listing_sources.pages import CITIES, Blocked, Session, TlsSession, fetch, rent_user_agent, valid_price
 from .live_listings import PROVIDERS, SOURCE_ERRORS, _address_parts, home_key, note_failure, note_success
 from .robots import MAX_CRAWL_DELAY
 
@@ -93,6 +101,7 @@ TOTAL_TOLERANCE = 0.15    # a reported total within 15% of the baseline (median 
 MEDIAN_READS = 7
 NEW_LEVEL_READS = 3       # this many consecutive consistent totals, on 2+ days, move the baseline
 ABSENT_READS = 2
+MIN_SOURCE_BUDGET = 120   # seconds: with less of the run's time limit left, a source waits for the next run
 MISS_MIN_HOURS = 20       # counted misses are on different local days and at least this far apart
 SWEEP_SLACK = 10          # a sweep counts for absences if it saw at least min(total at start, at end) - this
 SWEEP_WEEKDAYS = (0, 3)   # full sweeps on Monday and Thursday (local); a sweep that does not count is retried daily
@@ -113,7 +122,7 @@ FACTS = ("address", "unit", "zip", "beds", "baths", "sqft", "type", "lat", "lon"
 ROW_FIELDS = ("id", "mls", "url", "price", "priceLow", "priceHigh", "status", "pinned", "rank", "listedAt",
               "updatedAt") + FACTS
 # Sources read only by the watch (not for-sale publishers, so not in live_listings.PROVIDERS).
-WATCH_ONLY = {"ocf": ocf}
+WATCH_ONLY = {"ocf": ocf, "remax": remax, "zillow": zillow}
 
 
 def source_module(key):
@@ -134,6 +143,16 @@ def _when(text):
 
 def local_day(text, city):
     return _when(text).astimezone(ZoneInfo(CITIES[city][2])).date().isoformat()
+
+
+def keyed_code(source):
+    """The source's public code when REALIST_CACHE_KEY is set (every hosted run): a keyed hash, the same in every file
+    and workflow, not reversible from the public repo. None without the key."""
+    secret = os.environ.get("REALIST_CACHE_KEY")
+    if not secret:
+        return None
+    digest = hmac.new(secret.encode(), b"listing-watch source code:" + source.encode(), hashlib.sha256).digest()
+    return base64.b32encode(digest).decode()[:4]
 
 
 def code_name(n):
@@ -277,7 +296,7 @@ class Watch:
             self.covers, self.snapshot_name = list(snap["covers"]), path.name
             self.snapshot_cutoff = snap.get("cutoff") or ""
             for r in self.reads:
-                if r.get("absentReads"):
+                if r.get("absentReads") is not None:
                     self.absent_reads[r["source"]] = r["absentReads"]
         covered, last = set(self.covers), (self.reads[-1]["start"] if self.reads else "")
         # One segment at a time, in the order they were written (each holds one run's reads, in time order), so only
@@ -372,10 +391,9 @@ class Watch:
         """The source's opaque public code. With REALIST_CACHE_KEY set (every hosted run) a keyed hash of the source
         key: stable, the same in every writer, not reversible from the public repo. Without it, letters in order of
         first appearance (local runs, tests)."""
-        secret = os.environ.get("REALIST_CACHE_KEY")
-        if secret:
-            digest = hmac.new(secret.encode(), b"listing-watch source code:" + source.encode(), hashlib.sha256).digest()
-            return base64.b32encode(digest).decode()[:4]
+        keyed = keyed_code(source)
+        if keyed:
+            return keyed
         if source not in self.codes:
             self.codes[source] = self._new["codes"][source] = code_name(len(self.codes))
         return self.codes[source]
@@ -548,7 +566,7 @@ class Watch:
                 rec["leftCensored"], rec["censorBasis"] = self._left(row, read, prior_full, watch_start, behind_old)
             elif not row.get("pinned") and rec.get("leftCensored") is True:
                 behind_old = True   # later rows of a newest-first read are older than this pre-watch listing
-        if read.get("absentReads"):
+        if read.get("absentReads") is not None:
             self.absent_reads[read["source"]] = read["absentReads"]
         if read["counts"]:
             self._absences(cm, read["source"], read["start"], seen)
@@ -1009,7 +1027,8 @@ def health(watch, now, modes=None, min_clean_days=MIN_CLEAN_DAYS, cooldowns=None
         cool = max(watch.cooling(source, mode, now) or "", (cooldowns or {}).get((source, city, mode)) or "")
         entry = {"source": watch.code(source), "city": city, "mode": mode,
                  "cleanDays7": len(clean & last7), "cleanDays30": len(clean & last30),
-                 "lastClean": cleans[-1]["start"] if cleans else None, "lastRead": reads[-1]["start"],
+                 "lastClean": cleans[-1]["start"] if cleans else None, "firstRead": reads[0]["start"],
+                 "lastRead": reads[-1]["start"],
                  "lastOutcome": reads[-1]["outcome"], "coolUntil": cool if cool > _iso(now) else None, "warnings": []}
         if (now - _when(reads[0]["start"])).days >= 7 and entry["cleanDays7"] < min_clean_days:
             entry["warnings"].append(f"read cleanly on {entry['cleanDays7']} of the last 7 days")
@@ -1042,7 +1061,7 @@ def check_public(text):
     return problems
 
 
-# ---- the rental reader (plain HTTP, honest User-Agent) ---------------------------------------------------------
+# ---- the rental reader (plain HTTP, or the shared browser session where a source needs it) ---------------------
 
 def watch_sources(city, mode):
     return [key for key, source in all_sources().items()
@@ -1052,10 +1071,13 @@ def watch_sources(city, mode):
 def plan_scope(watch, source, city, mode, now, requested="auto"):
     """Full sweeps on SWEEP_WEEKDAYS (Monday and Thursday, local time), incremental reads otherwise. A scheduled sweep
     that did not count for absences is retried the next day (not within 20 hours of an attempt, which is saved before
-    a sweep starts so a killed sweep counts), until one counts or the next scheduled day arrives."""
+    a sweep starts so a killed sweep counts), until one counts or the next scheduled day arrives. A source that only
+    publishes a sample of its index is always read as a sample: it can add price history but never shows absence."""
+    spec = ((getattr(source_module(source), "WATCH", {}) or {}).get(mode) or {}) if source in all_sources() else {}
+    if spec.get("sample"):
+        return "sample"
     if requested in ("full", "incremental"):
         return requested
-    spec = ((getattr(source_module(source), "WATCH", {}) or {}).get(mode) or {}) if source in all_sources() else {}
     if spec.get("fullEveryRun"):
         return "full"   # a small source: every run reads it all, so every run can count for absences
     today = now.astimezone(ZoneInfo(CITIES[city][2])).date()
@@ -1079,7 +1101,7 @@ def estimate_pages(watch, source, city, mode):
 
 def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=None, scope="auto",
                  clock=lambda: datetime.now(timezone.utc), log=None, budget=SWEEP_BUDGET, monotonic=time.monotonic,
-                 zip_lookup=None):
+                 zip_lookup=None, max_pages=None, ignore_cooling=False):
     """Read one source's index for a city and mode, one page at a time, and record the read. Returns the read row,
     or None when the source is cooling down after a refusal."""
     log = log or (lambda text: print(text, flush=True))
@@ -1088,7 +1110,7 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
     code = watch.code(key)
     started = clock()
     cooling = watch.cooling(key, mode, started)
-    if cooling:
+    if cooling and not ignore_cooling:
         log(f"listing watch {city} {mode}: source {code} cooling down until {cooling}; not read")
         return None
     first_url = source.watch_url(city, mode, 1)
@@ -1120,33 +1142,33 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
     rows, pages_read, total, total_end, expected, page_size = {}, 0, None, None, None, None
     refusal = error = why = None
     not_found = reached_end = False
+    max_pages = max_pages or spec.get("maxPages") or (FULL_MAX_PAGES if scope == "full" else INCREMENTAL_MAX_PAGES)
+    api = bool(spec.get("api") and hasattr(load, "json") and hasattr(source, "watch_api_url")
+               and hasattr(source, "watch_json"))
+    search_page = source.watch_url(city, mode, 1)
+    page = None
+    if api:
+        if robots is not None and not robots.allowed(search_page):
+            refusal, error = "robots", "robots.txt disallows the search page"
+        else:
+            try:
+                page = load(search_page)   # mint the browser session and its token/cookies
+                if hasattr(load, "wait") and getattr(source, "API_WAIT_MS", 0):
+                    load.wait(source.API_WAIT_MS)
+                if hasattr(load, "page"):
+                    human.scroll(load.page, 1)
+                    human.settle(load)
+            except Blocked as exc:
+                refusal, error = str(exc.code or "bot-check"), exc
+                note_failure(record, started, exc)
+            except HTTPError as exc:
+                not_found, error = exc.code in (404, 410), exc
+            except SOURCE_ERRORS as exc:
+                error = exc
     t0 = monotonic()
-    number = 1
-    while True:
-        if number > (FULL_MAX_PAGES if scope == "full" else INCREMENTAL_MAX_PAGES):
-            why = "page cap"
-            break
-        if number > 1 and monotonic() - t0 + interval > budget:
-            error, why = "time budget", "time budget"
-            break
-        url = source.watch_url(city, mode, number)
-        if robots is not None and not robots.allowed(url):
-            refusal, error = "robots", f"robots.txt disallows page {number}"
-            break
-        if number > 1:
-            pause(interval)
-        try:
-            parsed = source.watch_page(load(url), city, mode)
-        except Blocked as exc:
-            refusal, error = str(exc.code or "bot-check"), exc
-            note_failure(record, started, exc)   # starts the cool-down (live_listings.COOL_DOWN_HOURS)
-            break
-        except HTTPError as exc:
-            not_found, error = exc.code in (404, 410) and number == 1, exc
-            break
-        except SOURCE_ERRORS as exc:
-            error = exc   # a network error, or a page that did not parse
-            break
+
+    def absorb(parsed):
+        nonlocal pages_read, total, total_end, page_size
         pages_read += 1
         page_rows = parsed["rows"]
         if total is None:
@@ -1157,23 +1179,86 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
             rows.setdefault(str(row["id"]), {**row, "rank": len(rows)})
         if page_size is None:
             page_size = len(page_rows)
-        has_next = parsed.get("hasNext")   # the page's own pagination, when the adapter reads it
-        if (not page_rows or (number > 1 and not fresh) or has_next is False
-                or (has_next is None and len(page_rows) < page_size)):
-            reached_end = True   # no next page, or an empty, repeated or (without pagination) short page
-            expected = pages_read
-            break
-        if scope == "full" and number == 1 and not estimate and isinstance(total, int) and page_rows:
-            needed = math.ceil(total / len(page_rows)) - 1
-            if interval * needed > budget - (monotonic() - t0):
-                refusal, error = "crawl-delay", "a full sweep cannot finish within the time budget at this Crawl-delay"
-                break
+        return page_rows, fresh
+
+    if hasattr(source, "watch_session") and refusal is None and error is None:
+        # A source that drives its own pagination (a browser page that clicks "next", or several partitions read as
+        # one sweep). It returns the pages it read and its own refusal/error/end state.
+        result = source.watch_session(load=load, city=city, mode=mode, scope=scope, known=known, pause=pause,
+                                      robots=robots, interval=interval, budget=budget, monotonic=monotonic, log=log,
+                                      max_pages=max_pages)
+        for parsed in result.get("pages") or []:
+            absorb(parsed)
+        if result.get("total") is not None:
+            total = result["total"]
         if scope == "incremental":
-            counted = [r for r in page_rows if not r.get("pinned")]
-            if counted and all(str(r["id"]) in known for r in counted):
+            total = total_end = None   # a partial pass over partitions has no meaningful whole-index total
+        else:
+            total_end = total
+        refusal = result.get("refusal")
+        error = result.get("error")
+        why = result.get("why")
+        not_found = bool(result.get("notFound"))
+        reached_end = bool(result.get("reachedEnd"))
+        expected = result.get("expected", pages_read)
+        if refusal and result.get("refusalExc") is not None:
+            note_failure(record, started, result["refusalExc"])
+    else:
+        number = 1
+        while refusal is None and error is None:
+            if number > max_pages:
+                if spec.get("sample"):
+                    reached_end, expected = True, pages_read
+                else:
+                    why = "page cap"
+                break
+            if number > 1 and monotonic() - t0 + interval > budget:
+                error, why = "time budget", "time budget"
+                break
+            url = source.watch_api_url(city, mode, number) if api else source.watch_url(city, mode, number)
+            if robots is not None and not robots.allowed(url):
+                refusal, error = "robots", f"robots.txt disallows page {number}"
+                break
+            if number > 1:
+                human.delay(pause, interval, spec.get("jitter", 0))
+            try:
+                if api:
+                    payload = load.json(url, page_url=search_page, method=getattr(source, "API_METHOD", "GET"),
+                                        headers=source.watch_api_headers(page, city, mode, number),
+                                        body=source.watch_api_body(city, mode, number))
+                    parsed = source.watch_json(payload, city, mode, number)
+                else:
+                    parsed = source.watch_page(load(url), city, mode)
+            except Blocked as exc:
+                refusal, error = str(exc.code or "bot-check"), exc
+                note_failure(record, started, exc)   # starts the cool-down (live_listings.COOL_DOWN_HOURS)
+                break
+            except HTTPError as exc:
+                not_found, error = exc.code in (404, 410) and number == 1, exc
+                break
+            except SOURCE_ERRORS as exc:
+                error = exc   # a network error, or a page that did not parse
+                break
+            page_rows, fresh = absorb(parsed)
+            has_next = parsed.get("hasNext")   # the page's own pagination, when the adapter reads it
+            if (not page_rows or (number > 1 and not fresh) or has_next is False
+                    or (has_next is None and len(page_rows) < page_size)):
+                reached_end = True   # no next page, or an empty, repeated or (without pagination) short page
                 expected = pages_read
                 break
-        number += 1
+            if scope == "full" and number == 1 and not estimate and isinstance(total, int) and page_rows:
+                needed = math.ceil(total / len(page_rows)) - 1
+                if interval * needed > budget - (monotonic() - t0):
+                    refusal, error = "crawl-delay", "a full sweep cannot finish within the time budget at this Crawl-delay"
+                    break
+            if scope == "incremental":
+                counted = [r for r in page_rows if not r.get("pinned")]
+                if counted and all(str(r["id"]) in known for r in counted):
+                    expected = pages_read
+                    break
+            if spec.get("restEvery") and number % int(spec["restEvery"]) == 0:
+                human.delay(pause, float(spec.get("restFor", 30)), 0.15)   # a longer pause every N pages
+            number += 1
     if expected is None:
         expected = pages_read + 1
     for row in rows.values():
@@ -1232,12 +1317,15 @@ def warn(health_doc):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    read = sub.add_parser("read", help="read every source that declares a watch for the city and mode (plain HTTP)")
+    read = sub.add_parser("read", help="read every source that declares a watch for the city and mode")
     read.add_argument("--watch", type=Path, required=True)
     read.add_argument("--city", choices=CITIES, default="philadelphia")
     read.add_argument("--mode", choices=("rent", "for_sale", "sold"), default="rent")
     read.add_argument("--scope", choices=("auto", "incremental", "full"), default="auto")
     read.add_argument("--budget-minutes", type=float, default=SWEEP_BUDGET / 60)
+    read.add_argument("--total-minutes", type=float, help="time limit for the whole run, shared by its sources")
+    read.add_argument("--source", action="append", help="read only this source (repeatable); default: every source")
+    read.add_argument("--max-pages", type=int, help="stop each read after this many pages (a manual diagnostic)")
     read.add_argument("--store", type=Path, help="data-branch checkout, for ZIP codes of addresses that lack one")
     views = sub.add_parser("views", help="write reads.jsonl, events.jsonl and state/<city>-<mode>.json (private)")
     views.add_argument("--watch", type=Path, required=True)
@@ -1267,21 +1355,137 @@ def _coded_warn(text):
     print(f"{prefix}listing watch: {text}", file=sys.stderr)
 
 
+def fallback_reason(read, failure, fallback):
+    """Why a plain read should be retried with the browser, or None. `technical` retries a timeout, network or parse
+    failure; `always` also retries a refusal; `off` never does."""
+    if fallback not in ("technical", "always"):
+        return None
+    if failure is not None:
+        return "refusal" if isinstance(failure, Blocked) and fallback == "always" else (
+            None if isinstance(failure, Blocked) else "technical")
+    if read is None:
+        return "refusal" if fallback == "always" else None   # cooling down after an earlier refusal
+    outcome = read.get("outcome")
+    if outcome == "refused":
+        return "refusal" if fallback == "always" else None
+    if outcome == "failed":
+        return "technical"
+    if outcome == "partial" and read.get("error") and read["error"] != "time budget":
+        return "technical"   # a parse/network failure, not a page cap or a changed total
+    return None
+
+
 def _run(args):
     now = datetime.now(timezone.utc)
     if args.command == "read":
         from .photo_hold import Robots
         watch = Watch(args.watch, warn=_coded_warn)
         keys = watch_sources(args.city, args.mode)
+        if args.source:
+            unknown = sorted(set(args.source) - set(all_sources()))
+            if unknown:
+                print(f"listing watch: unknown source {unknown[0]}", file=sys.stderr)
+                return 2
+            keys = [key for key in keys if key in set(args.source)]
+        configured = {part.strip() for part in os.environ.get("REALIST_RENT_WATCH_SOURCES", "").split(",")
+                      if part.strip()}
+        if configured:
+            unknown = sorted(configured - set(all_sources()))
+            if unknown:
+                print(f"listing watch: unknown source in REALIST_RENT_WATCH_SOURCES: {unknown[0]}", file=sys.stderr)
+                return 2
+            keys = [key for key in keys if key in configured]
         if not keys:
             print(f"listing watch: no source declares a {args.mode} watch for {args.city}", flush=True)
         robots = Robots()
         zips = zip_lookup_from(args.store, args.city) if args.store else None
-        for key in keys:
-            watch_source(watch, key, args.city, args.mode, load=fetch, robots=robots, scope=args.scope,
-                         budget=args.budget_minutes * 60, zip_lookup=zips)
+        transport = os.environ.get("REALIST_LISTING_TRANSPORT", "http").strip().lower()
+        browser_available = transport in ("patchright", "browser")
+        configured_browser = os.environ.get("REALIST_RENT_WATCH_BROWSER_SOURCES")
+        if configured_browser is None:
+            browser_sources = {"compass", "remax", "zillow"}
+        else:
+            browser_sources = {part.strip() for part in configured_browser.split(",") if part.strip()}
+            unknown = sorted(browser_sources - set(all_sources()))
+            if unknown:
+                print(f"listing watch: unknown source in REALIST_RENT_WATCH_BROWSER_SOURCES: {unknown[0]}",
+                      file=sys.stderr)
+                return 2
+        fallback = os.environ.get("REALIST_RENT_WATCH_FALLBACK", "technical").strip().lower()
+        if fallback not in ("off", "technical", "always"):
+            print(f"listing watch: unknown REALIST_RENT_WATCH_FALLBACK value; using technical", file=sys.stderr)
+            fallback = "technical"
+        # Plain sources first, then the browser sources. Each is saved on its own, so a browser fault cannot lose
+        # the plain sweep. A plain technical failure can be retried with the browser; a refusal only when the owner
+        # explicitly selected the `always` fallback.
+        plain_keys = [key for key in keys if key not in browser_sources]
+        plain_keys.sort(key=lambda key: 0 if key == "coldwell_banker" else 1 if key == "ocf" else 2)
+        ordered = plain_keys + [key for key in keys if key in browser_sources]
+        deadline = time.monotonic() + args.total_minutes * 60 if args.total_minutes else None
+        path = None
+        for key in ordered:
+            budget = args.budget_minutes * 60
+            if deadline is not None:
+                budget = min(budget, deadline - time.monotonic())
+                if budget < MIN_SOURCE_BUDGET:
+                    print(f"listing watch: source {watch.code(key)} not read (run time limit)", flush=True)
+                    continue
+            used_browser = browser_available and key in browser_sources
+            read, failure = None, None
+            try:
+                if used_browser:
+                    from .listing_sources.browser import browser_loader
+                    with browser_loader() as session:
+                        read = watch_source(watch, key, args.city, args.mode, load=session, robots=robots,
+                                            scope=args.scope, budget=budget, zip_lookup=zips,
+                                            max_pages=args.max_pages)
+                else:
+                    source = all_sources().get(key)
+                    referer = source.watch_url(args.city, args.mode, 1) if source and hasattr(source, "watch_url") else None
+                    tls = os.environ.get("REALIST_RENT_HTTP_TLS", "").strip().lower()
+                    load = None
+                    if tls and tls not in ("off", "none"):
+                        try:
+                            # A TLS identity uses its own fixed, matching UA; do not mix it with the rotating pool.
+                            load = TlsSession(referer=referer, impersonate=tls)
+                        except Exception as exc:
+                            print(f"listing watch: source {watch.code(key)} TLS transport unavailable "
+                                  f"({type(exc).__name__}); using plain HTTP", file=sys.stderr, flush=True)
+                    read = watch_source(watch, key, args.city, args.mode,
+                                        load=load or Session(referer=referer, user_agent=rent_user_agent(key)),
+                                        robots=robots, scope=args.scope, budget=budget, zip_lookup=zips,
+                                        max_pages=args.max_pages)
+            except Exception as exc:
+                failure = exc
+                print(f"listing watch: source {watch.code(key)} failed ({type(exc).__name__})", file=sys.stderr,
+                      flush=True)
+            reason = None if used_browser else fallback_reason(read, failure, fallback)
+            if reason:
+                if not browser_available:
+                    print(f"listing watch: source {watch.code(key)} browser fallback unavailable", file=sys.stderr,
+                          flush=True)
+                else:
+                    print(f"listing watch: source {watch.code(key)} browser fallback ({reason})", file=sys.stderr,
+                          flush=True)
+                    if deadline is not None:
+                        budget = min(args.budget_minutes * 60, deadline - time.monotonic())
+                    if budget < MIN_SOURCE_BUDGET:
+                        print(f"listing watch: source {watch.code(key)} fallback skipped (run time limit)",
+                              file=sys.stderr, flush=True)
+                    else:
+                        fallback_scope = read.get("scope") if read else args.scope
+                        try:
+                            from .listing_sources.browser import browser_loader
+                            with browser_loader() as session:
+                                watch_source(watch, key, args.city, args.mode, load=session, robots=robots,
+                                             scope=fallback_scope, budget=budget, zip_lookup=zips,
+                                             max_pages=args.max_pages, ignore_cooling=True)
+                        except Exception as exc:
+                            print(f"listing watch: source {watch.code(key)} fallback failed "
+                                  f"({type(exc).__name__})", file=sys.stderr, flush=True)
+            path = watch.commit() or path
         watch.note_unreadable(datetime.now(timezone.utc))
-        path = watch.commit()
+        path = watch.commit() or path
         print(f"listing watch: {'new segment' if path else 'nothing new'}", flush=True)
         return 0
     if args.command == "compact":

@@ -510,3 +510,92 @@ class PropertyRate(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CondoRatios(unittest.TestCase):
+    """2d: the published condo ratios against the guard's own recount from the store's condo lookups."""
+
+    def lookups(self, high=40, other=40):
+        import datetime as dt
+        units, values, sales = {}, {}, {}
+        for i in range(high + other):
+            p = f"P{i}"
+            units[p] = {"bdesc": "RES CONDO 5+ STY MASONRY" if i < high else "RES CONDO 3 STY MASONRY"}
+            values[p] = {"mv": "2025:100000;2026:200000;2027:200000"}
+            ratio = 1.2 if i < high else 0.9
+            sales[f"D{i}"] = {"date": (dt.date(2026, 6, 1) + dt.timedelta(days=i % 60)).isoformat(),
+                              "price": str(round(200000 * ratio)), "parcel": p}
+        return units, values, sales
+
+    def section(self, **over):
+        s = {"estimateDate": "2026-12-02", "status": "ok", "sales": 80, "newestSale": "2026-07-30", "clockSale": "2026-07-21",
+             "ratios": {"high": {"ratio": 1.2, "n": 40, "own": True}, "other": {"ratio": 0.9, "n": 40, "own": True},
+                        "pooled": {"ratio": round((1.2 * 0.9) ** 0.5, 6), "n": 80}}}
+        s.update(over)
+        return s
+
+    def recount(self, **kw):
+        import datetime as dt
+        return g.condo_recount(*self.lookups(**kw), dt.date(2026, 12, 2))
+
+    def test_matching_section_passes(self):
+        notes = []
+        self.assertEqual(g.check_condo_ratios(self.section(), self.recount(), notes=notes), [])
+        self.assertIn("5+ storey 1.2", notes[0])
+
+    def test_wrong_ratio_count_or_date_fails(self):
+        bad = self.section(ratios={"high": {"ratio": 1.25, "n": 40, "own": True}, "other": {"ratio": 0.9, "n": 40, "own": True},
+                                   "pooled": {"ratio": round((1.2 * 0.9) ** 0.5, 6), "n": 80}})
+        self.assertTrue(any("high ratio" in f for f in g.check_condo_ratios(bad, self.recount())))
+        self.assertTrue(any("window sales" in f for f in g.check_condo_ratios(self.section(sales=79), self.recount())))
+        self.assertTrue(any("newest sale" in f for f in g.check_condo_ratios(self.section(newestSale="2026-07-01"), self.recount())))
+        self.assertIn("missing", g.check_condo_ratios(None, self.recount())[0])
+
+    def test_a_group_under_30_must_show_the_pooled_ratio(self):
+        rc = self.recount(high=29)
+        pooled = rc["ratio"]["pooled"]
+        ok = self.section(sales=69, ratios={"high": {"ratio": round(pooled, 6), "n": 29, "own": False},
+                                            "other": {"ratio": 0.9, "n": 40, "own": True},
+                                            "pooled": {"ratio": round(pooled, 6), "n": 69}}, newestSale=rc["newest"],
+                          clockSale=rc["clock"])
+        self.assertEqual(g.check_condo_ratios(ok, rc), [])
+        wrong = dict(ok, ratios=dict(ok["ratios"], high={"ratio": 1.2, "n": 29, "own": True}))
+        self.assertEqual(len(g.check_condo_ratios(wrong, rc)), 2)
+
+    def test_ok_status_on_stale_or_thin_data_fails(self):
+        import datetime as dt
+        units, values, sales = self.lookups()
+        rc = g.condo_recount(units, values, sales, dt.date(2027, 6, 1))     # newest 2026-07-30: over 9 months
+        s = self.section(estimateDate="2027-06-01", sales=rc["n"]["pooled"], newestSale=rc["newest"], clockSale=rc["clock"],
+                         ratios={k: {"ratio": round(rc["ratio"][k], 6), "n": rc["n"][k], "own": rc["n"][k] >= 30}
+                                 for k in ("high", "other")} | {"pooled": {"ratio": round(rc["ratio"]["pooled"], 6), "n": rc["n"]["pooled"]}})
+        self.assertTrue(any("more than 9 months" in f for f in g.check_condo_ratios(s, rc)))
+        self.assertTrue(any("10th-newest" in f for f in g.check_condo_ratios(dict(s, clockSale="2026-01-01"), rc)))
+        self.assertEqual(g.check_condo_ratios(dict(s, status="stale"), rc), [])
+
+
+class CondoCards(unittest.TestCase):
+    """2e: a priced condo card is its unit's city value x the ratio it states, the block's ratio for its group."""
+
+    def doc(self, value=390_000, ratio=1.008879, date="2026-12-02"):
+        return {"condo": {"estimateDate": date, "ratios": {"high": {"ratio": 1.008879}, "other": {"ratio": 1.10943},
+                                                           "pooled": {"ratio": 1.053025}}},
+                "cards": [{"address": "1326 Spruce St #1605", "estimate": {"kind": "condo", "value": value, "cityValue": 385800,
+                                                                            "ratio": ratio, "highRise": True}},
+                          {"address": "house", "estimate": {"kind": "model", "value": 1}}]}
+
+    MODEL = {"estimateDate": "2026-12-02", "ratios": {"high": {"ratio": 1.008879}, "other": {"ratio": 1.10943},
+                                                      "pooled": {"ratio": 1.053025}}}
+
+    def test_sound_cards_pass(self):
+        notes = []
+        self.assertEqual(g.check_condo_cards(self.doc(), self.MODEL, notes=notes), [])
+        self.assertIn("1 priced condo cards", notes[0])
+
+    def test_wrong_value_or_ratio_or_disagreeing_files_fail(self):
+        self.assertTrue(any("is not city value" in f for f in g.check_condo_cards(self.doc(value=400_000), self.MODEL)))
+        self.assertTrue(any("in the condo block" in f for f in g.check_condo_cards(self.doc(ratio=1.10943, value=430_000), self.MODEL)))
+        other = dict(self.MODEL, ratios=dict(self.MODEL["ratios"], high={"ratio": 1.2}))
+        self.assertTrue(any("differs between" in f for f in g.check_condo_cards(self.doc(), other)))
+        self.assertEqual(g.check_condo_cards(self.doc(), dict(other, estimateDate="2026-11-30")), [])   # another day
+        self.assertEqual(g.check_condo_cards({"cards": []}, None)[0], "SKIP")

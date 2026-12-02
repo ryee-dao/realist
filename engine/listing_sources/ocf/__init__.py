@@ -15,7 +15,8 @@ from ..pages import number
 NAME = "OCF Realty"
 HOST = "https://www.ocfrealty.com"
 MODES = ()   # nothing for the for-sale harvester
-WATCH = {"rent": {"paths": {"philadelphia": "/rentals/"}, "fullEveryRun": True,
+WATCH = {"rent": {"paths": {"philadelphia": "/rentals/"}, "fullEveryRun": True, "interval": 8, "jitter": 0.3,
+                  "restEvery": 2, "restFor": 30,
                   # about 70 rentals: a sweep counts when it saw all but max(1, 2%) of the recent level
                   "slack": {"share": 0.02, "min": 1},
                   # no stated total, so a card the parser silently missed on the last page cannot be detected:

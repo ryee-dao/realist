@@ -1,0 +1,94 @@
+{
+ "about": "Condo estimate rule as tested (engine/condos.py reads every number here; nothing is tuned). Study, audit and walk-forward test: analysis/condo/ under the training folder (walkforward/procedure.md, walkforward/choices.md, walkforward/wf.py, walkforward/results.json; reference implementation confirm/scripts/rule.py; condo deeds pulled and matched to units by scripts/pull.py and scripts/build.py; reproduce.md).",
+ "basis": "City's assessed value, adjusted to recent condo sales",
+ "minEstimate": 200000,
+ "lagDays": 60,
+ "windowDays": 365,
+ "minGroup": 30,
+ "minWindowSales": 30,
+ "maxAgeMonths": 9,
+ "highRise": "5+",
+ "minPrice": 10000,
+ "minValue": 10000,
+ "range": {
+  "q": [
+   0.1,
+   0.9
+  ],
+  "atypical": 2.0,
+  "minBand": 50,
+  "yearEnds": "07-31",
+  "bands": [
+   [
+    200000,
+    350000,
+    "$200k-350k"
+   ],
+   [
+    350000,
+    600000,
+    "$350k-600k"
+   ],
+   [
+    600000,
+    null,
+    "$600k+"
+   ]
+  ]
+ },
+ "staleRank": 10,
+ "walkForward": {
+  "protocol": "Settings (height split, price floor, range) chosen from earlier years only, then scored on the next year (Aug 1 - Jul 31). Same settings chosen every year: two ratios, $200,000 floor.",
+  "years": [
+   {
+    "year": "2022-23",
+    "mdape": 11.0,
+    "within20": 75.4,
+    "held": 78.1,
+    "coverage": 70.8,
+    "n": 967,
+    "matched": 1365,
+    "naive": 16.9
+   },
+   {
+    "year": "2023-24",
+    "mdape": 11.1,
+    "within20": 76.6,
+    "held": 81.5,
+    "coverage": 74.7,
+    "n": 900,
+    "matched": 1205,
+    "naive": 14.8
+   },
+   {
+    "year": "2024-25",
+    "mdape": 10.1,
+    "within20": 78.3,
+    "held": 78.2,
+    "coverage": 76.7,
+    "n": 973,
+    "matched": 1268,
+    "naive": 16.3
+   },
+   {
+    "year": "2025-26",
+    "mdape": 9.6,
+    "within20": 78.0,
+    "held": 79.0,
+    "coverage": 79.8,
+    "n": 1049,
+    "matched": 1315,
+    "naive": 17.5
+   }
+  ],
+  "naive": "Neighborhood condo $/sq ft x floor area, from the 12 months before each test year",
+  "testedThrough": "2026-07-31",
+  "deedsStopped": "2026-08",
+  "underFloorBias": "Estimates in the $100-200k band ran about 7-15% low in every year the floor was chosen from",
+  "januaryMoved": {
+   "share": "about 1 in 5",
+   "over": 10,
+   "note": "condos whose estimate moved more than 10% when the city's new values replaced the old (this year's change)"
+  }
+ }
+}

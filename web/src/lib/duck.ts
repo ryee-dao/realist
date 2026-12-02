@@ -144,8 +144,10 @@ export interface Loaded { conn: duckdb.AsyncDuckDBConnection; rows: number; scop
 
 let current: { db: duckdb.AsyncDuckDB; conn: duckdb.AsyncDuckDBConnection } | null = null
 
-/** Start DuckDB, then create `sales` (a table from CSV, or a view over Parquet read by HTTP range requests) and `areas`. */
-export async function loadCity(city: string, manifest: QueryManifest, scope: Scope, onProgress: (p: Progress) => void): Promise<Loaded> {
+/** Start DuckDB, then create `sales` (a table from CSV, or a view over Parquet read by HTTP range requests) and `areas`.
+ *  The Parquet address carries the file's own size and row count, so a browser never mixes cached pieces of an older
+ *  file with a newer one; `fresh` adds a one-off tag that skips every cache (the retry after a failed read). */
+export async function loadCity(city: string, manifest: QueryManifest, scope: Scope, onProgress: (p: Progress) => void, fresh?: string): Promise<Loaded> {
   const t0 = performance.now()
   const db = await getDb(onProgress)
   const t1 = performance.now()
@@ -170,7 +172,8 @@ export async function loadCity(city: string, manifest: QueryManifest, scope: Sco
     await csvTable(db, conn, 'sales', salesBytes, SALES_TYPES)
   } else {
     const name = `${city}-sales.parquet`
-    await db.registerFileURL(name, abs(base + manifest.parquet!.file), duckdb.DuckDBDataProtocol.HTTP, false)
+    const version = `${manifest.parquet!.bytes}-${manifest.parquet!.rows}${fresh ? `-${fresh}` : ''}`
+    await db.registerFileURL(name, abs(`${base}${manifest.parquet!.file}?v=${version}`), duckdb.DuckDBDataProtocol.HTTP, false)
     await conn.query(`CREATE OR REPLACE VIEW sales AS SELECT * FROM read_parquet('${name}')`)
   }
   const count = await guard(conn.query('SELECT count(*) AS n FROM sales'), 60_000, 'Counting sales')

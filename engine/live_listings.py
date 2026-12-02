@@ -356,11 +356,14 @@ def rotation(city, publishers, now, requested=None, mode="for_sale"):
 
 
 def note_success(record, now, rows):
-    record.update(lastSuccessAt=now.isoformat(), lastRows=rows, failures=0, blocks=0, coolUntil=None, lastError=None)
+    record.update(lastSuccessAt=now.isoformat(), lastRows=rows, failures=0, blocks=0, coolUntil=None, lastError=None,
+                  failingSince=None)
 
 
 def note_failure(record, now, exc):
     record["failures"] = record.get("failures", 0) + 1
+    if not record.get("failingSince"):   # the first failure since the last good read (engine/source_status.py)
+        record["failingSince"] = now.isoformat()
     record["lastError"] = str(exc)[:300]
     if isinstance(exc, Blocked):
         record["blocks"] = record.get("blocks", 0) + 1
@@ -436,9 +439,9 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
         try:
             pause(gap(robots, row["url"], 1))
             check_robots(robots, row["url"])
+            mode = snapshot.get("mode", "for_sale")
             if (getattr(source, "API", False) and hasattr(load, "json") and hasattr(source, "detail_api_url")
                     and hasattr(source, "detail_json")):
-                mode = snapshot.get("mode", "for_sale")
                 detail = source_detail_json(source, load.json(source_detail_api_url(source, row["url"], mode),
                                                              page_url=row["url"]), row["url"], mode)
             else:
@@ -458,6 +461,8 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             print(f"{source.NAME} detail unavailable: {exc}", file=sys.stderr)
             if isinstance(exc, Blocked):
                 return exc
+        except Exception as exc:   # a fault in one listing's handling skips that listing, never the whole harvest
+            print(f"{source.NAME} detail skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
     return None
 
 
@@ -1172,7 +1177,25 @@ if __name__ == "__main__":
                 raise
         return False
 
-    results = [run_city(c) for c in chosen]
+    def safe_city(city):
+        # One city's fault is logged and fails the run (so it shows red), but the other cities, the watch segment and
+        # the cards are still written.
+        # A listing source that refused or failed is not a fault: it is recorded in harvest-state.json, shown on the
+        # Data Engine page (engine/source_status.py) and flagged by the Data pipeline after it deploys. Failing this
+        # run for it would also stop that site rebuild (it only follows a successful harvest). A run asked to read
+        # one named source (--source) still fails when that source gave nothing fresh.
+        try:
+            fresh = run_city(city)
+        except Exception as exc:
+            print(f"{city}: harvest failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            return False
+        if not fresh and not args.source:
+            print(f"{city}: no fresh listings this run (a listing source is unavailable); the run carries on",
+                  file=sys.stderr, flush=True)
+            return True
+        return fresh
+
+    results = [safe_city(c) for c in chosen]
     if watch is not None:   # one segment per run; the Data pipeline seals it into the encrypted vault
         watch.apply()
     from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)

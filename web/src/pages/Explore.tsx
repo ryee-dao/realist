@@ -285,6 +285,7 @@ export default function Explore({ city }: { city: City }) {
   const duck = useRef<Duck | null>(null)
   const [scope, setScope] = useState<Scope | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [stuck, setStuck] = useState(false)
   const [load, setLoad] = useState<LoadState>({ phase: 'loading', progress: { stage: 'engine' }, started: performance.now() })
   const [filters, setFilters] = useState<Filters>(() => filtersFromHash(initial))
   const [view, setView] = useState<View>(() => viewFromHash(initial))
@@ -324,19 +325,41 @@ export default function Explore({ city }: { city: City }) {
     const started = performance.now()
     setLoad({ phase: 'loading', progress: { stage: 'engine' }, started })
     setSummary(null); setGroups(null); setList(null); setAnswer(null)
+    // Opens the sales and runs the page's first questions, which read from every part of the file, so a damaged read
+    // shows up here and not later.
+    const open = async (fresh?: string) => {
+      const d = duck.current!
+      const loaded = await d.loadCity(city.id, manifest, scope, (progress) => live && setLoad({ phase: 'loading', progress, started }), fresh)
+      const latest = await d.run(loaded.conn, "SELECT strftime(max(date), '%Y-%m-%d') FROM sales")
+      const a = await d.run(loaded.conn, 'SELECT area, count(*) FROM sales WHERE area IS NOT NULL GROUP BY 1 ORDER BY 2 DESC', 5000)
+      const z = await d.run(loaded.conn, 'SELECT zip, count(*) FROM sales WHERE zip IS NOT NULL GROUP BY 1 ORDER BY 2 DESC', 5000)
+      const t = await d.run(loaded.conn, 'SELECT type FROM sales GROUP BY type ORDER BY count(*) DESC')
+      const n = await d.run(loaded.conn, `SELECT avg((beds IS NOT NULL)::INT), avg((${PPSF_OK})::INT) FROM sales`)
+      return { loaded, latest, a, z, t, n }
+    }
     ;(async () => {
       try {
         duck.current = duck.current ?? await import('../lib/duck')
-        const loaded = await duck.current.loadCity(city.id, manifest, scope, (progress) => live && setLoad({ phase: 'loading', progress, started }))
-        if (!live) return
         const d = duck.current
-        const latest = await d.run(loaded.conn, "SELECT strftime(max(date), '%Y-%m-%d') FROM sales")
-        const [a, z, t, n] = [
-          await d.run(loaded.conn, 'SELECT area, count(*) FROM sales WHERE area IS NOT NULL GROUP BY 1 ORDER BY 2 DESC', 5000),
-          await d.run(loaded.conn, 'SELECT zip, count(*) FROM sales WHERE zip IS NOT NULL GROUP BY 1 ORDER BY 2 DESC', 5000),
-          await d.run(loaded.conn, 'SELECT type FROM sales GROUP BY type ORDER BY count(*) DESC'),
-          await d.run(loaded.conn, `SELECT avg((beds IS NOT NULL)::INT), avg((${PPSF_OK})::INT) FROM sales`),
-        ]
+        let opened
+        try {
+          opened = await open()
+        } catch (e) {
+          // The Parquet file is read in pieces. A piece from before a site update mixed with one from after reads as
+          // damaged, so: once more past every cache, and if that fails too, the plain download instead.
+          if (!live) return
+          if (scope !== 'parquet' || d.isMemoryError(String((e as Error)?.message || e))) throw e
+          d.reset()
+          try {
+            opened = await open(String(Date.now()))
+          } catch {
+            d.reset()
+            if (live) { setStuck(fastFailed(true)); setScope(smallDevice() ? 'recent' : 'full') }
+            return
+          }
+        }
+        const { loaded, latest, a, z, t, n } = opened
+        if (scope === 'parquet') { fastFailed(false); setStuck(false) }
         if (!live) return
         setOptions({
           places: [...a.rows.map((r) => ({ name: String(r[0]), n: Number(r[1]), zip: false })), ...z.rows.map((r) => ({ name: String(r[0]), n: Number(r[1]), zip: true }))],
@@ -503,6 +526,7 @@ export default function Explore({ city }: { city: City }) {
   return (
     <div className="explore">
       <LoadBar load={load} scope={scope} manifest={manifest} setScope={setScope} retry={() => setAttempt((n) => n + 1)} />
+      {stuck && <p className="muted small">The fast sales file has not loaded here for over a week, so this page is using the plain download. Please let me know: ryan@ryandao.dev</p>}
 
       <section className="ex-asks" aria-label="Quick questions">
         <h3>Quick questions</h3>
@@ -583,6 +607,18 @@ export default function Explore({ city }: { city: City }) {
 }
 
 // ---------- loading status ----------
+/** Remembers when the fast (Parquet) file first failed in this browser; true once that was over a week ago. A good
+ *  load clears it, so a one-off failure never shows anything. */
+const FAST_FAIL_KEY = 'realist-explore-fast-fail'
+function fastFailed(failed: boolean): boolean {
+  try {
+    if (!failed) { localStorage.removeItem(FAST_FAIL_KEY); return false }
+    const first = Number(localStorage.getItem(FAST_FAIL_KEY)) || Date.now()
+    localStorage.setItem(FAST_FAIL_KEY, String(first))
+    return Date.now() - first > 7 * 86_400_000
+  } catch { return false }
+}
+
 function LoadBar({ load, scope, manifest, setScope, retry }: {
   load: LoadState; scope: Scope; manifest: QueryManifest; setScope: (s: Scope) => void; retry: () => void
 }) {

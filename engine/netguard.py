@@ -72,6 +72,14 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_CheckedRedirects)
 
 
+def opener(cookie_jar=None):
+    """An opener with the public-address redirect check, optionally carrying a cookie jar."""
+    handlers = [_CheckedRedirects]
+    if cookie_jar is not None:
+        handlers.append(urllib.request.HTTPCookieProcessor(cookie_jar))
+    return urllib.request.build_opener(*handlers)
+
+
 def urlopen_public(request, timeout):
     """urllib.request.urlopen for a third-party URL: check_url on the URL and on every redirect, then open."""
     url = request.full_url if isinstance(request, urllib.request.Request) else request

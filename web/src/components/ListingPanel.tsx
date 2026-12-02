@@ -224,7 +224,7 @@ function Price({ c, detail }: { c: Card; detail: Detail | null }) {
   return <>
     <Section title="Estimate">{e ? <Breakdown c={c} e={e} max={8} panel />
       : <p className="muted">No estimate{c.noEstimate ? `: ${c.noEstimate.charAt(0).toLowerCase()}${c.noEstimate.slice(1)}` : ''}</p>}</Section>
-    {ppsf && c.sold?.ppsf12 && <Section title="$/sq ft">
+    {ppsf && c.sold?.ppsf12 && e?.kind !== 'condo' && <Section title="$/sq ft">   {/* sold $/sq ft is houses only */}
       <Pair rows={[{ label: 'Asking', value: ppsf, text: `$${Math.round(ppsf)}`, asking: true },
         { label: 'Sold here', value: c.sold.ppsf12, text: `$${c.sold.ppsf12}` }]} /></Section>}
     {(c.lastSale || detail?.record?.assessed) && <Section title="This address">

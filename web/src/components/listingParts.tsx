@@ -14,13 +14,16 @@ export type Part = { label: string; pct: number; driver: string; notRecorded?: b
 export type Facts = { beds?: number | string; baths?: number | string; sqft?: number; type?: string }
 export type Compare = { listing: Facts; record: Facts; differ: ('beds' | 'baths' | 'sqft' | 'type')[] }
 export type Estimate = {
-  kind: 'model'; value: number
-  low?: number; high?: number                          // 8 in 10 similar homes sold between these
+  /** 'model': the house price model; 'condo': the unit's certified value adjusted to recent condo sales (engine/condos.py) */
+  kind: 'model' | 'condo'; value: number
+  low?: number; high?: number                          // 8 in 10 similar homes (condos) sold between these
   vsPct?: number; position?: 'in' | 'under' | 'over'   // the asking price against the estimate and that range
   rough?: boolean; roughReason?: string                // "Rough estimate: <roughReason>"
   base?: number; area?: { label: string; pct: number }; parts?: Part[]; compare?: Compare; rating?: string | null
   /** Philadelphia: the estimate with the photos' overall condition priced in (engine/photo_condition.py) */
   photo?: { value: number; pct: number; condition: string }
+  /** condo: the unit's certified value for the tax year, and the adjustment to recent condo sales in % */
+  cityValue?: number; taxYear?: number; adjustPct?: number; highRise?: boolean
 }
 export type Card = {
   id: string; url: string; address: string | null; date: string | null; price: number | null; source: string | null
@@ -55,8 +58,11 @@ export type CropRef = { src: string; label: string; caption?: string; low?: bool
 
 export const LOW_MSG = 'Low confidence'
 
-/** The one estimate the page shows: the model's, with an asking price. */
-export const modelEstimate = (c: Card) => (c.price && c.estimate?.kind === 'model' ? c.estimate : undefined)
+/** The one estimate the page shows: the house model's or the condo rule's, with an asking price. */
+export const modelEstimate = (c: Card) => (c.price && (c.estimate?.kind === 'model' || c.estimate?.kind === 'condo') ? c.estimate : undefined)
+/** What a condo estimate is, in the words the card and panel use. */
+export const CONDO_BASIS = 'City’s assessed value, adjusted to recent condo sales'
+const similar = (e: Estimate) => (e.kind === 'condo' ? 'condos' : 'homes')
 
 // ---- the estimate chip's tint: how far the asking price sits outside the usual range ----
 /** 'redgreen': above the range red, below green. 'single': one amber tone both ways, the direction an arrow in the
@@ -108,7 +114,7 @@ export function EstChip({ e, price, prefix = 'est. ' }: { e: Estimate; price: nu
 /** The photo-adjusted figure, quiet and secondary: "With photos: $245k · updated". */
 export const photoLine = (e: Estimate | undefined) => (e?.photo ? `With photos: ${usdCompact(e.photo.value)} · ${e.photo.condition}` : null)
 
-export const rangeLine = (e: Estimate) => (e.low && e.high ? `8 in 10 similar homes sold between ${usdCompact(e.low)} and ${usdCompact(e.high)}.` : null)
+export const rangeLine = (e: Estimate) => (e.low && e.high ? `8 in 10 similar ${similar(e)} sold between ${usdCompact(e.low)} and ${usdCompact(e.high)}.` : null)
 const outside = (e: Estimate | undefined) => e?.position === 'under' || e?.position === 'over'
 
 export const NOT_SHOWN = 'Not shown in photos: '
@@ -139,7 +145,7 @@ export function RangeBar({ e, price, big = false }: { e: Estimate; price: number
   const x = at(price), l = at(e.low), r = at(e.high)
   const out = e.position !== 'in'
   const where = e.position === 'in' ? 'inside that range' : e.position === 'under' ? 'below that range' : 'above that range'
-  const label = `Asking ${usdCompact(price)}. ${e.rough ? 'Roughly, 8' : '8'} in 10 similar homes sold between ${usdCompact(e.low)} and ${usdCompact(e.high)}; asking is ${where}.`
+  const label = `Asking ${usdCompact(price)}. ${e.rough ? 'Roughly, 8' : '8'} in 10 similar ${similar(e)} sold between ${usdCompact(e.low)} and ${usdCompact(e.high)}; asking is ${where}.`
   return <div className={`lc-range-bar${big ? ' big' : ''}${out ? ' out' : ''}${e.rough ? ' rough' : ''}`} role="img" aria-label={label}>
     <span className="rb-ask" style={{ left: `${Math.min(92, Math.max(8, x))}%` }} aria-hidden="true">Asking</span>
     <span className="rb-track" aria-hidden="true">
@@ -295,13 +301,15 @@ export function Pair({ rows }: { rows: { label: string; value: number; text: str
 /** The estimate, one layout: the card's popover and the panel's Price tab (which adds the bar and what is worth
  *  checking). Title, then at most a rough line and a city-record line (muted), the gap in words, then the factors. */
 export function Breakdown({ c, e, max: most = 5, panel = false }: { c: Card; e: Estimate; max?: number; panel?: boolean }) {
-  const parts = [e.area!, ...(e.parts ?? []).filter((p) => !p.notRecorded && p.driver !== 'other')]
+  const condo = e.kind === 'condo'
+  const parts = condo ? [] : [e.area!, ...(e.parts ?? []).filter((p) => !p.notRecorded && p.driver !== 'other')]
     .filter((p) => p && Math.abs(p.pct) >= 3).sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct)).slice(0, most)
   const max = Math.max(20, ...parts.map((r) => Math.abs(r.pct)))
   const gap = gapText(e), used = basedOn(e)
   const list = panel ? checks(c) : []
   return <>
     <p className="lc-pop-title">{usdCompact(e.value)}{e.low && e.high ? <span className="muted"> · {usdCompact(e.low)}–{usdCompact(e.high)}</span> : null}</p>
+    {condo && <CondoBasis e={e} />}
     {e.rough && <p className="lc-pop-note">Rough estimate: {e.roughReason}</p>}
     {used && <p className="lc-pop-note">{used}</p>}
     {panel && c.price && <RangeBar e={e} price={c.price} big />}
@@ -317,5 +325,18 @@ export function Breakdown({ c, e, max: most = 5, panel = false }: { c: Card; e: 
           <span className="lc-v">{r.pct > 0 ? '+' : '−'}{Math.abs(Math.round(r.pct))}%</span></div>)}
       </div>
     </>}
+  </>
+}
+
+/** A condo estimate in a line and two rows: the city's value for the unit, and the adjustment to recent sales. */
+function CondoBasis({ e }: { e: Estimate }) {
+  const adj = Math.round(e.adjustPct ?? 0)
+  return <>
+    <p className="lc-pop-note">{CONDO_BASIS}</p>
+    {e.cityValue != null && <div className="lc-rows">
+      <div className="lc-row base"><span>City value{e.taxYear ? ` (${e.taxYear})` : ''}</span><span className="lc-v">{usdCompact(e.cityValue)}</span></div>
+      <div className="lc-row"><span>{e.highRise ? 'Recent high-rise condo sales' : 'Recent condo sales'}</span><Bar pct={adj} max={20} />
+        <span className="lc-v">{adj > 0 ? '+' : adj < 0 ? '−' : ''}{Math.abs(adj)}%</span></div>
+    </div>}
   </>
 }

@@ -445,6 +445,12 @@ def harvest_assessment_history(ctx, report, city="philadelphia"):
     ctx.state["assessment_year"] = latest
 
 
+def harvest_condos(ctx, report, city="philadelphia"):
+    """Condo units, their certified values and the condo deeds, stored apart from the house sales (engine/condos.py)."""
+    from .condos import harvest
+    return harvest(ctx, report, city)
+
+
 def value_for_year(history_row, year):
     """The certified market value for one tax year from a history row ("2024:150000;2025:180000"), or None."""
     for part in (history_row or {}).get("mv", "").split(";"):
@@ -563,7 +569,10 @@ CITIES = {
         "jobs": [("Property characteristics", "City of Philadelphia, OPA property records (opa_properties_public)",
                   harvest_philadelphia),
                  ("Assessment history", "City of Philadelphia, OPA certified values by tax year (assessments)",
-                  harvest_assessment_history)],
+                  harvest_assessment_history),
+                 # condo estimates for the listing cards: kept apart from the house sales and the house model
+                 ("Condo units, values and sales", "City of Philadelphia, OPA condo units and certified values "
+                  "(opa_properties_public, assessments) and recorded deeds (rtt_summary)", harvest_condos)],
         "history": history_name("philadelphia"), "value_for_year": value_for_year,
         "value": philadelphia_value, "value_name": "Assessor's market value",
         "caveat": "Characteristics are the city's current property record, not the record at the time of each sale.",

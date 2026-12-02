@@ -309,6 +309,17 @@ class EnrichTests(unittest.TestCase):
         feed.enrich(snapshot, {"rows": [cached]}, self.now, 1, load=lambda _: self.fail("unexpected request"))
         self.assertEqual((snapshot["rows"][0]["description"], snapshot["rows"][0]["beds"]), ("Porch", 0))
 
+    def test_a_fault_on_one_listing_skips_only_that_listing(self):
+        snapshot = {"provider": "movoto", "rows": [{"url": f"u{n}", "date": "2026-11-23", "price": 1} for n in range(3)]}
+        calls = []
+
+        def load(url):
+            calls.append(url)
+            raise RuntimeError("unexpected")
+
+        self.assertIsNone(feed.enrich(snapshot, {}, self.now, 3, load=load, pause=lambda _: None))
+        self.assertEqual(len(calls), 3)
+
     def test_refusal_stops_details(self):
         snapshot = {"provider": "movoto", "rows": [{"url": f"u{n}", "date": "2026-11-23", "price": 1} for n in range(3)]}
         calls = []

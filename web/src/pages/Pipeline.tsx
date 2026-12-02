@@ -1,10 +1,10 @@
 import '../styles/pipeline.css'
 import '../styles/pipeline-fx.css'
 import { useEffect, useId, useState } from 'react'
-import { Check, City, Index, Run, Status } from '../lib/data'
+import { Check, City, Index, Run, Status, useData } from '../lib/data'
 import { compact, dateLabel, dateTime, monthLabel, num, timeAgo } from '../lib/format'
 import LiveTerminal, { Meter } from '../components/LiveFeed'
-import { cityStages, hms, secondsToNextRun, sourceState } from '../lib/pipeline'
+import { KIND_LABEL, ListingSource, ListingSources, SourceKind, cityStages, downWhy, hms, secondsToNextRun, sourceState } from '../lib/pipeline'
 import ChartCard from '../charts/ChartCard'
 import { Segmented } from '../components/bits'
 import { useWidth } from '../lib/hooks'
@@ -126,8 +126,53 @@ function ControlSide({ index, run, city }: { index: Index; run: Run; city: City 
           <div className="lights-key"><span><i className="light src-pulled" />pulled</span><span><i className="light src-unchanged" />unchanged</span><span><i className="light src-failed" />failed</span></div>
         </div>
       </section>
+      <ListingSourcesCard />
       {city && <ThrownOut city={city} run={run} />}
     </div>
+  )
+}
+
+/* Beside the terminal: a light per listing source (by code, never by name), grouped by kind. One source being down
+   never stops the rest; it is shown here and flagged on the run. Older deploys have no file: nothing is shown. */
+const SRC_LIGHT: Record<ListingSource['status'], string> = { up: 'src-pulled', down: 'fail', paused: 'src-unchanged' }
+const SRC_WORD: Record<ListingSource['status'], string> = { up: 'running', down: 'down', paused: 'paused' }
+const KINDS: SourceKind[] = ['for_sale', 'sold', 'rent']
+
+function ListingSourcesCard() {
+  const { data } = useData<ListingSources>('listing-sources.json')
+  const all = Array.isArray(data?.sources) ? data.sources.filter((s) => KINDS.includes(s.kind)) : []
+  if (!all.length) return null
+  const up = all.filter((s) => s.status === 'up').length
+  const paused = all.filter((s) => s.status === 'paused').length
+  const down = all.filter((s) => s.status === 'down')
+  const tip = (s: ListingSource) => [`Source ${s.code}: ${SRC_WORD[s.status]}`,
+    s.status === 'down' && s.since ? `since ${dateTime(s.since)}` : '',
+    s.retryAfter ? `next try after ${dateTime(s.retryAfter)}` : '',
+    s.lastGood ? `last good read ${dateTime(s.lastGood)}` : ''].filter(Boolean).join(' · ')
+  return (
+    <section className="card src-card">
+      <header className="card-head">
+        <div><h3>Listing sources</h3><p>{up} of {all.length} running{paused ? ` · ${paused} paused` : ''}</p></div>
+        <span className={`chip ${down.length ? 'fail' : 'pass'}`}>{down.length ? `✕ ${down.length} down` : '✓ All up'}</span>
+      </header>
+      <div className="lights">
+        {KINDS.filter((k) => all.some((s) => s.kind === k)).map((k) => (
+          <div key={k}><span>{KIND_LABEL[k]}</span>
+            <div>{all.filter((s) => s.kind === k).map((s) => <i key={s.code} className={`light ${SRC_LIGHT[s.status]}`} title={tip(s)} />)}</div>
+          </div>
+        ))}
+        {down.length > 0 && (
+          <ul className="src-down">
+            {down.map((s) => (
+              <li key={s.kind + s.code} title={tip(s)}><i className="light fail" />
+                <span>Source <b>{s.code}</b> · {KIND_LABEL[s.kind].toLowerCase()} · down{s.since ? ` since ${day(s.since)}` : ''} · {downWhy(s, data?.noCleanReadDays)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="lights-key"><span><i className="light src-pulled" />running</span><span><i className="light fail" />down</span><span><i className="light src-unchanged" />paused</span></div>
+      </div>
+    </section>
   )
 }
 

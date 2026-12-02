@@ -24,6 +24,12 @@ Checks
   2  Philadelphia price model (model.json): "Rehabbed" interiors sell above "Average"; the typical error is recorded
      by interior rating and no rating's error is more than about twice the overall; the 8-in-10 sale range holds for
      75-85% of the confirmation sales.
+     2d: the condo section (model.json "condo", engine/condos.py): its two ratios, the pooled ratio, the window's
+     sale count and newest sale recounted from the store's condo lookups with this script's own loop (not the
+     engine's code), at the section's own estimate date; and a section marked "ok" really has 30+ sales in the window
+     and a 10th-newest sale within 9 months. SKIPPED only when neither model.json nor the store holds any condo data.
+     2e: every priced condo card's value is its unit's city value x the ratio it states (the cards' rounding), that
+     ratio is the cards' condo block's for its group, and the block agrees with model.json when both have one date.
   3  Photo effects (philadelphia/photo-effects.json): headline errors present, with and without the homes under
      $100k; every finding has a valid status (clear / not confirmed on new homes / not clear), the count of clear
      ones is plausible, and each clear one's unseen-homes range excludes zero on the side of its shown size; the
@@ -252,6 +258,123 @@ def check_sale_range_held(model, low=RANGE_HELD_LOW, high=RANGE_HELD_HIGH, notes
     _note(notes, f"held for {held:.1f}% of {n:,} confirmation sales (limits {low:.0f}-{high:.0f}%)" if _num(n)
           else f"held for {held:.1f}% (limits {low:.0f}-{high:.0f}%)")
     return [] if low <= held <= high else [f"8-in-10 range held for {held:.1f}% of confirmation sales, outside {low:.0f}-{high:.0f}%"]
+
+
+CONDO_RATIO_TOLERANCE = 1e-5         # the section rounds its ratios to 6 decimals
+
+
+def condo_recount(units, values, sales, when):
+    """The condo ratios for an estimate dated `when` (a date), recounted from the store's three condo lookups
+    ({parcel: {"bdesc"}}, {parcel: {"mv": "2025:410000;..."}}, {doc: {"date", "price", "parcel"}}) with a loop of
+    its own: window = the 365 days ending 60 days before `when`; each sale's price over its unit's certified value for
+    the tax year of `when` (values under $10,000 ignored); exp(median log) per group (5+ storey or not) and pooled."""
+    import datetime as dt
+    end = when - dt.timedelta(days=60)
+    start = end - dt.timedelta(days=365)
+    logs, dates = {"high": [], "other": [], "pooled": []}, []
+    for r in sales.values():
+        d = dt.date.fromisoformat(r["date"])
+        if not (start < d <= end) or r["parcel"] not in units:
+            continue
+        val = None
+        for part in (values.get(r["parcel"]) or {}).get("mv", "").split(";"):
+            y, _, v = part.partition(":")
+            if y == str(when.year) and v and float(v) >= 10000:
+                val = float(v)
+        if val is None:
+            continue
+        x = math.log(float(r["price"]) / val)
+        logs["high" if "5+" in units[r["parcel"]].get("bdesc", "") else "other"].append(x)
+        logs["pooled"].append(x)
+        dates.append(d)
+    dates.sort(reverse=True)
+
+    def med(v):
+        v = sorted(v)
+        return None if not v else math.exp(v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) / 2)
+    return {"n": {k: len(v) for k, v in logs.items()}, "ratio": {k: med(v) for k, v in logs.items()},
+            "newest": dates[0].isoformat() if dates else None,
+            "clock": dates[9].isoformat() if len(dates) >= 10 else None}      # the staleness clock: 10th newest
+
+
+def check_condo_ratios(section, recount, notes=None):
+    """The published condo section against condo_recount at its estimate date."""
+    if not isinstance(section, dict) or not isinstance(section.get("ratios"), dict):
+        return ["missing: model.json condo section"]
+    fails = []
+    pooled = recount["ratio"]["pooled"]
+    pub = section["ratios"]
+    pairs = [("pooled", pub.get("pooled", {}).get("ratio"), pooled, pub.get("pooled", {}).get("n"), recount["n"]["pooled"])]
+    for g in ("high", "other"):
+        own = recount["n"][g] >= 30
+        pairs.append((g, pub.get(g, {}).get("ratio"), recount["ratio"][g] if own else pooled, pub.get(g, {}).get("n"),
+                      recount["n"][g]))
+        if pub.get(g, {}).get("own") != own:
+            fails.append(f"{g}: published own ratio {pub.get(g, {}).get('own')}, recount says {own}")
+    for name, got, want, n_got, n_want in pairs:
+        if n_got != n_want:
+            fails.append(f"{name}: {n_got} sales published, {n_want} recounted")
+        if (got is None) != (want is None) or (got is not None and abs(got - want) > CONDO_RATIO_TOLERANCE):
+            fails.append(f"{name} ratio {got} published, {want} recounted")
+    if section.get("sales") != recount["n"]["pooled"]:
+        fails.append(f"window sales {section.get('sales')} published, {recount['n']['pooled']} recounted")
+    if "clockSale" in section and section["clockSale"] != recount["clock"]:
+        fails.append(f"10th-newest sale {section['clockSale']} published, {recount['clock']} recounted")
+    if section.get("newestSale") != recount["newest"]:
+        fails.append(f"newest sale {section.get('newestSale')} published, {recount['newest']} recounted")
+    if section.get("status") == "ok":
+        import datetime as dt
+        when = dt.date.fromisoformat(section["estimateDate"])
+        import calendar
+        y, m = divmod(when.year * 12 + when.month - 1 - 9, 12)
+        oldest = dt.date(y, m + 1, min(when.day, calendar.monthrange(y, m + 1)[1])).isoformat()
+        if recount["n"]["pooled"] < 30:
+            fails.append(f"status ok with {recount['n']['pooled']} sales in the window (needs 30)")
+        if not recount["clock"] or recount["clock"] < oldest:
+            fails.append(f"status ok with the 10th-newest sale {recount['clock']} more than 9 months before {when}")
+    _note(notes, f"as of {section.get('estimateDate')}: 5+ storey {pub.get('high', {}).get('ratio')} "
+                 f"(n {recount['n']['high']}), other {pub.get('other', {}).get('ratio')} (n {recount['n']['other']}), "
+                 f"pooled {pub.get('pooled', {}).get('ratio')} (n {recount['n']['pooled']}), newest sale "
+                 f"{recount['newest']}, status {section.get('status')}")
+    return fails
+
+
+def _nice(v):
+    """The rounding the cards show an estimate with (engine/listing_cards.py nice)."""
+    step = 1000 if v < 100_000 else 5000 if v < 1_000_000 else 25_000
+    return int(round(v / step) * step)
+
+
+def check_condo_cards(cards_doc, model_section, notes=None):
+    """Every priced condo card: value = nice(its unit's city value x the ratio it used); that ratio is the one the
+    cards' condo block publishes for its group (5+ storey or not); and the block's ratios equal model.json's when the
+    two were written for the same estimate date (otherwise each card's own stated ratio is what is checked)."""
+    block = (cards_doc or {}).get("condo")
+    cards = [c for c in (cards_doc or {}).get("cards") or [] if (c.get("estimate") or {}).get("kind") == "condo"]
+    if not cards and not block:
+        return ("SKIP", "no condo estimates on the cards")
+    if not isinstance(block, dict) or not isinstance(block.get("ratios"), dict):
+        return ["missing: listing-cards.json condo block"]
+    fails = []
+    for c in cards:
+        e = c["estimate"]
+        g = "high" if e.get("highRise") else "other"
+        r, cv = e.get("ratio"), e.get("cityValue")
+        if not _num(r) or not _num(cv):
+            fails.append(f"{c.get('address')}: no ratio or city value on the card")
+            continue
+        if r != block["ratios"][g]["ratio"]:
+            fails.append(f"{c.get('address')}: ratio {r} on the card, {block['ratios'][g]['ratio']} in the condo block")
+        if e.get("value") != _nice(cv * r):
+            fails.append(f"{c.get('address')}: value {e.get('value')} is not city value {cv} x {r}")
+    same_day = isinstance(model_section, dict) and model_section.get("estimateDate") == block.get("estimateDate")
+    if same_day:
+        for g in ("high", "other", "pooled"):
+            if (model_section.get("ratios") or {}).get(g, {}).get("ratio") != block["ratios"][g]["ratio"]:
+                fails.append(f"{g} ratio differs between model.json and listing-cards.json on {block['estimateDate']}")
+    _note(notes, f"{len(cards)} priced condo cards checked; cards as of {block.get('estimateDate')}, model.json as of "
+                 f"{(model_section or {}).get('estimateDate')}" + ("" if same_day else " (different days: each card's stated ratio checked)"))
+    return fails
 
 
 # ---- 3. Photo effects --------------------------------------------------------------------------------------------
@@ -952,6 +1075,26 @@ def main(argv=None):
     run("2a model: Rehabbed above Average", lambda n: check_rehab_effect(model(), notes=n), results)
     run("2b model: error by interior rating", lambda n: check_error_by_interior(model(), notes=n), results)
     run("2c model: 8-in-10 range held", lambda n: check_sale_range_held(model(), notes=n), results)
+
+    def c2d(notes):
+        import datetime as dt
+        section = model().get("condo")
+        st = ReadOnlyStore(args.store) if os.path.isdir(args.store) else None
+        look = {k: st.read_lookup(f"philadelphia_condo_{k}") if st else {} for k in ("units", "values", "sales")}
+        if section is None and not any(look.values()):
+            return ("SKIP", "no condo data yet: model.json has no condo section and the store no condo lookups")
+        if not all(look.values()):
+            raise Missing("missing condo lookups in the store (philadelphia_condo_units / _values / _sales)")
+        if not isinstance(section, dict) or not section.get("estimateDate"):
+            raise Missing("missing field condo in philadelphia/model.json")
+        return check_condo_ratios(section, condo_recount(look["units"], look["values"], look["sales"],
+                                                         dt.date.fromisoformat(section["estimateDate"])), notes=notes)
+    run("2d model: condo ratios recount", c2d, results)
+
+    def c2e(notes):
+        cards_doc = jload(data / "philadelphia" / "listing-cards.json")
+        return check_condo_cards(cards_doc, model().get("condo"), notes=notes)
+    run("2e cards: condo estimates = city value x ratio", c2e, results)
 
     # 3. Photo effects
     photo_cache = {}

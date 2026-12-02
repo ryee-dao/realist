@@ -1126,6 +1126,16 @@ def write_city(store, city, rows, out_dir, through=None, log=print, area_names=N
                  "errorByBand": [{"label": b["label"], "model": b.get("model"), "ppsf": b.get("ppsf")} for b in bt["byBand"]],
                  "bands": [[lo, hi, label] for lo, hi, label in PRICE_BANDS],
                  "saleRanges": bt.get("saleRanges")}
+    # the condo rule's figures as of today (engine/condos.py): computed from the condo lookups alone, after the house
+    # fit and apart from it, so every house figure above is the same with or without them
+    from . import condos
+    try:
+        condo = condos.section(store, city, dt.datetime.now(dt.timezone.utc).date())
+    except Exception as exc:     # noqa: BLE001  condos are an extra: never lose the house model over them
+        log(f"  condo section skipped ({type(exc).__name__}: {exc})")
+        condo = None
+    if condo:
+        result["condo"] = condo
     os.makedirs(os.path.join(out_dir, city), exist_ok=True)
     for path, obj in zip(paths, (result, residuals, predictor)):
         with open(path, "w", encoding="utf-8") as f:

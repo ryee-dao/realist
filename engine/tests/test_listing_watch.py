@@ -4,6 +4,7 @@ Every page and listing here is invented (no publisher content): "Example St", ML
 import copy
 import gzip
 import json
+from contextlib import contextmanager
 import math
 import os
 import shutil
@@ -18,7 +19,7 @@ from urllib.error import HTTPError
 
 from engine import listing_watch as lw
 from engine import live_listings as feed
-from engine.listing_sources import coldwell_banker, ocf, pages
+from engine.listing_sources import coldwell_banker, compass, human, ocf, pages, remax, zillow
 from engine.listing_sources.pages import Blocked, Page
 
 REPO = Path(__file__).resolve().parents[2]
@@ -428,13 +429,22 @@ class ReaderTests(WatchCase):
         read, _, _ = self.run_reader(site)
         self.assertEqual((read["outcome"], read["pagesRead"]), ("partial", 1))
 
-    def test_reader_is_plain_http_only(self):
+    def test_reader_supports_plain_http_and_browser_sources(self):
         self.assertIs(lw.watch_source.__defaults__[0], pages.fetch)
-        source = (REPO / "engine/listing_watch.py").read_text()
-        self.assertNotIn("browser", source.split('"""', 2)[2].replace("browser transport", ""))
-        self.assertEqual(set(lw.watch_sources(CITY, "rent")), {"coldwell_banker", "ocf"})
+        self.assertEqual(set(lw.watch_sources(CITY, "rent")),
+                         {"coldwell_banker", "ocf", "compass", "remax", "zillow"})
         self.assertNotIn("ocf", feed.PROVIDERS)   # watch-only: the for-sale harvester never reads it
         self.assertNotIn("rent", coldwell_banker.__dict__.get("MODES", ("for_sale",)))   # the harvester never reads it
+        self.assertTrue(compass.WATCH["rent"]["sample"])
+        self.assertEqual(compass.WATCH["rent"]["absentReads"], 0)   # a sample never blocks a removal
+        self.assertTrue(zillow.WATCH["rent"]["sample"])
+        self.assertEqual(zillow.WATCH["rent"]["absentReads"], 0)
+        self.assertEqual(zillow.watch_url(CITY, "rent", 1), "https://www.zillow.com/philadelphia-pa/rentals/")
+        self.assertEqual(zillow.watch_url(CITY, "rent", 2), "https://www.zillow.com/philadelphia-pa/rentals/2_p/")
+        self.assertEqual(zillow.WATCH["rent"]["maxPages"], 24)
+        self.assertGreaterEqual(coldwell_banker.WATCH["rent"]["interval"], 10)
+        self.assertEqual(coldwell_banker.WATCH["rent"]["restEvery"], 25)
+        self.assertGreaterEqual(ocf.WATCH["rent"]["interval"], 8)
 
 
 # ---- the rental index adapter, on a hand-made page ---------------------------------------------------------------
@@ -481,6 +491,15 @@ class RentalAdapterTests(unittest.TestCase):
                          (None, None, False, False, False))
         self.assertEqual(coldwell_banker.watch_url(CITY, MODE, 1), coldwell_banker.HOST + "/pa/philadelphia/rentals/")
         self.assertEqual(coldwell_banker.watch_url(CITY, MODE, 4), coldwell_banker.HOST + "/pa/philadelphia/rentals/p_4/")
+
+    def test_a_card_filed_under_another_town_is_read(self):
+        other = card("9003", "TEST0003", "12 Example St", None, "19147", "1,400", "Townhouse", "Active").replace(
+            "/pa/philadelphia/9003-example/", "/pa/example-town/9003-example/")
+        result = coldwell_banker.watch_page(rental_page([other], 5), CITY, MODE)
+        self.assertEqual((result["rows"][0]["id"], result["rows"][0]["price"]), ("9003", 1400))
+        elsewhere = other.replace("/pa/example-town/", "/nj/example-town/")
+        with self.assertRaises(ValueError):
+            coldwell_banker.watch_page(rental_page([elsewhere], 5), CITY, MODE)
 
     def test_shape_changes_are_parse_errors(self):
         with self.assertRaises(ValueError):
@@ -965,7 +984,7 @@ class OcfWatchTests(WatchCase):
     def test_every_run_is_a_full_sweep_and_counts_with_a_small_slack(self):
         read, calls, pauses = self.read(self.site(self.units(59)), at(1))   # 60 cards over 20 pages
         self.assertEqual((read["scope"], read["counts"], read["pagesRead"], len(calls)), ("full", True, 20, 20))
-        self.assertTrue(all(p >= 5 for p in pauses))
+        self.assertTrue(all(p >= 3.75 for p in pauses))   # OCF's 5 s interval with 25% jitter
         self.assertEqual(lw.plan_scope(self.watch, "ocf", CITY, MODE, at(1, 18)), "full")   # every run
         read, _, _ = self.read(self.site(self.units(59, skip={3})), at(2))   # one gone
         self.assertTrue(read["counts"])
@@ -1293,6 +1312,332 @@ class FourthReviewTests(WatchCase):
         self.assertNotEqual(key("12 Example St, Fl 2, Philadelphia, PA"), key("12 Example St #2, Philadelphia, PA"))
         self.assertEqual(key("12 Example St, Fl 2, Philadelphia, PA"), key("12 Example St #2ND FLOOR, Philadelphia, PA"))
         self.assertEqual(key("100 Floral Ave, Philadelphia, PA"), "100 FLORAL AVE 19103")
+
+
+class BrowserAndApiSourceTests(WatchCase):
+    """The rental sources added after the plain-HTTP reader: Compass (sampled API), RE/MAX (full MLS pages) and
+    Zillow (full partitioned pages), plus the generic API/custom-session hooks and the sample-source removal rule."""
+
+    @staticmethod
+    def compass_payload(price=2400, coming=False):
+        residence = {"address": {"streetAddress": "12 Example St, Unit 2", "addressLocality": "Philadelphia",
+                                 "addressRegion": "PA", "postalCode": "19103"},
+                     "geo": {"latitude": "39.95", "longitude": "-75.17"}}
+        product = {"offers": {"price": str(price), "availability": "https://schema.org/InStock"}}
+        badges = [{"displayText": "Compass Coming Soon"}] if coming else []
+        return {"lolResults": {"totalItems": 3869, "data": [{"listing": {
+            "listingIdSHA": "123", "pageLink": "/homedetails/12-Example-St-Unit-2-Philadelphia-PA-19103/123_lid/",
+            "title": f"${price:,}", "badges": {"cornerBadges": badges},
+            "subStats": [{"title": "beds", "subtitle": "2"}, {"title": "baths", "subtitle": "1"},
+                         {"title": "sqft", "subtitle": "1,200"}],
+            "structuredData": {"singleFamilyResidence": json.dumps(residence), "product": json.dumps(product)},
+            "location": {"latitude": 39.95, "longitude": -75.17}}}]}}
+
+    def test_compass_rental_api_rows_and_sample_scope(self):
+        parsed = compass.watch_json(self.compass_payload(coming=True), CITY, MODE, 1)
+        self.assertEqual((parsed["total"], parsed["hasNext"], len(parsed["rows"])), (3869, True, 1))
+        row = parsed["rows"][0]
+        self.assertEqual((row["price"], row["beds"], row["baths"], row["sqft"]), (2400, 2, 1, 1200))
+        self.assertEqual((row["status"], row["pinned"]), ("Coming Soon", True))
+        self.assertEqual(row["zip"], "19103")
+        self.assertFalse(compass.watch_json(self.compass_payload(), CITY, MODE, 9)["hasNext"])
+        self.assertEqual(lw.plan_scope(self.watch, "compass", CITY, MODE, at(1)), "sample")
+        self.assertEqual(compass.WATCH["rent"]["absentReads"], 0)
+
+    @staticmethod
+    def remax_page(items, total):
+        obj = {"@type": "CollectionPage", "mainEntity": {
+            "@type": "ItemList", "numberOfItems": total,
+            "itemListElement": [{"@type": "ListItem", "item": item} for item in items]}}
+        return Page('<script type="application/ld+json">' + json.dumps(obj) + "</script>")
+
+    def test_remax_page_rows_and_mls(self):
+        item = {"url": "https://www.remax.com/pa/philadelphia/home-details/12-example/1/M/PAPH123",
+                "identifier": {"@type": "PropertyValue", "name": "MLS®", "value": "PAPH123"},
+                "offers": {"price": 2100, "availability": "https://schema.org/InStock", "itemOffered": {
+                    "@type": "Apartment", "address": {"streetAddress": "12 EXAMPLE ST #2",
+                    "addressLocality": "PHILADELPHIA", "addressRegion": "PA", "postalCode": "19103"},
+                    "numberOfBedrooms": 2, "numberOfBathroomsTotal": 1,
+                    "floorSize": {"@type": "QuantitativeValue", "value": 900}}}}
+        parsed = remax.watch_page(self.remax_page([item], 25), CITY, MODE)
+        self.assertEqual((parsed["total"], parsed["hasNext"], len(parsed["rows"])), (25, False, 1))
+        row = parsed["rows"][0]
+        self.assertEqual((row["id"], row["mls"], row["price"], row["beds"], row["baths"], row["sqft"]),
+                         ("PAPH123", "PAPH123", 2100, 2, 1, 900))
+        self.assertEqual(remax.zip_url(CITY, "19146"),
+                         "https://www.remax.com/homes-for-rent/pa/philadelphia/zip/19146")
+
+    @staticmethod
+    def zillow_page(items, total):
+        data = {"props": {"pageProps": {"searchPageState": {"cat1": {
+            "searchResults": {"listResults": items}, "searchList": {"totalResultCount": total}}}}}}
+        return Page('<script id="__NEXT_DATA__" type="application/json">' + json.dumps(data) + "</script>")
+
+    def test_zillow_page_rows_and_building_range(self):
+        unit = {"zpid": 1, "detailUrl": "/homedetails/12-Example-St/1_zpid/", "address": "12 Example St, Philadelphia, PA 19103",
+                "addressZipcode": "19103", "unformattedPrice": 1900, "beds": 2, "baths": 1, "area": 900,
+                "latLong": {"latitude": 39.95, "longitude": -75.17}}
+        building = {"zpid": 2, "detailUrl": "/apartments/philadelphia-pa/example/2/", "address": "14 Example St, Philadelphia, PA",
+                    "isBuilding": True, "units": [{"price": "$1,500+"}, {"price": "$2,100+"}]}
+        parsed = zillow.watch_page(self.zillow_page([unit, building], 212), CITY, MODE)
+        self.assertEqual((parsed["total"], len(parsed["rows"])), (212, 2))
+        self.assertEqual((parsed["rows"][0]["price"], parsed["rows"][0]["zip"]), (1900, "19103"))
+        self.assertEqual((parsed["rows"][1]["kind"], parsed["rows"][1]["priceLow"], parsed["rows"][1]["priceHigh"]),
+                         ("building", 1500, 2100))
+        self.assertEqual(zillow.partition_url(CITY, "19146", "house,townhouse_type", None, 2),
+                         "https://www.zillow.com/homes/for_rent/Philadelphia-PA-19146/house,townhouse_type/2_p/")
+
+    def test_generic_api_reader_mints_the_page_then_calls_the_endpoint(self):
+        calls = []
+
+        class Loader:
+            def __init__(self):
+                self.payloads = [{"rows": [listing(1)], "total": 1, "hasNext": False}]
+
+            def __call__(self, url):
+                calls.append(("page", url))
+                return Page("<html></html>")
+
+            def wait(self, milliseconds):
+                calls.append(("wait", milliseconds))
+
+            def json(self, url, **kwargs):
+                calls.append(("json", url, kwargs.get("method")))
+                return self.payloads.pop(0)
+
+        source = SimpleNamespace(
+            NAME="Api", HOST="https://h.test", API_METHOD="POST", API_WAIT_MS=100,
+            WATCH={"rent": {"paths": {CITY: "/r/"}, "api": True}},
+            watch_url=lambda city, mode, n: "https://h.test/r/",
+            watch_api_url=lambda city, mode, n: f"https://h.test/api/{n}",
+            watch_api_body=lambda city, mode, n: "{}",
+            watch_api_headers=lambda page, city, mode, n: {"X-Test": "1"},
+            watch_json=lambda payload, city, mode, n: payload)
+        loader = Loader()
+        with patch.dict(lw.PROVIDERS, {"fake": source}):
+            read = lw.watch_source(self.watch, "fake", CITY, MODE, load=loader, pause=lambda s: None,
+                                   robots=AllowAll(), clock=lambda: at(1), log=lambda _: None)
+        self.assertEqual((read["outcome"], read["rowsSeen"], read["pagesRead"]), ("clean", 1, 1))
+        self.assertEqual(calls[0], ("page", "https://h.test/r/"))
+        self.assertIn(("json", "https://h.test/api/1", "POST"), calls)
+
+    def test_custom_session_reader_and_total(self):
+        source = SimpleNamespace(
+            NAME="Session", HOST="https://h.test", WATCH={"rent": {"paths": {CITY: "/r/"}}},
+            watch_url=lambda city, mode, n: "https://h.test/r/",
+            watch_session=lambda **kwargs: {"pages": [{"rows": [listing(1)], "total": 1, "hasNext": False}],
+                                            "total": 1, "refusal": None, "error": None, "why": None,
+                                            "notFound": False, "reachedEnd": True, "expected": 1})
+        with patch.dict(lw.PROVIDERS, {"fake": source}):
+            read = lw.watch_source(self.watch, "fake", CITY, MODE, load=lambda url: url, pause=lambda s: None,
+                                   robots=AllowAll(), clock=lambda: at(1), log=lambda _: None, scope="full")
+        self.assertEqual((read["outcome"], read["rowsSeen"], read["total"], read["counts"]), ("clean", 1, 1, True))
+
+    def test_a_sample_source_never_blocks_a_full_source_removal(self):
+        self.full(at(1), [listing(1)])
+        self.watch.record_read("sample", CITY, MODE, "sample", at(1), at(1), [listing(1)], 1, 1, 1,
+                               absent_reads=0)
+        self.full(at(2), [])
+        self.full(at(3), [])
+        self.assertEqual(self.rec(1)["status"], "removed")
+
+
+class RunIsolationTests(WatchCase):
+    def run_read(self, reader, sources, *extra):
+        os.environ.pop("REALIST_LISTING_TRANSPORT", None)
+        os.environ.pop("REALIST_RENT_WATCH_SOURCES", None)
+        with patch.object(lw, "watch_sources", lambda city, mode: sources), patch.object(lw, "watch_source", reader):
+            return lw.main(["read", "--watch", str(self.dir), "--city", CITY, "--mode", MODE, *extra])
+
+    def test_a_fault_in_a_later_source_keeps_the_earlier_read(self):
+        def reader(watch, key, city, mode, **kw):
+            if key == "second":
+                raise RuntimeError("browser gone")
+            watch.record_read(key, CITY, MODE, "full", at(1), at(1), [listing(1)], 1, 1, 1)
+
+        self.assertEqual(self.run_read(reader, ["first", "second", "third"]), 0)
+        read = {r["source"] for r in lw.Watch(self.dir).reads}
+        self.assertEqual(read, {"first", "third"})
+        self.assertGreaterEqual(len(list((self.dir / "segments").rglob("*.json.gz"))), 2)   # saved source by source
+
+    def test_the_run_time_limit_leaves_later_sources_for_the_next_run(self):
+        seen = []
+
+        def reader(watch, key, city, mode, budget=None, **kw):
+            seen.append((key, budget))
+
+        with patch.object(lw.time, "monotonic", side_effect=[0, 0, 1700, 1750]):
+            self.run_read(reader, ["first", "second", "third"], "--budget-minutes", "20", "--total-minutes", "30")
+        self.assertEqual(seen, [("first", 1200)])   # 100 s and 50 s left are under the minimum: not read
+
+    def run_with_browser(self, reader, sources, browser_sources="compass,remax", fallback=None):
+        session = object()
+        self.calls = calls = []
+
+        @contextmanager
+        def loader():
+            calls.append("browser")
+            yield session
+
+        env = {"REALIST_LISTING_TRANSPORT": "patchright", "REALIST_RENT_WATCH_BROWSER_SOURCES": browser_sources}
+        if fallback is not None:
+            env["REALIST_RENT_WATCH_FALLBACK"] = fallback
+        os.environ.pop("REALIST_RENT_WATCH_SOURCES", None)
+        os.environ.pop("REALIST_RENT_WATCH_FALLBACK", None)
+        with patch.dict(os.environ, env), \
+                patch.object(lw, "watch_sources", lambda city, mode: sources), \
+                patch.object(lw, "watch_source", reader), \
+                patch("engine.listing_sources.browser.browser_loader", loader):
+            code = lw.main(["read", "--watch", str(self.dir), "--city", CITY, "--mode", MODE])
+        return code, calls, session
+
+    def test_plain_sources_stay_plain_and_browser_sources_use_the_session(self):
+        def reader(watch, key, city, mode, **kw):
+            self.calls.append((key, kw.get("load")))
+            return {"outcome": "clean"}
+
+        code, calls, session = self.run_with_browser(reader, ["coldwell_banker", "compass"])
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][0], "coldwell_banker")
+        self.assertIsInstance(calls[0][1], pages.Session)
+        self.assertEqual(calls[1:], ["browser", ("compass", session)])
+
+    def test_a_technical_failure_retries_with_the_browser(self):
+        def reader(watch, key, city, mode, **kw):
+            self.calls.append((key, kw.get("load")))
+            return {"outcome": "failed"} if isinstance(kw.get("load"), pages.Session) else {"outcome": "clean"}
+
+        code, calls, session = self.run_with_browser(reader, ["coldwell_banker"], browser_sources="compass")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][0], "coldwell_banker")
+        self.assertIsInstance(calls[0][1], pages.Session)
+        self.assertEqual(calls[1:], ["browser", ("coldwell_banker", session)])
+
+    def test_a_refusal_does_not_retry_by_default(self):
+        def reader(watch, key, city, mode, **kw):
+            self.calls.append((key, kw.get("load")))
+            return {"outcome": "refused"}
+
+        code, calls, _ = self.run_with_browser(reader, ["coldwell_banker"], browser_sources="compass")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][0], "coldwell_banker")
+        self.assertIsInstance(calls[0][1], pages.Session)
+
+    def test_always_retries_a_refusal_only_when_explicitly_enabled(self):
+        def reader(watch, key, city, mode, **kw):
+            self.calls.append((key, kw.get("load")))
+            return {"outcome": "refused"} if isinstance(kw.get("load"), pages.Session) else {"outcome": "clean"}
+
+        code, calls, session = self.run_with_browser(reader, ["coldwell_banker"], browser_sources="compass",
+                                                     fallback="always")
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0][0], "coldwell_banker")
+        self.assertIsInstance(calls[0][1], pages.Session)
+        self.assertEqual(calls[1:], ["browser", ("coldwell_banker", session)])
+
+
+class SessionTests(unittest.TestCase):
+    def test_session_defaults_to_the_honest_ua(self):
+        honest = pages.Session()
+        self.assertEqual(honest.user_agent, pages.USER_AGENT)
+        self.assertNotIn("Sec-Fetch-Mode", honest.headers)
+        stealth = pages.Session(user_agent=pages.STEALTH_USER_AGENT)
+        self.assertIn("Mozilla/5.0", stealth.headers["User-Agent"])
+        self.assertIn("Sec-Fetch-Mode", stealth.headers)
+
+    def test_rent_user_agent_is_honest_by_default_and_rotates_only_on_request(self):
+        with patch.dict(os.environ, {"REALIST_RENT_HTTP_UA": ""}):
+            self.assertEqual(pages.rent_user_agent("coldwell_banker"), pages.USER_AGENT)
+        with patch.dict(os.environ, {"REALIST_RENT_HTTP_UA": "honest"}):
+            self.assertEqual(pages.rent_user_agent("coldwell_banker"), pages.USER_AGENT)
+        with patch.dict(os.environ, {"REALIST_RENT_HTTP_UA": "rotate"}):
+            self.assertIn(pages.rent_user_agent("coldwell_banker"), pages.STEALTH_USER_AGENTS)
+
+    def test_rent_user_agent_rotation_can_differ_across_sources(self):
+        with patch.dict(os.environ, {"REALIST_RENT_HTTP_UA": "rotate"}):
+            agents = {pages.rent_user_agent(f"source-{n}") for n in range(20)}
+        self.assertTrue(agents <= set(pages.STEALTH_USER_AGENTS))
+        self.assertGreater(len(agents), 1)
+
+    def test_tls_identities_are_fixed_and_known(self):
+        self.assertIn("chrome", pages.TLS_IDENTITIES)
+        self.assertIn("safari", pages.TLS_IDENTITIES)
+        with self.assertRaises(ValueError):
+            pages.TlsSession(impersonate="not-a-browser")
+
+
+class FallbackTests(unittest.TestCase):
+    def test_technical_fallback_does_not_bypass_a_refusal(self):
+        failed = {"outcome": "failed"}
+        refused = {"outcome": "refused"}
+        self.assertEqual(lw.fallback_reason(failed, None, "technical"), "technical")
+        self.assertIsNone(lw.fallback_reason(refused, None, "technical"))
+        self.assertEqual(lw.fallback_reason(refused, None, "always"), "refusal")
+        self.assertIsNone(lw.fallback_reason({"outcome": "clean"}, None, "always"))
+        self.assertIsNone(lw.fallback_reason(failed, None, "off"))
+        self.assertIsNone(lw.fallback_reason({"outcome": "partial"}, None, "technical"))   # page cap
+        self.assertEqual(lw.fallback_reason({"outcome": "partial", "error": "parse"}, None, "technical"),
+                         "technical")
+        self.assertIsNone(lw.fallback_reason({"outcome": "partial", "error": "time budget"}, None, "technical"))
+
+    def test_a_blocked_exception_is_a_refusal_not_a_technical_fault(self):
+        exc = Blocked("HTTP 403", 403)
+        self.assertIsNone(lw.fallback_reason(None, exc, "technical"))
+        self.assertEqual(lw.fallback_reason(None, exc, "always"), "refusal")
+        self.assertEqual(lw.fallback_reason(None, OSError("network"), "technical"), "technical")
+
+
+class HumanPacingTests(unittest.TestCase):
+    def test_delay_is_jittered_and_never_negative(self):
+        seen = []
+        human.delay(seen.append, 2.0, 0.5)
+        self.assertEqual(len(seen), 1)
+        self.assertGreaterEqual(seen[0], 1.0)
+        self.assertLessEqual(seen[0], 3.0)
+        human.delay(seen.append, 0, 0.5)
+        self.assertEqual(len(seen), 1)
+
+    def test_click_moves_the_pointer_before_clicking(self):
+        calls = []
+
+        class Page:
+            class Mouse:
+                def move(self, x, y, steps):
+                    calls.append(("move", x, y, steps))
+
+                def wheel(self, x, y):
+                    calls.append(("wheel", x, y))
+
+            mouse = Mouse()
+
+            def wait_for_timeout(self, ms):
+                calls.append(("wait", ms))
+
+        class Locator:
+            def scroll_into_view_if_needed(self, timeout):
+                calls.append(("scroll", timeout))
+
+            def bounding_box(self):
+                return {"x": 10, "y": 20, "width": 40, "height": 20}
+
+            def hover(self):
+                calls.append(("hover",))
+
+            def click(self):
+                calls.append(("click",))
+
+        class Session:
+            page = Page()
+
+            def wait(self, ms):
+                calls.append(("session-wait", ms))
+
+        human.click(Session(), Locator())
+        kinds = [call[0] for call in calls]
+        self.assertIn("move", kinds)
+        self.assertIn("hover", kinds)
+        self.assertEqual(kinds[-1], "click")
+        self.assertLess(kinds.index("move"), kinds.index("click"))
 
 
 if __name__ == "__main__":

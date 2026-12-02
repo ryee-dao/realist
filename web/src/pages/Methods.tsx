@@ -1,6 +1,6 @@
 import '../styles/methods.css'
 import { ReactNode, useEffect } from 'react'
-import { Areas, Index, PhotoEffects, PriceModel, useData } from '../lib/data'
+import { Areas, CondoSection, Index, PhotoEffects, PriceModel, useData } from '../lib/data'
 import { dateLabel, monthLabel, num } from '../lib/format'
 import { site } from '../site'
 import { propertyGraded, violentGraded } from '../lib/grades'
@@ -114,10 +114,18 @@ export default function Methods() {
   const worstInterior = (bt?.byInterior?.find((r) => /^Sealed/.test(r.label))?.nearby as { mdape?: number } | undefined)?.mdape
   const pr = (xs: number[][]) => xs.map(([a, b]) => `${f1(a)}% → ${f1(b)}%`).join(' and ')
 
+  // condos (engine/condos.py): the walk-forward test and today's ratios, both from model.json's condo section
+  const cs: CondoSection | undefined = model?.condo
+  const wf = cs?.walkForward.years ?? []
+  const lo = (k: 'mdape' | 'coverage' | 'held' | 'naive') => (wf.length ? Math.min(...wf.map((y) => y[k])) : null)
+  const hi = (k: 'mdape' | 'coverage' | 'held' | 'naive') => (wf.length ? Math.max(...wf.map((y) => y[k])) : null)
+  const monthOf = (d: string | undefined) => (d ? monthLabel(d.slice(0, 7)) : '–')
+
   // the headline takeaways, each tapping through to its card; verdicts as tested
   const SUMMARY: [string, string, Mark][] = [
     ['price', `Estimates: half within ${f0(nb?.mdape)}% of the sale`, 'holds'],
     ['price', `About ${inTen(sr?.confirm.held)} sales inside our range`, 'holds'],
+    ['condo', `Condos: half within ${f0(lo('mdape'))}–${f0(hi('mdape'))}% of the sale`, 'holds'],
     ['listing', 'Our estimate didn’t beat the asking price', 'fail'],
     ['photos', BLIND.status === 'preliminary' ? 'Photo test still running' : BLIND.status === 'pass' ? (BLIND_FRAGILE.hi > 0 ? 'Photos: a small gain, mostly on cheap homes' : 'Photos make estimates a little closer') : 'Photos did not clearly help', blindMark],
     ['tier', 'Tiers: chance on medians, a small edge on resales', 'partly'],
@@ -151,7 +159,7 @@ export default function Methods() {
           <>Result: fitted to {bt ? dateLabel(bt.trainThrough) : '–'}; scored on {num(bt?.n)} later sales. Half within {f1(nb?.mdape)}% (city assessment {f1(as?.mdape)}%). Range held for {f1(sr?.confirm.held)}% of {num(sr?.confirm.n)}. Homes under $100k: typical error {f1(under100?.mdape)}%. Homes the city rates sealed, vacant or damaged: error about double ({f1(worstInterior)}%).</>,
           <>Ordinary least squares on ln(sale price). Terms: log floor and lot area, age band, bedrooms, bathrooms, stories, interior and exterior condition, quality grade, building form, home type, garage, central air, basement, fireplace, view; neighborhood ({model?.fit.areas ?? '–'}) and sale-quarter ({model?.fit.quarters ?? '–'}) fixed effects (one constant per group).</>,
           <>Nearby-sales term: typical gap of the {bt?.nearby?.k ?? '–'} nearest sales (at least {bt?.nearby?.min ?? '–'}) within {bt?.nearby?.km ?? '–'} km and {bt?.nearby?.days ?? '–'} days before the sale.</>,
-          <>Fit: {num(model?.fit.n)} sales, R² {model?.fit.r2 ?? '–'}; {num(model?.fit.trimmed)} beyond 3 robust SDs trimmed, model refitted once. A missing value gets its own level. Condos are not modelled.</>,
+          <>Fit: {num(model?.fit.n)} sales, R² {model?.fit.r2 ?? '–'}; {num(model?.fit.trimmed)} beyond 3 robust SDs trimmed, model refitted once. A missing value gets its own level. Condos are not in this model (see How are condos estimated?).</>,
           <>Leave-out rule: {num(pre?.leftOut)} sales ({f1(pre?.share)}%) whose parcel sold again within 3 years are left out of every fit (see Condition).</>,
           <>Back-test: fit through {bt?.trainThrough ?? '–'}; scored {bt?.testFrom ?? '–'} to {bt?.testTo ?? '–'}: {num(bt?.n)} of {num(bt?.testSales)} sales. Market level carried forward: {bt?.forecastLevel ?? '–'}.</>,
           <>Typical error (MdAPE) = median of |estimate − sale| ÷ sale. Within 10%: {f1(nb?.within10)}% of sales; within 20%: {f1(nb?.within20)}%; median lean {sg(nb?.bias ?? 0)}% (estimates run low until the level catches up).</>,
@@ -162,6 +170,24 @@ export default function Methods() {
           <>Independent check: tools/exclusion_check.py rebuilds the fit with its own loop and gets {EXCLUSION.errAny}%.</>,
           <>Comparison: Zillow's Zestimate accuracy page, read November 2026: {LISTING_SITE_ERROR.onMarket}% on-market (it sees the asking price), {LISTING_SITE_ERROR.offMarket}% off-market median error. Not verified by us.</>,
           'Code: engine/model.py, engine/listing_cards.py. Audit: tools/driver_stress.py, tools/exclusion_check.py.',
+        ]} />
+
+      <Card id="condo" q="How are condos estimated?" mark="holds"
+        answer={<p>We take the city’s assessed value for the unit and adjust it by how recent condo sales compared with their own assessed values. High-rises get their own adjustment. Half our condo estimates landed within {f0(lo('mdape'))}–{f0(hi('mdape'))}% of the sale price.</p>}
+        checked={<>We chose the settings from earlier years only, then scored the next year, four years in a row. About {inTen(lo('coverage'))} to {inTen(hi('coverage'))} condo sales got an estimate, and about {inTen(((lo('held') ?? 0) + (hi('held') ?? 0)) / 2)} of those sold inside our range.</>}
+        keep={<>Condos we would estimate under $200,000 get no estimate: in the $100–200k range our estimates ran about 7–15% low every year. Sales after {monthOf(cs?.walkForward.testedThrough)} are untested: the city’s deed records stopped updating in {monthOf(cs?.walkForward.deedsStopped)}.</>}
+        tech={[
+          <>Rule: estimate = the unit’s certified market value for the tax year of the estimate date × ratio. Ratio = median of sale price ÷ that same tax year’s certified value, over matched condo sales in the 12 months ending 60 days before the estimate date (deeds are recorded late). Two ratios: buildings of 5+ storeys, and all others; a group with under 30 sales uses the pooled ratio.</>,
+          <>Now (as of {cs ? dateLabel(cs.estimateDate) : '–'}, tax year {cs?.taxYear ?? '–'}): 5+ storeys ×{cs?.ratios.high.ratio?.toFixed(3) ?? '–'} ({num(cs?.ratios.high.n)} sales{cs && !cs.ratios.high.own ? ', pooled' : ''}), others ×{cs?.ratios.other.ratio?.toFixed(3) ?? '–'} ({num(cs?.ratios.other.n)}{cs && !cs.ratios.other.own ? ', pooled' : ''}); window {cs ? `${dateLabel(cs.window.from)} – ${dateLabel(cs.window.to)}` : '–'}, {num(cs?.sales)} sales, newest {cs?.newestSale ? dateLabel(cs.newestSale) : '–'} (staleness is timed from the {cs?.clockRank ?? 10}th newest, {cs?.clockSale ? dateLabel(cs.clockSale) : '–'}).</>,
+          <>No estimate: the estimate would be under $200,000 (the floor is on our estimate, not the asking price: a condo asking $260k can be one we would estimate under $200k; the card then says “Condo estimate would fall below our tested range”); no certified value for that tax year; the listing gives no unit, or its address and unit do not match exactly one condo unit record (the unit must match in full); the window holds under 30 sales, or its 10th-newest sale is over 9 months old; the latest full year (Aug–Jul) holds under 50 scored sales to set the range; asking over twice the estimate. A listing whose beds or size (over 25%) differ from the unit’s record gets a rough estimate with no range.</>,
+          <>Range: 10th–90th percentile of sale ÷ estimate by estimate band ($200–350k, $350–600k, $600k+), from the latest full year (Aug–Jul) of sales scored with the same rule{cs?.ranges ? ` (${dateLabel(cs.ranges.from)} – ${dateLabel(cs.ranges.to)}: ${cs.ranges.bands.map((b) => `${b.label} ${b.low.toFixed(2)}–${b.high.toFixed(2)}${b.pooled ? ' pooled' : ''}`).join('; ')})` : ''}. Sales over twice the estimate left out; a band under 50 sales uses the pooled range.</>,
+          <>Walk-forward test ({cs?.walkForward.protocol ?? '–'}): {wf.map((y) => `${y.year}: typical error ${f1(y.mdape)}%, within 20% ${f1(y.within20)}%, range held ${f1(y.held)}%, coverage ${f1(y.coverage)}% (${num(y.n)} of ${num(y.matched)})`).join('; ') || '–'}.</>,
+          <>Naive comparison ({cs?.walkForward.naive ?? '–'}): typical error {f1(lo('naive'))}–{f1(hi('naive'))}% on the same sales.</>,
+          'Sales used: recorded condo deeds matched to a unit by the parcel number on the deed, else street address + unit, else the house number inside the building’s range of numbers + unit; price $10,000 or more; one property per deed; one row per document; a repeat filing (same unit and price within 90 days) dropped. Sales of every price count in the ratio; only estimates under $200,000 are withheld.',
+          <>Why the $200,000 floor: {cs?.walkForward.underFloorBias ?? '–'}; the floor itself was chosen from earlier years only.</>,
+          <>Each January the city’s new assessed values replace the old, and the ratio is re-measured against them: the overall level stays the same, but one condo’s estimate can step up or down then ({cs?.walkForward.januaryMoved.share ?? '–'} moved more than {cs?.walkForward.januaryMoved.over ?? '–'}% this year).</>,
+          <>Coverage: share of matched condo sales that got an estimate ({f1(lo('coverage'))}–{f1(hi('coverage'))}% across the four years). Sales after {monthOf(cs?.walkForward.testedThrough)} have not been scored: the city’s deed table stopped updating in {monthOf(cs?.walkForward.deedsStopped)}.</>,
+          'Code: engine/condos.py, engine/condo_rule.json, engine/listing_cards.py. Check: tools/guard_checks.py 2d recounts the ratios from the stored sales.',
         ]} />
 
       <Card id="factors" q="Do the price factors hold up?" mark="partly"

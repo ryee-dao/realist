@@ -1,8 +1,10 @@
 name: Rental watch
 
 # Per-listing rental history (engine/listing_watch.py): every rental's asking rent over time, days listed and
-# removal, plus a per-source health log. Plain HTTP with the honest User-Agent only (no browser), one request at a
-# time, robots.txt (RFC 9309) and its Crawl-delay honoured; a refusal stops the read and starts the cool-down.
+# removal, plus a per-source health log. Coldwell Banker and OCF stay on plain HTTP; the shared Patchright headful
+# Chrome is used only for Compass, RE/MAX and Zillow. One request at a time, robots.txt (RFC 9309) and its Crawl-delay
+# honoured; a refusal stops the read and starts the cool-down. Each source is saved on its own, so a browser fault
+# cannot lose the plain sweep.
 #
 # OFF until the owner turns it on:
 #   * scheduled runs do nothing unless the repository variable REALIST_RENT_WATCH is "on"
@@ -10,9 +12,16 @@ name: Rental watch
 #   * a manual run reads the publisher only when its "read" input is ticked; otherwise it only rebuilds the
 #     health summary from the vault.
 # When on, it runs daily and reads every source that declares a rental watch, one after the other:
-#   * the large index (about 180 pages): full sweeps on Mondays and Thursdays (a sweep that did not count for
-#     absences is retried the next day) and incremental reads (newest pages, usually 1-3) on the other days;
-#   * the small index (about 5 pages): a full sweep every run.
+#   * the large full indexes (Coldwell Banker and RE/MAX): full sweeps on Mondays and Thursdays (a sweep that did
+#     not count for absences is retried the next day) and incremental reads on the other days;
+#   * the small OCF index: a full sweep every run;
+#   * Compass: a sampled API read every run (its public list stops at nine pages);
+#   * Zillow: a sampled city read, 24 pages, one page every 60-120 seconds (its public list hides rows past the cap).
+# Compass and Zillow add price history and cross-checks but never prove absence.
+# REALIST_RENT_WATCH_BROWSER_SOURCES defaults to compass,remax,zillow; REALIST_RENT_WATCH_FALLBACK defaults to
+# technical (retry a plain technical failure with the browser; a refusal only when set to "always").
+# Plain sources are throttled: Coldwell Banker 12 s between pages and a 60 s rest every 25 pages; OCF 8 s and a
+# 30 s rest every 2 pages. REALIST_RENT_HTTP_TLS=chrome uses curl_cffi with one fixed matching browser identity.
 #
 # Storage (data branch), all encrypted with REALIST_CACHE_KEY by .github/scripts/watch-vault.sh (never unencrypted; a
 # wrong key is refused): listing-watch/vault/<YYYY-MM>/<stamp>-<id>.json.gz.gpg (one append-only segment per run),
@@ -44,7 +53,7 @@ jobs:
   watch:
     if: github.event_name == 'workflow_dispatch' || vars.REALIST_RENT_WATCH == 'on'
     runs-on: ubuntu-latest
-    timeout-minutes: 70      # each source's read stops itself after 30 minutes (--budget-minutes); the step at 55
+    timeout-minutes: 180     # the read stops itself: 60 minutes a source, 120 for the run (--total-minutes)
     permissions:
       contents: write        # push the vault segment and the health summary to the data branch
     steps:
@@ -57,21 +66,41 @@ jobs:
       - name: Check out the data branch
         run: |
           git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store
+          # The rental health as it stood before this run, for the last step: only a source that NEWLY went down
+          # fails the run (none here, e.g. on the first run: every down source counts as new).
+          cp store/listing-watch/health/rent.json "$RUNNER_TEMP/rent-before.json" 2>/dev/null || true
       - id: vault
         name: Open the listing watch vault
         env:
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
         run: bash .github/scripts/watch-vault.sh open store/listing-watch/vault "$RUNNER_TEMP/watch"
-      # Logs name sources only by their keyed code (hence the key here); errors print one coded line, no paths.
-      - name: Read the rental index
+      - name: Install listing browser driver
         if: github.event_name == 'schedule' || inputs.read
-        timeout-minutes: 55
+        run: |
+          python -m pip install -r engine/listing_sources/requirements-browser.txt
+          python -m pip install -r engine/listing_sources/requirements-rent.txt
+      - name: Ensure Xvfb
+        if: github.event_name == 'schedule' || inputs.read
+        run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
+      # Logs name sources only by their keyed code (hence the key here); errors print one coded line, no paths.
+      - id: read
+        name: Read the rental index
+        if: github.event_name == 'schedule' || inputs.read
+        continue-on-error: true   # per-source segments are saved; health/seal still run; the last step flags it
+        timeout-minutes: 150
         env:
           SCOPE: ${{ inputs.scope || 'auto' }}
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+          REALIST_LISTING_TRANSPORT: patchright
+          REALIST_LISTING_HEADLESS: "0"
+          REALIST_RENT_WATCH_SOURCES: ${{ vars.REALIST_RENT_WATCH_SOURCES }}
+          REALIST_RENT_WATCH_BROWSER_SOURCES: ${{ vars.REALIST_RENT_WATCH_BROWSER_SOURCES }}
+          REALIST_RENT_WATCH_FALLBACK: ${{ vars.REALIST_RENT_WATCH_FALLBACK }}
+          REALIST_RENT_HTTP_UA: ${{ vars.REALIST_RENT_HTTP_UA }}
+          REALIST_RENT_HTTP_TLS: ${{ vars.REALIST_RENT_HTTP_TLS }}
         run: >-
-          python -m engine.listing_watch read --watch "$RUNNER_TEMP/watch" --city philadelphia --mode rent
-          --scope "$SCOPE" --budget-minutes 30 --store store
+          xvfb-run -a python -m engine.listing_watch read --watch "$RUNNER_TEMP/watch" --city philadelphia --mode rent
+          --scope "$SCOPE" --budget-minutes 60 --total-minutes 120 --store store
       # Exactly one compactor: this workflow when it is on (REALIST_RENT_WATCH), else the Data pipeline. It refuses
       # while a file is unreadable and not yet quarantined (3 runs).
       - name: Compact old months
@@ -113,3 +142,23 @@ jobs:
             if [ "$attempt" = 3 ]; then echo "::error::Could not push the listing watch"; exit 1; fi
             sleep $((attempt * 10))
           done
+      # Last, once everything above is saved: a red run when the read itself failed or a rental source NEWLY went
+      # down since the previous run (one coded annotation each, engine/source_status.py). A source still down from an
+      # earlier run is a warning only. Nothing is held back by it; the next run reads as usual.
+      - name: Flag a failed read or a rental source that newly went down
+        if: always() && steps.vault.outcome == 'success'
+        env:
+          READ_OUTCOME: ${{ steps.read.outcome }}
+        run: |
+          status=0
+          if [ "$READ_OUTCOME" = failure ]; then
+            echo "::error title=Rental read failed::The rental read stopped early; what it read is saved"; status=1
+          fi
+          if [ -s store/listing-watch/health/rent.json ]; then
+            previous=()
+            if [ -s "$RUNNER_TEMP/rent-before.json" ]; then previous=(--previous "$RUNNER_TEMP/rent-before.json"); fi
+            python -m engine.source_status build --health store/listing-watch/health/rent.json "${previous[@]}" \
+              --out "$RUNNER_TEMP/rental-sources.json" || echo "::warning::Rental source status not built"
+            python -m engine.source_status down "$RUNNER_TEMP/rental-sources.json" --kind rent || status=1
+          fi
+          exit $status

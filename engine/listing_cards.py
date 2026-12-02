@@ -21,7 +21,10 @@ one, otherwise with listing_analysis.AreaIndex (same address among recorded sale
 
 The headline number is the hedonic model's estimate for the parcel ("kind": "model"), when the listing's address names
 exactly one parcel with a property record (Philadelphia): a recorded sale's parcel, else a single or multi family parcel
-found by address (not condos, which the model is fitted without). A home with no recorded sale gets no lastSale. Every
+found by address (not condos, which the model is fitted without). A condo listing in Philadelphia gets the tested condo
+rule instead ("kind": "condo", engine/condos.py: the unit's certified value adjusted to recent condo sales) when its
+street address and unit name exactly one condo unit record (AddressRecords.condo_match), with the rule's own range by
+band of the estimate. A home with no recorded sale gets no lastSale. Every
 card without an estimate says why in "noEstimate" (NO_ESTIMATE): no price, no record matched, the record lacks floor
 area or year built, an asking price over twice the estimate, and so on. Its range is "8 in 10 similar homes sold
 between" from the model's later-sales test by band of the estimate (model.py sale_ranges), with "position" (in, under,
@@ -47,6 +50,7 @@ from tempfile import NamedTemporaryFile
 
 from .analytics import area_label
 from .cities import CITIES as CITY_CFG
+from . import condos as condo_rule
 from . import listings_intake
 from . import photo_condition
 
@@ -59,13 +63,16 @@ from .schema import MULTI, SINGLE
 
 CITY_IDS = ("philadelphia", "nyc", "chicago")
 PARTS_SHOWN = 8               # model contributions kept per card; the rest are summed into "Other features"
-CONDO_TYPES = {"Condo", "Co-op"}   # the model is fitted without them; their sales carry no floor area either
+CONDO_TYPES = {"Condo", "Co-op"}   # the house model is fitted without them; condos have their own rule (condos.py)
+CONDO = "Condo"
 ATYPICAL_RATIO = 2.0          # asking over this multiple of the estimate: the home is not what the estimate describes
 MIN_SHOWN = 100_000           # under this estimate the model misses more: the estimate is rough
 NEEDED = ("Floor area", "Age at sale")   # without these the model's "not recorded" terms swing the estimate wildly
                               # (x7 for no floor area, x0.27 for no year built): no estimate at all
 MISMATCH_SQFT = 1.25          # listing and city record floor areas further apart than this ratio disagree
 MISMATCH_FIELDS = ("beds", "sqft", "type")   # a disagreement here makes the estimate rough (baths are shown only)
+CONDO_MISMATCH = {"beds", "sqft"}   # a condo's: its type is the city's (the unit matched in full), whatever the listing
+                                    # prints ("Townhouse" for every condo on one publisher); shown, never made rough
 RANGE_HELD_MIN = 75.0         # a rating's homes get a plain estimate only if the range held this share (%) of them on
                               # the model's confirmation sales (when it has 50+ of them); otherwise it is rough
 ROUGH_RANGE_MIN = 65.0        # a rough estimate keeps its range only if the range held this share (%) of such homes on
@@ -82,6 +89,12 @@ NO_ESTIMATE = {               # why a card has no estimate, one short plain line
     "city": "No estimates in this city yet",
     "area": "Not placed in a neighborhood",
     "condo": "Condos are not estimated",
+    "condo_no_unit": "Listing gives no unit number",
+    "not_condo": "City record is not a condo unit",
+    "condo_low": "Condo estimate would fall below our tested range",
+    "condo_value": "No city value for this condo unit",
+    "condo_stale": "Condo sales data too old to estimate",
+    "condo_few": "Too few recent condo sales to estimate",
     "no_address": "Listing gives no street address",
     "no_parcel": "No city property record for this address",
     "no_unit": "No city property record for this unit",
@@ -554,20 +567,9 @@ class AddressRecords:
         if hits:     # one parcel: a condo, or a home under a range of numbers the listing did not give
             p = next(iter(hits.values()))
             return "record_condo" if p.get("type") == "Condo" else "span" if p.get("span") else "no_record"
-        street = self.street(key)
-        entry = self.entries.get(street) or {}
-        exact = [p for p in entry.get("parcels") or [] if isinstance(p, dict) and not _far(p, point)]
-        parcels = [p for p in exact if not zip_code or (p.get("zip") or "")[:5] in ("", zip_code)]
-        near = None
-        if not parcels and exact:
-            parcels = exact if self._cross_ok(street, zip_code, exact, point) else []
-        elif not exact and zip_code:
-            near = self._near_info(street, zip_code)
-            parcels = (near or {}).get("parcels") or []
-            parcels = parcels if all(_close(p, point) for p in parcels) else []
+        parcels, why = self._candidates(key, zip_code, point)
         if not parcels:
-            return ("no_parcel" if near and not near["parcels"] and not near["rival"] and near["street"]
-                    and not near.get("similar", True) and not entry.get("parcels") else "no_record")
+            return why
         units = {(self._parcel_key(p) or ("", "", ""))[2] for p in parcels}
         own = [p for p in parcels if key[2] and (self._parcel_key(p) or ("", "", ""))[2] == key[2]]
         types = {p.get("type") for p in own or parcels}
@@ -582,6 +584,56 @@ class AddressRecords:
         if all(p.get("span") for p in own or parcels):
             return "span"
         return "no_record"
+
+    def _candidates(self, key, zip_code, point):
+        """Every parcel at the listing's street address that could be its home, whichever its category (the exact
+        answer in the listing's ZIP, or in another ZIP when _cross_ok allows it, else the second try's), none far
+        from the publisher's coordinates: (parcels, NO_ESTIMATE key when there are none)."""
+        street = self.street(key)
+        entry = self.entries.get(street) or {}
+        exact = [p for p in entry.get("parcels") or [] if isinstance(p, dict) and not _far(p, point)]
+        parcels = [p for p in exact if not zip_code or (p.get("zip") or "")[:5] in ("", zip_code)]
+        near = None
+        if not parcels and exact:
+            parcels = exact if self._cross_ok(street, zip_code, exact, point) else []
+        elif not exact and zip_code:
+            near = self._near_info(street, zip_code)
+            parcels = (near or {}).get("parcels") or []
+            parcels = parcels if all(_close(p, point) for p in parcels) else []
+        if parcels:
+            return parcels, None
+        return [], ("no_parcel" if near and not near["parcels"] and not near["rival"] and near["street"]
+                    and not near.get("similar", True) and not entry.get("parcels") else "no_record")
+
+    def condo_match(self, address, zip_code=None, point=None, units=None):
+        """(parcel, None) when a condo listing's street address AND unit name exactly one parcel and that parcel is a
+        condo unit record (in `units`, the harvested condo units); else (None, NO_ESTIMATE key). The unit must match
+        in full (normalize_address: "#0601-E" and "601E" are the same unit; "36-2103" is not "2103"); a listing with
+        no unit is never given one and never priced ("condo_no_unit"). The same rules as match() choose the parcel (_pick: the listing's ZIP, an exact
+        parcel in another ZIP only when _cross_ok allows it, the second try only when the exact query found nothing,
+        MATCH_NEAR_KM from the publisher's coordinates), except that a building's range of house numbers ("101-11
+        ARCH ST" for "101 Arch St #2I") is accepted: the unit, not the number, names the home."""
+        key = normalize_address(address, self.city)
+        if not key:
+            return None, "no_address"
+        zip_code = (zip_code or key[3] or "")[:5]
+        hits = self._pick(key, zip_code, point)
+        if len(hits) > 1:
+            return None, "several"
+        if not key[2]:            # never priced without a unit (the test held only 3 sales of unit-less records)
+            return None, "condo_no_unit"
+        if hits:                  # the unit matched in full
+            p = next(iter(hits.values()))
+            return (p, None) if units is not None and p.get("p") in units else (None, "not_condo")
+        parcels, why = self._candidates(key, zip_code, point)
+        if not parcels:
+            return None, why
+        own = [p for p in parcels if (self._parcel_key(p) or ("", "", ""))[2] == key[2]]
+        if not own:
+            return None, "no_unit"
+        if len(own) > 1:
+            return None, "several"
+        return None, "not_condo" if own[0].get("type") not in (None, CONDO) else "no_record"
 
 
 def _driver_text(name, level, pct, features, predictor):
@@ -851,6 +903,52 @@ def place_against(estimate, price, predictor):
     return estimate
 
 
+def _level(v, top):
+    """A record count as the house model's levels print it ("2", "5+"); None for none or 0 (not recorded)."""
+    n = _to_int(v)
+    return None if not n or n < 1 or n > 20 else str(n) if n < top else f"{top}+"
+
+
+def condo_estimate(row, card, ctx, point):
+    """(estimate, None) for a condo listing matched to exactly one condo unit (AddressRecords.condo_match) and priced
+    with the tested condo rule (engine/condos.py) as of today; else (None, NO_ESTIMATE key). The listing's beds, baths
+    and floor area are set against the unit's record as for a house (record_vs_listing): a disagreement on beds or
+    size makes the estimate rough, and a rough condo estimate gets no range (that case was never tested). A listing
+    printed as another type is shown against the record's "Condo", but that alone does not make it rough."""
+    condos = ctx["condo"]
+    p, why = ctx["addresses"].condo_match(row.get("address"), row.get("zip"), point, condos.units)
+    if not p:
+        return None, why
+    got, why = condos.price(p["p"], datetime.fromisoformat(ctx["today"]).date())
+    if not got:
+        return None, why
+    unit = condos.units[p["p"]]
+    sqft = _to_int(unit.get("sqft"))
+    record = {"Floor area": math.log(sqft) if sqft and 200 <= sqft <= 20000 else None,
+              "Bedrooms": _level(unit.get("beds"), 5), "Bathrooms": _level(unit.get("baths"), 3), "Home type": CONDO}
+    compare = record_vs_listing(card["facts"], record, card["facts"].get("homeType"))
+    return {"kind": "condo", "value": nice(got["value"]), "cityValue": int(round(got["cityValue"])),
+            "ratio": round(got["ratio"], 6),           # the ratio this card used (the condo block's, same build)
+            "taxYear": got["taxYear"], "adjustPct": round(100 * (got["ratio"] - 1), 1), "highRise": got["group"] == "high",
+            "compare": compare, "_raw": got}, None
+
+
+def place_condo(estimate, price):
+    """The condo estimate's range ("8 in 10 similar condos sold between", the rule's band of the estimate) and where
+    the asking price sits on it, as place_against does for a house. Rough (listing and record differ on beds or
+    size, CONDO_MISMATCH): no range or position, as for a house, since the condo test never measured such homes."""
+    got = estimate.pop("_raw")
+    differ = set((estimate.get("compare") or {}).get("differ") or []) & CONDO_MISMATCH
+    if differ:
+        estimate["rough"] = True
+        estimate["roughReason"] = ROUGH["mismatch"]
+        return estimate
+    estimate.update(low=nice(got["value"] * got["low"]), high=nice(got["value"] * got["high"]))
+    estimate["vsPct"] = round(100 * (price / estimate["value"] - 1), 1)
+    estimate["position"] = "in" if estimate["low"] <= price <= estimate["high"] else "under" if price < estimate["low"] else "over"
+    return estimate
+
+
 def card_for(row, ctx):
     """One home: facts, area, sold comparison, estimate and the weight-free plus and minus items."""
     city, price = ctx["city"], _num(row.get("price"))
@@ -923,7 +1021,13 @@ def card_for(row, ctx):
     # the headline estimate: the price model's, with its tested range; otherwise the reason there is none
     predictor = ctx["predictor"]
     estimate, est, why = None, None, None
-    if not predictor:
+    # a condo, as the listing says or as the city's record says (a publisher may print "Townhouse" for every condo):
+    # its own rule, with no neighbourhood or house model
+    if (record is None and ctx.get("condo") is not None and ctx.get("addresses") is not None
+            and (home_type == CONDO or (home_type not in CONDO_TYPES and
+                                        ctx["addresses"].why_not(row.get("address"), row.get("zip"), point) == "record_condo"))):
+        estimate, why = condo_estimate(row, card, ctx, point)
+    elif not predictor:
         why = "city"
     elif not area:
         why = "area"
@@ -953,7 +1057,9 @@ def card_for(row, ctx):
         estimate, why = None, "atypical"
     if not price:
         estimate, why = None, "price"
-    if estimate:
+    if estimate and estimate["kind"] == "condo":
+        card["estimate"] = place_condo(estimate, price)
+    elif estimate:
         card["estimate"] = place_against(estimate, price, predictor)
         # a second, quieter figure: the estimate with the photos' overall condition priced in (photo_condition.py).
         # The value, range and position above stay the current estimate's: the range was tested for it alone.
@@ -1188,6 +1294,15 @@ def city_figures(root, city):
             "ppsf": _num((meta.get("kpi") or {}).get("ppsf"))}
 
 
+def _condos(store, city, log):
+    """The condo data (engine/condos.py), or None without it; unreadable data is logged and left out, never fatal."""
+    try:
+        return condo_rule.Condos.from_store(store, city)
+    except Exception as exc:   # noqa: BLE001  condos then simply get no estimate
+        log(f"{city}: condo data not read ({type(exc).__name__}: {exc}); condos get no estimate")
+        return None
+
+
 def lookup_client():
     """The engine's HTTP client for the property-record lookup: two tries and a short timeout, so an unreachable API
     costs the card build seconds, not minutes (AddressRecords logs the one failure line itself)."""
@@ -1228,7 +1343,9 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
            "sold": SoldIndex(sales_doc, areas_doc.get("areas") or []),
            "cityFigures": city_figures(root, city), "photoCity": bool(tags_doc.get("photoTagging")),
            "removals": read_removals(),
-           "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None}
+           "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None,
+           # condo units, values and sales (engine/condos.py); None without them: condos then get no estimate
+           "condo": _condos(store, city, log) if parcels is not None else None}
     rows = [r for r in listings["rows"] if isinstance(r, dict) and r.get("url")]
     seen = {u for r in rows for u in [r["url"]] + [s.get("url") for s in r.get("sources") or []]}
     # homes kept by the tag store past the 7-day snapshot (photo findings live 30 days) still get a card
@@ -1237,11 +1354,12 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
             rows.append({"url": t["url"], "address": t.get("address"), "date": t.get("date"), "price": t.get("price"),
                          "source": t.get("source"), "inSnapshot": False})
     if parcels is not None and (parcels.cfg or {}).get("by_address"):
-        asked = []    # no recorded sale to price from (not condos), or no pin from the publisher or a recorded sale
-        for r in rows:
+        asked = []    # no recorded sale to price from (condos only with the condo data), or no pin from the
+        for r in rows:  # publisher or a recorded sale
             lat, lon = publisher_position(r)
             sale, record = parcels.match(r.get("address"), r.get("zip"), (lat, lon) if lat is not None else None)
-            if ((record is None and infer_type(r, city) not in CONDO_TYPES)
+            kind = infer_type(r, city)
+            if ((record is None and (kind not in CONDO_TYPES or (kind == CONDO and ctx["condo"] is not None)))
                     or (publisher_position(r)[0] is None and not sale_position(sale, _listing_zip(r), ctx["bounds"]))):
                 asked.append((r.get("address"), r.get("zip")))
         ctx["addresses"] = AddressRecords(store, city, client, ctx["today"], log).prepare(asked)
@@ -1253,6 +1371,8 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
         c["detail"] = name
     cards.sort(key=lambda c: (c.get("date") or "", c.get("price") or 0), reverse=True)
     models = [c for c in cards if (c.get("estimate") or {}).get("kind") == "model"]
+    condo_cards = [c for c in cards if (c.get("estimate") or {}).get("kind") == "condo"]
+    today = datetime.fromisoformat(ctx["today"]).date()
     return {
         "city": city, "generatedAt": now.isoformat(timespec="seconds"), "asOf": listings.get("asOf"),
         "from": listings.get("from"), "through": listings.get("through"),
@@ -1273,7 +1393,15 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
                     "position": {k: sum(1 for c in models if c["estimate"].get("position") == k)
                                  for k in ("in", "under", "over")},
                     "rough": dict(Counter(c["estimate"]["roughReason"] for c in models if c["estimate"].get("rough"))),
-                    "noEstimate": dict(Counter(c["noEstimate"] for c in cards if c.get("noEstimate")))},
+                    "noEstimate": dict(Counter(c["noEstimate"] for c in cards if c.get("noEstimate"))),
+                    **({"condo": {"estimates": len(condo_cards),
+                                  "rough": sum(1 for c in condo_cards if c["estimate"].get("rough")),
+                                  "withRange": sum(1 for c in condo_cards if c["estimate"].get("low")),
+                                  "position": {k: sum(1 for c in condo_cards if c["estimate"].get("position") == k)
+                                               for k in ("in", "under", "over")}}} if ctx["condo"] is not None else {})},
+        # the condo rule as applied today: ratios, window, newest sale and sale count (engine/condos.py)
+        **({"condo": {k: v for k, v in ctx["condo"].section(today).items() if k != "walkForward"}}
+           if ctx["condo"] is not None else {}),
         "cards": cards,
         "_details": details,
     }
