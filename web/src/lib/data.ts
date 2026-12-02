@@ -26,7 +26,7 @@ export interface Context extends RentPicture, YieldBasis {
   crimeChangeThrough?: string | null                            // the 1-year change: 12 months to this month vs the 12 before
   crimeChange?: number | null                                  // the city's change in incidents on the year before, %, one decimal
   violentRate: number | null; propertyRate: number | null; crimeYoY: number | null
-  propertyMin?: number | null                                  // fewest property incidents behind a rate for its grade to show
+  propertyMin?: number | null                                  // property grade floor: rough only where both the own and the expected count are under it
   crimeTrend?: 'up' | 'down' | 'flat' | null   // 'flat' = no further from the city's change than areas usually swing (engine stats.swing_trend)
   rent: number | null; rentYoY: number | null; rentMonth: string | null; yield: number | null
   listingAreas?: number
@@ -93,6 +93,7 @@ export interface Area extends RentPicture, YieldBasis {
   violentRaw?: number | null; propertyRaw?: number | null       // unadjusted rates; violentRate/propertyRate are shrunk toward the city rate
   violentCount?: number | null; propertyCount?: number | null   // incidents behind the rates, last 12 months
   propertyMin?: number | null                                   // the city's grade floor for the property rate
+  violentExpected?: number | null; propertyExpected?: number | null   // incidents the area would have at the city rate (its size): grade rough only where this and the own count are under the floor
   crimeTrend?: 'up' | 'down' | 'flat' | null                    // 'flat' = no further from the city's change than areas usually swing
   crimeChange?: number | null; crimeChangeFewest?: number | null   // the change in incidents (%, one decimal; none under 10 a year) and the thinner year's count
   medianYoYWhy?: 'few' | 'mix' | 'similar' | null               // engine/price_why.py: why the 1-year change moved

@@ -3,7 +3,7 @@ import { ReactNode, useEffect } from 'react'
 import { Areas, Index, PhotoEffects, PriceModel, useData } from '../lib/data'
 import { dateLabel, monthLabel, num } from '../lib/format'
 import { site } from '../site'
-import { propertyGraded } from '../lib/grades'
+import { propertyGraded, violentGraded } from '../lib/grades'
 import { BLIND, BLIND_FRAGILE, CONTEXT, DRIVERS, EXCLUSION, GROWTH, GROWTH5, LEAVEOUT, LISTINGS, LISTING_POWER, LISTING_SITE_ERROR, BUYERS, PHOTO_EST, PHOTOS, SCORECARD, SWING, TESTED, TIER } from '../lib/methodsFacts'
 
 /** How each figure on the site is made and tested, in plain words first; the workings sit behind each card's Details.
@@ -102,7 +102,7 @@ export default function Methods() {
   const incNow = areas?.filter((a) => a.crimeTrend === 'up' || a.crimeTrend === 'down').length
   const thinZip = areas?.filter((a) => a.rentZipShare != null && a.rentZipShare < 25).length
   const withRent = areas?.filter((a) => a.rentZipShare != null).length
-  const fewViolent = areas?.filter((a) => a.violentRate != null && (a.violentCount ?? 0) < 50).length
+  const fewViolent = areas?.filter((a) => a.violentRate != null && !violentGraded(a)).length
   const rated = areas?.filter((a) => a.violentRate != null).length
   const floors = cities.map((c) => `${c.name} ${c.context?.propertyMin ?? '–'}`).join(', ')
   const fewProperty = areas?.filter((a) => a.propertyRate != null && !propertyGraded(a)).length
@@ -232,7 +232,7 @@ export default function Methods() {
         keep="It describes today, not a forecast."
         tech={[
           <>Result: past tiers against each area's next 12 months, {TIER.cityYears} city-years. Medians: no better than chance (S/A beat C/D in {f0(TIER.allShare)}% of pairings, {f0(TIER.allRange[0])}–{f0(TIER.allRange[1])}%). Same homes resold: S/A grew about {f0(TIER.sameGap)} points a year more ({f0(TIER.same)}%, {f0(TIER.sameRange[0])}–{f0(TIER.sameRange[1])}%), a modest edge. Not for comparisons across cities.</>,
-          'Percentile: mid-rank, (average rank − 0.5) ÷ n × 100. Blend: geometric mean of the percentiles (at least half needed; a missing one counts as 50 and bars S). Homes sold: 3/4 recorded sales, 1/4 current listings. Tiers: S top 10%, A 20%, B 30%, C 25%, D the rest. Grades: A ≥ 80, B ≥ 60, C ≥ 40, D ≥ 20, else E; a change grade below weight 0.7, a violent grade on under 50 incidents, or a property grade under the city’s set count is drawn hollow.',
+          'Percentile: mid-rank, (average rank − 0.5) ÷ n × 100. Blend: geometric mean of the percentiles (at least half needed; a missing one counts as 50 and bars S). Homes sold: 3/4 recorded sales, 1/4 current listings. Tiers: S top 10%, A 20%, B 30%, C 25%, D the rest. Grades: A ≥ 80, B ≥ 60, C ≥ 40, D ≥ 20, else E; a change grade below weight 0.7 is drawn hollow; an incident grade only where the area is small and had few incidents: under its set count (violent 50; property set per city) both in its own count and in residents × the city rate.',
           'Where an area has few sales, its 5-year change score is pulled toward the city middle in proportion to how unsure it is (shrinkage).',
           'Incidents are shown beside the tier, not in it. Find areas: the same blend with your weights, so a weak result on a heavily weighted factor pulls hard; “must” hides grades D and E on that factor.',
           'Cut-offs: Dec 2021, Dec 2022 (choice); Dec 2023, Dec 2024 (confirmation, never used to choose); plus the latest month. Philadelphia, New York, Chicago.',
@@ -245,11 +245,11 @@ export default function Methods() {
         ]} />
 
       <Card id="grey" q="Why are some grades hollow?"
-        answer={<p>A hollow grade is a rough one: the area has few sales or incidents, so its grade is kept away from the extremes.</p>}
+        answer={<p>A hollow grade is a rough one: few sales, or a small area with few incidents, so its grade is kept away from the extremes.</p>}
         tech={[
           <>Every figure is graded. A change’s percentile is pulled toward the city middle by its weight, 50 + weight × (percentile − 50); incident rates are already shrunk toward the city rate. The same values feed the tier and Find areas.</>,
           <>5-year change: shown from {GROWTH5.minSales}+ sales in both years with its 8-in-10 range; 1-year change from 20+. Each grade hollow below weight {SCORECARD.growthSure} (the weight falls as the range widens; grades.ts GROWTH_SURE). Both weights: the real spread between areas from random half-samples of each area’s sales (200 seeded splits); each area’s noise from 1,000 seeded resamples.</>,
-          <>Violent rates on under 50 incidents, grade hollow: {num(fewViolent)} of {num(rated)} areas.</>,
+          <>Violent grade hollow only where the area is small and had under 50 incidents: {num(fewViolent)} of {num(rated)} areas.</>,
           'N/A in a figure’s place: too few sales, residents or incidents to work it out (also 0 incidents in a year). Grey rent: the area holds a small share of its ZIP’s sales.',
           <>Rent: areas holding under a quarter of their ZIPs' sales are shown muted ({num(thinZip)} of {num(withRent)}). Yield is flagged and not graded where over 20% of sales are under $50k.</>,
         ]} />
@@ -297,14 +297,14 @@ export default function Methods() {
         answer={<p>Police-recorded incidents over 12 months, per 1,000 residents. {Math.round(CONTEXT.violentSameNextYear[0] / 10)} to {inTen(CONTEXT.violentSameNextYear[1])} areas kept their violent grade the next year.</p>}
         keep="Only what gets reported; a change within a normal year’s swing is muted."
         tech={[
-          <>Result: the 1-year change is always shown (N/A under 10 incidents a year), muted unless beyond the city's change and an ordinary swing; violent grades need 50+ incidents. Areas regraded on earlier years; swing set on earlier years only. Same violent grade next year in {span(CONTEXT.violentSameNextYear, '%')} of areas. Changes marked (not muted): {CONTEXT.changesBefore} before the swing rule, {num(incNow)} today. Moderate changes: a typical area must rise about {SWING.philadelphia[2]}% (Philadelphia), {SWING.nyc[2]}% (New York), {SWING.chicago[2]}% (Chicago) to show reliably. No comparisons across cities. No demographic data is used.</>,
+          <>Result: the 1-year change is always shown (N/A under 10 incidents a year), muted unless beyond the city's change and an ordinary swing; a violent grade is hollow only where the area is small and had under 50 incidents. Areas regraded on earlier years; swing set on earlier years only. Same violent grade next year in {span(CONTEXT.violentSameNextYear, '%')} of areas. Changes marked (not muted): {CONTEXT.changesBefore} before the swing rule, {num(incNow)} today. Moderate changes: a typical area must rise about {SWING.philadelphia[2]}% (Philadelphia), {SWING.nyc[2]}% (New York), {SWING.chicago[2]}% (Chicago) to show reliably. No comparisons across cities. No demographic data is used.</>,
           'Residents: 2020 Census. Small areas’ rates are pulled toward the city rate: global empirical Bayes (Marshall 1991); raw rate and count kept beside it.',
           <>Swing rule: |ln(now ÷ before) − ln(city now ÷ city before)| &gt; 1.96 × √(1/now + 1/before + swing²), 10+ incidents each side; 1.96 shows about 1 area in 20 with no real change. Swing (the usual yearly move beyond chance and the city, the same for small and large areas): {span(CONTEXT.swing, '%')} by city, median-based, set on the three earlier year pairs, never re-tuned. The shown figure is the area’s own change, with the city’s beside it. Before the rule {CONTEXT.changesBefore} areas showed a change; {CONTEXT.beyondSwing} were beyond an ordinary swing in the audit.</>,
           <>Smallest true rise beyond the city’s shown half / 8 in 10 of the time, at the median area count: Philadelphia ({num(SWING.philadelphia[0])} a year) {SWING.philadelphia[1]}% / {SWING.philadelphia[2]}%; New York ({num(SWING.nyc[0])}) {SWING.nyc[1]}% / {SWING.nyc[2]}%; Chicago ({num(SWING.chicago[0])}) {SWING.chicago[1]}% / {SWING.chicago[2]}%; an area with 100 incidents {SWING.at100[0]}–{SWING.at100[1]}% / {SWING.at100[2]}–{SWING.at100[3]}% (replaced rule, a mean-type swing on the raw change: {SWING.old.philadelphia[0]}% / {SWING.old.philadelphia[1]}%, {SWING.old.nyc[0]}% / {SWING.old.nyc[1]}%, {SWING.old.chicago[0]}% / {SWING.old.chicago[1]}%; {SWING.old.at100[0]}–{SWING.old.at100[1]}% / {SWING.old.at100[2]}–{SWING.old.at100[3]}%). Shown with no real change: about {SWING.falseShow}% if the noise model fits; replaying similar areas’ real moves, up to {span(SWING.falseShowUpper100, '%')} at 100 incidents. Shown changes keeping their sign a year on: {SWING.kept[0]}% (replaced rule {SWING.kept[1]}%).</>,
-          <>Violent rates on under 50 incidents, grade hollow: {num(fewViolent)} of {num(rated)} areas.</>,
+          <>Violent grade hollow only where the area is small and had under 50 incidents: {num(fewViolent)} of {num(rated)} areas.</>,
           'Property incidents (burglary, theft, vehicle theft, arson) are counted where they happen and divided by residents, so busy shopping and business districts rate high. Weightable, never in the tier. Cities classify offences differently. New York’s change ends three months early (late reports).',
           'Dividing by residents plus workers was tested and dropped: it made office districts rank lowest.',
-          <>Set counts for a filled letter: property {floors}; violent 50. With too few incidents a letter could easily be two steps off, so below a set count the letter is drawn hollow, a rough grade kept away from the extremes: property {num(fewProperty)} of {num(rated)} areas.</>,
+          <>Set counts for a filled letter: property {floors}; violent 50. A grade is hollow only where the area is small and had few incidents: both its own count and residents × the city rate fall short of the set count. Its letter could be a step or two off, so it is drawn hollow, a rough grade kept away from the extremes: property {num(fewProperty)} of {num(rated)} areas. A large area with few incidents, or a small one with many, keeps a filled letter.</>,
           'Incidents are placed by where they happened, counted on a grid of about 100 m in Philadelphia and 500 m in New York and Chicago. An area with 0 incidents in a year shows N/A, not a rate.',
           'Scripts: tools/context_stress.py, tools/incident_swing.py. Code: engine/context.py, engine/stats.py.',
         ]} />

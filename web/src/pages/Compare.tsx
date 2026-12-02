@@ -7,7 +7,7 @@ import { classOf, quintiles, SCALE } from '../components/MapView'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
 import { Delta, NAVal, Segmented, StatTile } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
-import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, VIOLENT_MIN } from '../lib/grades'
+import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, violentGraded } from '../lib/grades'
 
 type Metric = 'violent' | 'property' | 'change' | 'price'
 type Rate = 'violent' | 'property'
@@ -48,8 +48,9 @@ const fmtMetric = (m: Metric, v: number | null | undefined) => (m === 'price' ? 
 const pct0 = (v: number | null | undefined) => (v != null && Math.abs(v) < 0.5 ? '0%' : pct(v, 0))
 /** The year-on-year change, or "no clear change" when it is no further from the city's than an ordinary year's swing. */
 const changeText = (a: { crimeTrend?: string | null; crimeChange?: number | null }) => incidentChange(a) ?? 'N/A'
-const few = (a: Area) => a.violentCount != null && a.violentCount < VIOLENT_MIN
-const fewProperty = (a: Area) => a.propertyCount != null && !propertyGraded(a)
+// a rate on a small area (lib/grades.ts violentGraded / propertyGraded): its bar is drawn muted
+const few = (a: Area) => a.violentRate != null && !violentGraded(a)
+const fewProperty = (a: Area) => a.propertyRate != null && !propertyGraded(a)
 /** 0-4 class for the change map: significant falls and rises either side of a "no clear change" middle. */
 const changeClass = (a: Area) => {
   if (a.crimeTrend === 'flat') return 2

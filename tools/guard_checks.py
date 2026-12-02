@@ -48,9 +48,11 @@ Checks
   6  Property incidents (every city): each published property count recounts from the store with the engine's
      catchments; the raw rate is count / residents x 1,000 (none on a count of 0), with no worker weight or worker count
      published; the grade floor in the context and on each area is the city's frozen constant (150 / 75 / 20); the jobs
-     lookup (kept in the store for the analysis, unused by the build) holds only block, point, total jobs and year; the site
-     fills a grade only from the area's floor (gradeShown) and draws it hollow below (gradeHollow, Areas and Find
-     areas), and Find areas scores every area on its shrunk rate's percentile (no fixed 50).
+     lookup (kept in the store for the analysis, unused by the build) holds only block, point, total jobs and year; each
+     rated area's expected counts (violentExpected, propertyExpected) are its residents x the rate across rated areas;
+     the site fills a grade where the area's own or expected count reaches the floor (gradeShown: hollow only for a
+     small area with few incidents) and draws it hollow below (gradeHollow, Areas and Find areas), and Find areas scores every area on
+     its shrunk rate's percentile (no fixed 50).
 """
 import argparse
 import contextlib
@@ -667,13 +669,26 @@ def check_property(areas, recount, published_floor, context=None, city=None, not
         fails.append(f"the context still publishes a worker weight ({context['propertyWorkerWeight']!r})")
     rated = [a for a in areas if a.get("propertyCount") is not None]
     graded = 0
+    # expected counts: residents x the rate across rated areas (the size test behind a solid or rough grade)
+    for kind in ("violent", "property"):
+        have = [a for a in rated if a.get(f"{kind}Count") is not None and _num(a.get("residents")) and a["residents"] >= A.MIN_RESIDENTS]
+        pop = sum(a["residents"] for a in have)
+        if not have or not pop or all(f"{kind}Expected" not in a for a in have):
+            if kind == "property" and rated and all("propertyExpected" not in a for a in rated):
+                fails.append("no area publishes propertyExpected")
+            continue
+        m = sum(a[f"{kind}Count"] for a in have) / pop
+        for a in have:
+            e = a.get(f"{kind}Expected")
+            if e is None or abs(e - a["residents"] * m) > 0.051:
+                fails.append(f"{a.get('name')} {kind}Expected {e} is not {a['residents']:g} residents x the city rate ({a['residents'] * m:.1f})")
     for a in areas:
         if a.get("workers") is not None:
             fails.append(f"{a.get('name')} publishes a worker count ({a['workers']})")
     for a in rated:
         n = a["propertyCount"]
         shown += 1
-        graded += want_floor is not None and n >= want_floor
+        graded += want_floor is not None and max(n, a.get("propertyExpected") or 0) >= want_floor
         if a.get("propertyMin") != published_floor:
             fails.append(f"{a.get('name')} carries floor {a.get('propertyMin')}, not {published_floor}")
         if recount.get(a["key"]) != n:
@@ -700,7 +715,7 @@ def check_jobs_columns(header, notes=None):
     return [f"jobs lookup holds column {c} (only {', '.join(JOBS_ONLY_COLUMNS)} are allowed)" for c in extra]
 
 
-PROPERTY_GRADED_RE = re.compile(r"export const propertyGraded = \(a[^)]*\) =>\s*a\.propertyMin != null && \(a\.propertyCount \?\? 0\) >= a\.propertyMin")
+PROPERTY_GRADED_RE = re.compile(r"export const propertyGraded = \(a[^)]*\) =>\s*a\.propertyMin != null && Math\.max\(a\.propertyCount \?\? 0, a\.propertyExpected \?\? 0\) >= a\.propertyMin")
 PROPERTY_SHOWN_RE = re.compile(r"if \(id === 'propertyRate'\) return propertyGraded\(a\)")
 HOLLOW_RE = re.compile(r"export const gradeHollow = \(a: TierArea, id: Graded\) => !gradeShown\(a, id\)")
 SCREENER_TS = ROOT / "web" / "src" / "pages" / "Screener.tsx"
@@ -709,14 +724,14 @@ SCREENER_MIDDLE_RE = re.compile(r"pc\[\w+\]\.set\(a\.key, 50\)")
 
 
 def check_property_floor_in_site(grades_text, screener_text, notes=None):
-    """The site fills the property grade only from each area's published floor (propertyMin, checked against the
-    engine in check 6) and draws it hollow below (gradeHollow = not gradeShown), in both places that show it; Find
+    """The site fills the property grade only where the area's own or expected count (propertyExpected, its size) reaches its
+    published floor (propertyMin, both checked against the engine in check 6) and draws it hollow below (gradeHollow = not gradeShown), in both places that show it; Find
     areas scores every area on the percentile of its (already shrunk) rate, never a fixed middle (50)."""
     fails = []
     if "propertyGraded" not in grades_text:
         raise Missing("propertyGraded not found in grades.ts")
     if not PROPERTY_GRADED_RE.search(grades_text):
-        fails.append("grades.ts propertyGraded no longer compares propertyCount with the area's propertyMin")
+        fails.append("grades.ts propertyGraded no longer compares the larger of the area's own and expected count with its propertyMin")
     if not PROPERTY_SHOWN_RE.search(grades_text):
         fails.append("grades.ts gradeShown does not gate the property grade on propertyGraded (Areas table and detail)")
     if not HOLLOW_RE.search(grades_text):
@@ -725,7 +740,7 @@ def check_property_floor_in_site(grades_text, screener_text, notes=None):
         fails.append("Screener.tsx does not draw a thin grade hollow (Find areas)")
     if SCREENER_MIDDLE_RE.search(screener_text):
         fails.append("Screener.tsx sets a factor's percentile to a fixed 50 instead of its shrunk value (Find areas)")
-    _note(notes, "Areas and Find areas fill a property grade from each area's published floor, hollow below it")
+    _note(notes, "Areas and Find areas fill a property grade where the area's own or expected count reaches its floor, hollow below it")
     return fails
 
 

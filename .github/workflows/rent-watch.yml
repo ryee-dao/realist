@@ -1,0 +1,115 @@
+name: Rental watch
+
+# Per-listing rental history (engine/listing_watch.py): every rental's asking rent over time, days listed and
+# removal, plus a per-source health log. Plain HTTP with the honest User-Agent only (no browser), one request at a
+# time, robots.txt (RFC 9309) and its Crawl-delay honoured; a refusal stops the read and starts the cool-down.
+#
+# OFF until the owner turns it on:
+#   * scheduled runs do nothing unless the repository variable REALIST_RENT_WATCH is "on"
+#     (Settings -> Secrets and variables -> Actions -> Variables);
+#   * a manual run reads the publisher only when its "read" input is ticked; otherwise it only rebuilds the
+#     health summary from the vault.
+# When on, it runs daily and reads every source that declares a rental watch, one after the other:
+#   * the large index (about 180 pages): full sweeps on Mondays and Thursdays (a sweep that did not count for
+#     absences is retried the next day) and incremental reads (newest pages, usually 1-3) on the other days;
+#   * the small index (about 5 pages): a full sweep every run.
+#
+# Storage (data branch), all encrypted with REALIST_CACHE_KEY by .github/scripts/watch-vault.sh (never unencrypted; a
+# wrong key is refused): listing-watch/vault/<YYYY-MM>/<stamp>-<id>.json.gz.gpg (one append-only segment per run),
+# listing-watch/vault/snapshots/<YYYY-MM>-<id>.json.gz.gpg (monthly compaction), listing-watch/vault/archive/ (listings
+# long gone) and listing-watch/vault/key-check.gpg.
+# The only plain file is listing-watch/health/rent.json: source codes, cities, modes, dates and day counts.
+on:
+  schedule:
+    - cron: "41 13 * * *"   # 08:41 EST; skipped unless vars.REALIST_RENT_WATCH == 'on'
+  workflow_dispatch:
+    inputs:
+      read:
+        description: "Read the rental index now (off: only rebuild the health summary)"
+        type: boolean
+        default: false
+      scope:
+        description: "auto = full sweep Mon/Thu (retried next day if it did not count), newest pages otherwise"
+        type: choice
+        options: [auto, incremental, full]
+        default: auto
+
+permissions: {}
+
+concurrency:
+  group: rent-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    if: github.event_name == 'workflow_dispatch' || vars.REALIST_RENT_WATCH == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70      # each source's read stops itself after 30 minutes (--budget-minutes); the step at 55
+    permissions:
+      contents: write        # push the vault segment and the health summary to the data branch
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Check out the data branch
+        run: |
+          git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store
+      - id: vault
+        name: Open the listing watch vault
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: bash .github/scripts/watch-vault.sh open store/listing-watch/vault "$RUNNER_TEMP/watch"
+      # Logs name sources only by their keyed code (hence the key here); errors print one coded line, no paths.
+      - name: Read the rental index
+        if: github.event_name == 'schedule' || inputs.read
+        timeout-minutes: 55
+        env:
+          SCOPE: ${{ inputs.scope || 'auto' }}
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: >-
+          python -m engine.listing_watch read --watch "$RUNNER_TEMP/watch" --city philadelphia --mode rent
+          --scope "$SCOPE" --budget-minutes 30 --store store
+      # Exactly one compactor: this workflow when it is on (REALIST_RENT_WATCH), else the Data pipeline. It refuses
+      # while a file is unreadable and not yet quarantined (3 runs).
+      - name: Compact old months
+        if: always() && steps.vault.outcome == 'success' && vars.REALIST_RENT_WATCH == 'on'
+        continue-on-error: true
+        run: python -m engine.listing_watch compact --watch "$RUNNER_TEMP/watch"
+      # Without the full history (vault not opened) nothing below runs, so a partial state never overwrites the store.
+      - id: health
+        name: Health summary (public; source codes only)
+        if: always() && steps.vault.outcome == 'success'
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}   # keyed source codes: stable, not reversible
+        run: |
+          python -m engine.listing_watch health --watch "$RUNNER_TEMP/watch" --mode rent --out store/listing-watch/health/rent.json
+          python -m engine.listing_watch check-public store/listing-watch/health/rent.json
+      - id: seal
+        name: Seal new segments into the vault
+        if: always() && steps.vault.outcome == 'success'
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: bash .github/scripts/watch-vault.sh seal "$RUNNER_TEMP/watch" store/listing-watch/vault
+      - name: Save to the data branch
+        if: always() && steps.health.outcome == 'success' && steps.seal.outcome == 'success'
+        run: |
+          rm -rf "$RUNNER_TEMP/watch"   # plain segments never leave the runner
+          cd store
+          # only encrypted files and the health summary; anything else under listing-watch/ is a mistake
+          if find listing-watch -type f ! -name '*.gpg' ! -path 'listing-watch/health/*.json' | grep -q .; then
+            echo "::error::Unexpected plain file under listing-watch/; not pushing"; exit 1
+          fi
+          git config user.name "realist-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git add listing-watch
+          if git diff --cached --quiet; then echo "Listing watch unchanged."; exit 0; fi
+          git commit -q -m "Listing watch $(date -u +%Y-%m-%dT%H:%MZ)"
+          for attempt in 1 2 3; do
+            git pull -q --rebase origin data
+            git push -q origin HEAD:data && break
+            if [ "$attempt" = 3 ]; then echo "::error::Could not push the listing watch"; exit 1; fi
+            sleep $((attempt * 10))
+          done

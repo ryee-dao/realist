@@ -23,7 +23,7 @@ export default function About() {
         <ul style={{ margin: '0 0 10px', paddingLeft: 20, lineHeight: 1.55 }}>
           <li>Price estimates are a guide: half land within about a fifth of the sale price, and they miss more on very cheap or damaged homes.</li>
           <li>Tiers and grades describe an area today. They don't predict prices.</li>
-          <li>Hollow grade = rough grade: few sales or incidents.</li>
+          <li>Hollow grade = rough grade: few sales, or a small area with few incidents.</li>
           <li>Asking rents, listing counts and buyer competition are measured by ZIP code and mapped onto areas.</li>
           <li>Incident figures count police-recorded incidents.</li>
           <li>Listings are a sample of homes for sale. Photo notes come from an AI model and can miss things.</li>

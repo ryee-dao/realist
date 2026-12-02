@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 from .listing_sources import atproperties, coldwell_banker, compass, everyhome, movoto, northrop, onekey, trulia, urban, weichert
 from .listing_sources.browser import browser_loader
 from .listing_sources.pages import CITIES, Blocked, InactiveListing, fetch, valid_price, zip_of
+from .robots import MAX_CRAWL_DELAY, CrawlDelayTooLong
 
 PROVIDERS = {"movoto": movoto, "weichert": weichert, "coldwell_banker": coldwell_banker, "everyhome": everyhome,
              "atproperties": atproperties, "onekey": onekey, "trulia": trulia, "northrop": northrop, "urban": urban,
@@ -124,6 +125,17 @@ def check_robots(robots, url):
         raise ValueError(f"robots.txt disallows {url}")
 
 
+def gap(robots, url, seconds):
+    """Seconds to wait before requesting `url`: the reader's own interval, or the host's robots.txt Crawl-delay when
+    that is longer. A Crawl-delay over MAX_CRAWL_DELAY (60 s, or "inf") raises CrawlDelayTooLong, a ValueError, so
+    the reader treats the host as unavailable instead of sleeping for it (or crashing on an infinite sleep)."""
+    delay = getattr(robots, "crawl_delay", None)
+    asked = delay(url) if callable(delay) else None
+    if asked is not None and not asked <= MAX_CRAWL_DELAY:
+        raise CrawlDelayTooLong(f"robots.txt asks for {asked} s between requests")
+    return max(seconds, asked or 0)
+
+
 def day_counts(rows):
     counts = {}
     for row in rows:
@@ -165,7 +177,7 @@ def read_properties(source, links, now, load, pause, robots=None):
     """Rows from property pages (publishers that publish the list date only there), and the error that stopped them."""
     rows = []
     for url in links[:PROPERTY_LIMIT]:
-        pause(getattr(source, "REQUEST_INTERVAL", 1))
+        pause(gap(robots, url, getattr(source, "REQUEST_INTERVAL", 1)))
         try:
             check_robots(robots, url)
             row = source.property_row(load(url), url)
@@ -180,7 +192,7 @@ def read_properties(source, links, now, load, pause, robots=None):
     return rows, None
 
 
-def read_api(source, city, now, load, pause, mode):
+def read_api(source, city, now, load, pause, mode, robots=None):
     """Rows from the publisher's own JSON endpoint, called inside the browser session.
 
     An adapter opts in with API=True, api_url(city, number) and search_json(payload, city, zone); MODE_AWARE=True
@@ -221,7 +233,7 @@ def read_api(source, city, now, load, pause, mode):
             partial = True
             break
         url = next_url
-        pause(1)
+        pause(gap(robots, url, 1))
     return {"source": source.NAME, "pages": pages, "partial": partial, "interrupted": False, "error": None,
             "skipped": skipped, "transport": "api", "days": days,
             "rows": sorted(rows.values(), key=lambda r: r.get("date") or "", reverse=True)}
@@ -239,7 +251,7 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
         try:
             check_robots(robots, source_search_url(source, city, 1, mode))
             check_robots(robots, source_api_url(source, city, 1, mode))
-            return read_api(source, city, now, load, pause, mode)
+            return read_api(source, city, now, load, pause, mode, robots)
         except SOURCE_ERRORS as exc:
             if not hasattr(source, "search"):
                 raise   # API-only publisher: there is no page parser to fall back to
@@ -292,7 +304,7 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
             partial = True
             break
         url = next_url
-        pause(1)
+        pause(gap(robots, url, 1))
     return {"source": source.NAME, "pages": pages, "partial": partial, "interrupted": interrupted, "error": error,
             "skipped": skipped, "transport": "page", "days": days,
             "rows": sorted(rows.values(), key=lambda r: r.get("date") or "", reverse=True)}
@@ -356,7 +368,10 @@ def note_failure(record, now, exc):
         record["coolUntil"] = (now + timedelta(hours=hours)).isoformat()
 
 
-def collect(city, now, publishers, previous, requested=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None, store=None):
+def collect(city, now, publishers, previous, requested=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None, store=None,
+            on_read=None):
+    """The best fresh snapshot for the city. `on_read(key, mode, candidate, exc, record)` is told about every publisher
+    tried (record: its harvest-state entry, with any cool-down)."""
     keys = rotation(city, publishers, now, requested, mode)
     if not keys and mode != "for_sale":
         mode, keys = "for_sale", rotation(city, publishers, now, requested, "for_sale")
@@ -372,12 +387,16 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
                 raise   # let the caller restart the browser rather than failing every later publisher
             print(f"{city}: {key} unavailable: {exc}", file=sys.stderr)
             note_failure(record, now, exc)
+            if on_read:
+                on_read(key, mode, None, exc, record)
             continue
         candidate["provider"] = key
         candidate["mode"] = mode
         if mode == "sold" and candidate.get("rows"):
             match_record_dates(candidate["rows"], city, store)
         update_days(record, candidate, city, now)
+        if on_read:
+            on_read(key, mode, candidate, candidate.get("error"), record)
         error = candidate.pop("error")
         if candidate["rows"] and not candidate["interrupted"]:
             note_success(record, now, len(candidate["rows"]))
@@ -415,7 +434,7 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
         row["detailAttemptAt"] = now.isoformat()
         snapshot["detailsRead"] = snapshot.get("detailsRead", 0) + 1
         try:
-            pause(1)
+            pause(gap(robots, row["url"], 1))
             check_robots(robots, row["url"])
             if (getattr(source, "API", False) and hasattr(load, "json") and hasattr(source, "detail_api_url")
                     and hasattr(source, "detail_json")):
@@ -427,7 +446,7 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             row.update({k: v for k, v in detail.items() if k in DETAIL_FIELDS and v not in (None, "", [])})
             row["detailAt"] = now.isoformat()
             if detail.get("galleryUrl"):
-                pause(1)
+                pause(gap(robots, detail["galleryUrl"], 1))
                 row["photos"] = source.gallery(load(detail["galleryUrl"])) or row["photos"]
         except InactiveListing:
             snapshot["rows"].remove(row)
@@ -893,14 +912,87 @@ def resolve_mode(city, mode, store=None):
     return mode if eligible(city, mode) else "for_sale"
 
 
+class WatchBuffer:
+    """The for-sale side of the listing watch (engine.listing_watch, --watch DIR). Reads are collected during the
+    harvest and applied afterwards (apply), so the watch's replay never runs on the harvest's time, and any watch
+    failure is logged once, in one line naming no source, and never fails the harvest. Each read is logged as a
+    sampled read: per-listing history (first/last seen, asking price) but never absence."""
+
+    def __init__(self, directory):
+        self.directory, self.calls, self.broken, self._cools = Path(directory), [], False, None
+
+    def fail(self, exc):
+        if not self.broken:
+            print(f"listing watch: not updated this run ({type(exc).__name__})", file=sys.stderr, flush=True)
+        self.broken = True
+
+    def host_cooldowns(self, now):
+        """{source: coolUntil} for hosts any watch reader (the rental reader too) saw refuse, still cooling."""
+        if self._cools is None:
+            try:
+                from .listing_watch import peek_cooldowns
+                self._cools = {slot[5:]: until for slot, until in peek_cooldowns(self.directory).items()
+                               if slot.startswith("host:")}
+            except Exception as exc:
+                self.fail(exc)
+                self._cools = {}
+        return {key: until for key, until in self._cools.items() if until > now.isoformat()}
+
+    def recorder(self, city, now):
+        def on_read(key, mode, candidate, exc, record=None):
+            if self.broken or mode != "for_sale":
+                return
+            try:
+                rows = [{"id": r["url"], "url": r["url"], "address": r.get("address"), "price": r.get("price"),
+                         "listedAt": r.get("date"), **{k: r[k] for k in FACT_FIELDS if r.get(k) is not None}}
+                        for r in (candidate or {}).get("rows") or []]
+                pages = (candidate or {}).get("pages", 0)
+                self.calls.append({
+                    "source": key, "city": city, "started": now, "ended": datetime.now(timezone.utc), "rows": rows,
+                    "expected": (pages + 1 if candidate.get("interrupted") else pages) if candidate else None,
+                    "pages": pages,
+                    "refusal": str(getattr(exc, "code", None) or "bot-check") if isinstance(exc, Blocked) else None,
+                    "error": str(exc)[:300] if exc else None,
+                    "coolUntil": (record or {}).get("coolUntil") if isinstance(exc, Blocked) else None})
+            except Exception as err:
+                self.fail(err)
+        return on_read
+
+    def apply(self, now=None):
+        if self.broken:
+            return
+        now = now or datetime.now(timezone.utc)
+        try:
+            from .listing_watch import Watch
+            watch = Watch(self.directory, warn=lambda text: print(f"listing watch: {text}", file=sys.stderr))
+            for c in self.calls:
+                watch.record_read(c["source"], c["city"], "for_sale", "sample", c["started"], c["ended"], c["rows"],
+                                  c["expected"], c["pages"], None, c["refusal"], c["error"])
+                if c["coolUntil"]:
+                    watch.set_source(f"host:{c['source']}", now, coolUntil=c["coolUntil"])
+            watch.note_unreadable(now)
+            watch.commit(now)
+            watch.prune()
+            watch.write_views(self.directory / "views")
+        except Exception as exc:
+            self.fail(exc)
+
+
 def publish(root, city, requested, details, now=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None,
-            store=None):
+            store=None, watch=None):
     now = now or datetime.now(timezone.utc)
     mode = resolve_mode(city, mode, store)
     name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
     target, state_path = root / city / name, root / city / "harvest-state.json"
     publishers = read_snapshot(state_path).get("publishers") or {}
-    snapshot = collect(city, now, publishers, read_snapshot(target), requested, load, pause, mode, robots, store)
+    if watch is not None:   # a refusal the rental reader saw at a host pauses the for-sale reads of that host too
+        for key, until in watch.host_cooldowns(now).items():
+            for slot in {publisher_slot(key, m) for m in MODES}:
+                record = publishers.setdefault(slot, {})
+                if until > (record.get("coolUntil") or ""):
+                    record["coolUntil"] = until
+    snapshot = collect(city, now, publishers, read_snapshot(target), requested, load, pause, mode, robots, store,
+                       watch.recorder(city, now) if watch is not None else None)
     fresh = snapshot["status"] == "ready" and not snapshot["stale"]
     mode = snapshot.get("mode", mode)
     inactive = []
@@ -1017,6 +1109,8 @@ if __name__ == "__main__":
     parser.add_argument("--details", default=20, type=int, help="maximum extra property pages per city, per run")
     parser.add_argument("--output", type=Path, default=Path("web/public/data"))
     parser.add_argument("--store", type=Path, help="harvest store (data-branch checkout) for sold-date matching")
+    parser.add_argument("--watch", type=Path, metavar="DIR",
+                        help="also log each for-sale read in this listing watch directory (engine.listing_watch)")
     args = parser.parse_args()
     if args.export_seed or args.import_seed:
         chosen = [args.city] if args.city else list(CITIES)
@@ -1062,6 +1156,7 @@ if __name__ == "__main__":
     from .photo_hold import Robots
     robots = Robots()
     print(f"Listing transport: {transport}; mode: {mode}", flush=True)
+    watch = WatchBuffer(args.watch) if args.watch else None
 
     def run_city(city):
         # One browser per city, so a renderer crash cannot take the other cities with it. A crash gets one restart.
@@ -1069,7 +1164,7 @@ if __name__ == "__main__":
             try:
                 with (browser_loader() if transport == "patchright" else nullcontext(fetch)) as load:
                     return publish(args.output, city, args.source, args.details, load=load, mode=mode, robots=robots,
-                                   store=args.store)
+                                   store=args.store, watch=watch)
             except SOURCE_ERRORS as exc:
                 if transport == "patchright" and attempt == 1 and is_browser_closed(exc):
                     print(f"{city}: browser closed; restarting once", file=sys.stderr, flush=True)
@@ -1078,6 +1173,8 @@ if __name__ == "__main__":
         return False
 
     results = [run_city(c) for c in chosen]
+    if watch is not None:   # one segment per run; the Data pipeline seals it into the encrypted vault
+        watch.apply()
     from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)
     listing_cards.refresh(args.output, chosen)
     sys.exit(0 if all(results) else 1)

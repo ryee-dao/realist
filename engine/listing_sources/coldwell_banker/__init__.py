@@ -1,13 +1,21 @@
-"""Coldwell Banker Realty publishes dated offers and galleries in Schema.org markup."""
+"""Coldwell Banker Realty publishes dated offers and galleries in Schema.org markup.
+
+Rentals (engine.listing_watch only, plain HTTP): the Philadelphia rentals index lists every rental, 24 cards a page,
+"Newest" first with "Coming Soon" cards pinned to the top, and reports the total. Each card carries the address and
+unit, rent, beds, baths, square feet, type, status, listing id, MLS number and coordinates.
+"""
 import re
 from html import unescape
 from urllib.parse import urlsplit
 
-from ..pages import facts, photo_urls, valid_price
+from ..pages import facts, number, photo_urls, valid_price
 
 NAME = "Coldwell Banker Realty"
 HOST = "https://www.coldwellbankerhomes.com"
 PATHS = {"nyc": "/ny/new-york/", "philadelphia": "/pa/philadelphia/", "chicago": "/il/chicago/"}
+# A full-enumeration watch (engine.listing_watch). Not in MODES, so the for-sale harvester never reads rentals here.
+WATCH = {"rent": {"paths": {"philadelphia": "/pa/philadelphia/rentals/"}}}
+AGO = {"minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400, "year": 365 * 86400}
 
 
 def search_url(city, number):
@@ -57,3 +65,73 @@ def home_facts(residence):
     return facts(residence.get("numberOfBedrooms"), residence.get("numberOfBathroomsTotal"),
                  (residence.get("floorSize") or {}).get("value"), features.get("Property Type") or features.get("Structure Type"),
                  geo.get("latitude"), geo.get("longitude"), address.get("postalCode"))
+
+
+# ---- rentals index (engine.listing_watch) ---------------------------------------------------------------------
+
+CARD = '<div class="property-snapshot-psr-panel"'
+
+
+def watch_url(city, mode, number):
+    base = HOST + WATCH[mode]["paths"][city]
+    return base if number == 1 else f"{base}p_{number}/"
+
+
+def _text(fragment):
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", fragment or "")).replace("\xa0", " ")).strip()
+
+
+def _attr(head, name):
+    match = re.search(rf'\b{name}="([^"]*)"', head)
+    return unescape(match[1]) if match else None
+
+
+def watch_page(page, city, mode):
+    """{"rows": one dict per card, "total": the reported result count, "lastPage", "hasNext": whether the page links a
+    next page (its own <link rel="next">; the reader ends the sweep where it is missing)}. Each row's `updatedAgo` is the
+    card's "Updated N hours ago" in seconds (a lower bound on how long it has been listed). Raises ValueError when
+    the page does not have the expected shape (no result count, or cards that do not match the page's item list)."""
+    html = page.html
+    count = re.search(r'class="total-result-count"[^>]*data-count="(\d+)"', html)
+    if not count:
+        raise ValueError("Missing result count")
+    path = WATCH[mode]["paths"][city]
+    rows = []
+    for card in html.split(CARD)[1:]:
+        head = card[:card.find(">")]
+        pid, detail = _attr(head, "data-pid"), _attr(head, "data-detailurl")
+        if not (pid and pid.isdigit() and detail and detail.startswith(path.split("/rentals/")[0] + "/") and "/pid_" in detail):
+            raise ValueError("Unexpected rental card")
+        street = re.search(r'<span class="street-address">(.*?)</span>', card, re.S)
+        unit = re.search(r'<span class="unit-number">(.*?)</span>', card, re.S)
+        place = re.search(r'<span class="city-st-zip[^"]*">(.*?)</span>', card, re.S)
+        street, unit, place = _text(street[1]) if street else "", _text(unit[1]) if unit else "", _text(place[1]) if place else ""
+        unit = unit.lstrip("#").strip() or None
+        address = None
+        if street and not street.startswith("["):   # "[Address not provided]"
+            address = street + (f" #{unit}" if unit else "") + (f", {place}" if place else "")
+        price = re.search(r'class="price-normal">\s*\$([\d,]+)', card)
+        summary = re.search(r'<div class="description-summary"><ul>(.*?)</ul>', card, re.S)
+        items = [_text(x) for x in re.findall(r"<li(?![^>]*updated-info)[^>]*>(.*?)</li>", summary[1], re.S)] if summary else []
+        mls = next((x.split("#", 1)[1].strip() for x in items if x.upper().startswith("MLS #")), None)
+        updated = re.search(r'class="updated-info"[^>]*>\s*Updated\s+(\d+|an?)\s+(minute|hour|day|week|month|year)s?\s+ago', card, re.I)
+        plain = [x for x in items if not x.upper().startswith("MLS #")]
+        badge = re.search(r'class="property-status-indicator-text"[^>]*>([^<]+)', card)
+        values = dict(re.findall(r'<li class="([^"]+)"><div class="val">([^<]*)</div>', card))
+        status = plain[1] if len(plain) > 1 else None
+        rows.append({"id": pid, "mls": mls, "url": HOST + detail, "address": address, "unit": unit,
+                     "price": int(price[1].replace(",", "")) if price else None,
+                     "status": status, "badge": _text(badge[1]) if badge else None, "pinned": status == "Coming Soon",
+                     "updatedAgo": ((int(updated[1]) if updated[1].isdigit() else 1) * AGO[updated[2].lower()]
+                                    if updated else None),
+                     **facts(values.get("beds") or values.get("bed"), values.get("total-baths") or values.get("total-bath"),
+                             values.get("sq.-ft."), plain[0] if plain else None,
+                             _attr(head, "data-lat"), _attr(head, "data-lng"),
+                             (re.search(r"\b(\d{5})\b", place) or [None, None])[1])})
+    listed = next((s for s in page.schema() if s.get("@type") == "CollectionPage"), None)
+    expected = (((listed or {}).get("mainEntity") or {}).get("numberOfItems"))
+    if expected is not None and number(expected) != len(rows):
+        raise ValueError("Rental cards do not match the page's item list")
+    pages = [int(n) for n in re.findall(re.escape(path) + r"p_(\d+)/", html)]
+    return {"rows": rows, "total": int(count[1]), "lastPage": max(pages) if pages else None,
+            "hasNext": re.search(r'<link\s+rel="next"\s+href="[^"]*' + re.escape(path) + r'p_\d+/"', html) is not None}

@@ -415,11 +415,20 @@ class PropertyRate(unittest.TestCase):
         out = []
         for i in range(30):
             n = 30 + 10 * i
-            out.append(area(f"A{i}", propertyCount=n, residents=3000, propertyMin=floor, propertyRaw=round(n / 3000 * 1000, 1)))
+            out.append(area(f"A{i}", propertyCount=n, residents=3000, propertyMin=floor, propertyRaw=round(n / 3000 * 1000, 1),
+                            propertyExpected=175.0))     # 3,000 x 5,250 / 90,000
         return out
 
     def recount(self, areas):
         return {a["key"]: a["propertyCount"] for a in areas}
+
+    @staticmethod
+    def refit(areas):
+        """Expected counts again after a test changes counts or residents (rated areas pooled, as the engine does)."""
+        have = [a for a in areas if a["residents"] >= 2000]
+        m = sum(a["propertyCount"] for a in have) / sum(a["residents"] for a in have)
+        for a in have:
+            a["propertyExpected"] = round(a["residents"] * m, 1)
 
     def test_matching_recount_and_frozen_floor_pass(self):
         for city, floor in (("philadelphia", 150), ("nyc", 75), ("chicago", 20)):
@@ -428,6 +437,17 @@ class PropertyRate(unittest.TestCase):
             self.assertEqual(g.check_property(areas, self.recount(areas), floor, context={"propertyMin": floor}, city=city, notes=notes), [])
             self.assertIn("per 1,000 residents;", notes[0])
             self.assertIn(f"floor {floor} (frozen {floor})", notes[0])
+
+    def test_expected_count_must_be_residents_times_the_city_rate(self):
+        areas = self.areas(20)
+        self.assertEqual(g.check_property(areas, self.recount(areas), 20, city="chicago"), [])
+        areas[4]["propertyExpected"] = round(areas[4]["propertyCount"] * 1.0, 1)      # the area's own count: wrong
+        fails = g.check_property(areas, self.recount(areas), 20, city="chicago")
+        self.assertEqual(len(fails), 1, fails)
+        self.assertIn("propertyExpected", fails[0])
+        for a in areas:
+            del a["propertyExpected"]
+        self.assertEqual(g.check_property(areas, self.recount(areas), 20, city="chicago"), ["no area publishes propertyExpected"])
 
     def test_floor_off_the_constant_fails(self):
         areas = self.areas(75)
@@ -448,6 +468,7 @@ class PropertyRate(unittest.TestCase):
     def test_zero_incidents_show_no_rate(self):
         areas = self.areas(20)
         areas[0].update(propertyCount=0, propertyRaw=None, propertyRate=None)
+        self.refit(areas)
         self.assertEqual(g.check_property(areas, self.recount(areas), 20, city="chicago"), [])
         areas[0].update(propertyRaw=0.0, propertyRate=1.5)
         self.assertEqual(len(g.check_property(areas, self.recount(areas), 20, city="chicago")), 1)
@@ -456,6 +477,7 @@ class PropertyRate(unittest.TestCase):
         areas = self.areas(20)
         areas[0]["propertyRaw"] = 99.0
         areas[2]["residents"] = 1500
+        self.refit(areas)
         recount = self.recount(areas)
         recount["A3|"] = 1
         fails = g.check_property(areas, recount, 20, city="chicago")
@@ -468,7 +490,7 @@ class PropertyRate(unittest.TestCase):
 
     def test_site_fills_the_grade_from_the_floor_and_draws_it_hollow_below(self):
         ok = ("export const propertyGraded = (a: { propertyCount?: number | null; propertyMin?: number | null }) =>\n"
-              "  a.propertyMin != null && (a.propertyCount ?? 0) >= a.propertyMin\n"
+              "  a.propertyMin != null && Math.max(a.propertyCount ?? 0, a.propertyExpected ?? 0) >= a.propertyMin\n"
               "  if (id === 'propertyRate') return propertyGraded(a)\n"
               "export const gradeHollow = (a: TierArea, id: Graded) => !gradeShown(a, id)\n")
         screener = "const hollow = id != null && gradeHollow(s.area, id!)"

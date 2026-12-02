@@ -474,6 +474,11 @@ def rent_zip_share(zips, zip_sales):
     return round(sum(n / total * n / zip_sales[z] for z, n in zips.items() if zip_sales.get(z)) * 100)
 
 
+def expected_count(residents, rate):
+    """Incidents an area of `residents` would have in 12 months at `rate` per person, one decimal (None without both)."""
+    return round(residents * rate, 1) if residents and rate is not None else None
+
+
 def add_context(store, city, areas, geo, last12, city_median):
     """Attach reported crime, residents and rent to each area.
 
@@ -552,11 +557,11 @@ def add_context(store, city, areas, geo, last12, city_median):
     rated = [a for a in areas if crime and tally[a["key"]]["pop"] >= MIN_RESIDENTS]
     swing = CRIME[city]["swing"]
     # Small catchments give noisy rates: shrink each toward the rate across all rated areas (global empirical Bayes)
-    shrunk = {}
+    shrunk, overall = {}, {}
     for kind in ("violent", "property"):          # both per resident
         counts = [tally[a["key"]][f"{kind}_cur"] for a in rated]
         pops = [tally[a["key"]]["pop"] for a in rated]
-        est, _, _, _ = stats.eb_rates(counts, pops)
+        est, overall[kind], _, _ = stats.eb_rates(counts, pops)
         shrunk[kind] = {a["key"]: v for a, v in zip(rated, est)}
     property_floor = PROPERTY_FLOOR.get(city) if rated else None
     rated_keys = {a["key"] for a in rated}
@@ -572,6 +577,11 @@ def add_context(store, city, areas, geo, last12, city_median):
             a[f"{kind}Rate"] = round(shrunk[kind][a["key"]] * 1000, 1) if seen else None
             a[f"{kind}Raw"] = round(t[f"{kind}_cur"] / t["pop"] * 1000, 1) if seen else None
             a[f"{kind}Count"] = t[f"{kind}_cur"] if ok else None
+            # incidents the area would have at the rate across all rated areas (the rate its own is pulled toward):
+            # its size, not its outcome. The site draws the grade hollow (rough) only where both this and the own count
+            # are under the grade floor (violent 50, property PROPERTY_FLOOR): a small area with few incidents. A large
+            # area with a genuinely low count is not called thin.
+            a[f"{kind}Expected"] = expected_count(t["pop"], overall[kind]) if ok else None
         a["propertyMin"] = property_floor if ok else None      # the city's grade floor, carried so the site can gate the grade
         if ok:
             a["crimeTrend"], a["crimeYoY"] = stats.swing_trend(t["change_cur"], t["change_prev"], swing, city=city_change)

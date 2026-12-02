@@ -42,12 +42,12 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import urllib.robotparser
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .netguard import urlopen_public
+from .robots import RobotsFile
 
 HOLD_DIR = Path("photo-hold")
 MAX_BYTES = 2_000_000_000
@@ -86,7 +86,8 @@ def _read_json(path):
 
 
 class Robots:
-    """robots.txt per image host, read once per run. A missing file (404) allows; an unreadable one disallows."""
+    """robots.txt per host, read once per run and applied as RFC 9309 specifies (engine/robots.py). A missing file
+    (404/410) allows; an unreadable one disallows. `crawl_delay(url)` is the host's Crawl-delay for our agent."""
 
     def __init__(self, read=None):
         self.read = read or self._read
@@ -103,18 +104,25 @@ class Robots:
                 return ""
             raise
 
-    def allowed(self, url):
+    def _parser(self, url):
         parts = urlsplit(url)
         host = f"{parts.scheme}://{parts.netloc}"
         if host not in self.parsers:
-            parser = urllib.robotparser.RobotFileParser()
             try:
-                parser.parse((self.read(host + "/robots.txt") or "").splitlines())
+                parser = RobotsFile(self.read(host + "/robots.txt") or "")
             except (OSError, ValueError):
                 parser = None
             self.parsers[host] = parser
-        parser = self.parsers[host]
-        return parser is not None and parser.can_fetch(ROBOTS_AGENT, url)
+        return self.parsers[host]
+
+    def allowed(self, url):
+        parser = self._parser(url)
+        return parser is not None and parser.allowed(ROBOTS_AGENT, url)
+
+    def crawl_delay(self, url):
+        """Seconds the host asks between requests (None when it says nothing or its robots.txt is unreadable)."""
+        parser = self._parser(url)
+        return parser.crawl_delay(ROBOTS_AGENT) if parser is not None else None
 
 
 class PhotoHold:

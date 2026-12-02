@@ -231,6 +231,31 @@ class PropertyRateTests(unittest.TestCase):
             self.assertEqual(ctx["propertyMin"], analytics.PROPERTY_FLOOR[city])
             self.assertTrue(all(a["propertyMin"] == analytics.PROPERTY_FLOOR[city] for a in areas.values()))
 
+    def test_expected_count_is_residents_times_the_overall_rate(self):
+        areas, ctx = self.build("philadelphia")
+        a, b = areas["A|"], areas["B|"]
+        self.assertEqual((a["violentExpected"], b["violentExpected"]), (33.3, 16.7))        # 4,000 and 2,000 x 50 / 6,000
+        self.assertEqual((a["propertyExpected"], b["propertyExpected"]), (266.7, 133.3))    # x 400 / 6,000
+        self.assertEqual(a["violentExpected"] + b["violentExpected"], 50)                    # sums back to the city's count
+        # an area's own count does not move its expected count: only its size does
+        cells = {"40.000,-75.000": {"violent_cur": 40, "property_cur": 300, "violent_prev": 40, "property_prev": 300, "change_cur": "", "change_prev": ""},
+                 "40.100,-75.100": {"violent_cur": 0, "property_cur": 0, "violent_prev": 1, "property_prev": 2, "change_cur": "", "change_prev": ""}}
+        areas, _ = self.build("philadelphia", cells=cells)
+        self.assertEqual(areas["B|"]["violentExpected"], round(2000 * 40 / 6000, 1))
+        self.assertIsNone(areas["B|"]["violentRate"])                                       # no incidents: no rate, as before
+
+    def test_no_expected_count_without_enough_residents(self):
+        groups = {"g1": {"lat": 40.0, "lon": -75.0, "pop": 4000}, "g2": {"lat": 40.1, "lon": -75.1, "pop": 1500}}
+        areas, _ = self.build("philadelphia", groups=groups)
+        small = areas["A1|"]
+        self.assertEqual(small["residents"], 1500)
+        self.assertIsNone(small["violentExpected"])
+        self.assertIsNone(small["propertyExpected"])
+        self.assertIsNone(small["violentRate"])
+        self.assertEqual(areas["A0|"]["violentExpected"], 40.0)                              # the only rated area: its own rate
+        self.assertEqual(analytics.expected_count(0, 0.01), None)
+        self.assertEqual(analytics.expected_count(35000, None), None)
+
     def test_no_incident_on_the_year_shows_no_rate(self):
         cells = {"40.000,-75.000": {"violent_cur": 40, "property_cur": 300, "violent_prev": 40, "property_prev": 300, "change_cur": "", "change_prev": ""},
                  "40.100,-75.100": {"violent_cur": 0, "property_cur": 0, "violent_prev": 1, "property_prev": 2, "change_cur": "", "change_prev": ""}}

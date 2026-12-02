@@ -58,6 +58,22 @@ jobs:
           else
             echo "No listing-seed/ on the data branch."
           fi
+      # For-sale listing history (engine/listing_watch.py), OFF unless the repository variable REALIST_LISTING_WATCH is
+      # "on". The watch directory rides in the sealed cache; the encrypted vault on the data branch fills in whatever
+      # the cache lacks (after eviction, or segments other writers added). The Data pipeline seals new segments into the
+      # vault. If the vault cannot be opened the harvest runs without the watch, so no partial history is written.
+      - id: watchvault
+        name: Open the listing watch vault
+        if: vars.REALIST_LISTING_WATCH == 'on'
+        continue-on-error: true
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/watch-store"
+          if git fetch --quiet --depth 1 origin data 2>/dev/null && git cat-file -e FETCH_HEAD:listing-watch/vault 2>/dev/null; then
+            git archive FETCH_HEAD listing-watch/vault | tar -x -C "$RUNNER_TEMP/watch-store"
+          fi
+          bash .github/scripts/watch-vault.sh open "$RUNNER_TEMP/watch-store/listing-watch/vault" harvested-listings/watch
       # The cache carries the snapshots and each city's harvest-state.json (rotation and cool-downs) between runs.
       # The command also rebuilds <city>/listing-cards.json; with no area data here those cards are bare, and the
       # Data pipeline workflow rebuilds them with the area figures and price model before it deploys the site.
@@ -71,7 +87,8 @@ jobs:
         env:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
-        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings
+          WATCH_ARGS: ${{ steps.watchvault.outcome == 'success' && '--watch harvested-listings/watch' || '' }}
+        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings $WATCH_ARGS
       - name: Summarize the hosted scout
         if: always()
         run: |

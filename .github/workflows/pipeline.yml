@@ -173,15 +173,43 @@ jobs:
           xvfb-run -a python -m engine.live_listings --mode sold --store store --output harvested-listings \
             || echo "::warning::Could not refresh the sold listing feed"
 
+      # For-sale listing history (engine/listing_watch.py), OFF unless the repository variable REALIST_LISTING_WATCH
+      # is "on": the harvest's new watch segments (in the sealed cache) are encrypted into the vault on the data branch
+      # (.github/scripts/watch-vault.sh, never unencrypted), with a public health summary that names no source.
+      - id: watchvault
+        name: Seal the for-sale listing watch
+        if: always() && vars.REALIST_LISTING_WATCH == 'on'
+        continue-on-error: true
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+          RENT_WATCH: ${{ vars.REALIST_RENT_WATCH }}
+        run: |
+          test -d harvested-listings/watch/segments || { echo "No for-sale watch segments in the cache."; exit 0; }
+          bash .github/scripts/watch-vault.sh open store/listing-watch/vault harvested-listings/watch
+          # Exactly one compactor: the Rental watch workflow when it is on, this pipeline otherwise.
+          if [ "$RENT_WATCH" != on ]; then
+            python -m engine.listing_watch compact --watch harvested-listings/watch || echo "::warning::listing watch not compacted"
+          fi
+          bash .github/scripts/watch-vault.sh seal harvested-listings/watch store/listing-watch/vault
+          python -m engine.listing_watch health --watch harvested-listings/watch --mode for_sale \
+            --harvest-output harvested-listings --out store/listing-watch/health/for_sale.json
+          python -m engine.listing_watch check-public store/listing-watch/health/for_sale.json
+          if find store/listing-watch -type f ! -name '*.gpg' ! -path 'store/listing-watch/health/*.json' | grep -q .; then
+            echo "::error::Unexpected plain file under listing-watch/"; exit 1
+          fi
+
       # Keep a durable, slim copy of the live listings on the data branch. Raw snapshots (descriptions and photo
       # links) stay in the sealed cache; this seed holds only facts the site already shows, and no images.
       - name: Save the listing seed
         if: always()
+        env:
+          WATCH_OK: ${{ steps.watchvault.outcome == 'success' }}
         run: |
           python -m engine.live_listings --export-seed store/listing-seed --output harvested-listings \
             || echo "::warning::Could not export the listing seed"
           cd store
           git add listing-seed
+          if [ "$WATCH_OK" = true ] && [ -d listing-watch ]; then git add listing-watch; fi
           if git diff --cached --quiet; then
             echo "Listing seed unchanged."
           else

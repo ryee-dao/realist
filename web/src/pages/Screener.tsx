@@ -216,7 +216,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
     if (g == null) return <span className="f-nodata">{f === 'yield' && s.area.yield != null ? 'not graded' : THIN[f] ? '' : 'no data'}</span>
     const label = FACTORS.find((x) => x.id === f)!.label
     const id = GRADED_OF[f]
-    const hollow = id != null && gradeHollow(s.area, id)      // few sales or incidents (lib/grades.ts gradeHollow)
+    const hollow = id != null && gradeHollow(s.area, id)      // few sales, or a small area with few incidents (lib/grades.ts gradeHollow)
     const head = hollow ? hollowTip(s.area, id!, g, f === 'growth1' && flat1)
       : id ? gradeTip(g, id, city.name) : `Better than ${s.pctl[f]}% of ranked areas for ${label.toLowerCase()}`
     const tip = head   // one line on hover; the detail panel has the rest

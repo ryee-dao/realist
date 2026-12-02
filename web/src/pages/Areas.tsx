@@ -211,7 +211,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
           </table>
         </div>
         <p className="a-legend">
-          <GradeMark ramp={ramp} p={90} /> A = top fifth of {city.name} areas, <GradeMark ramp={ramp} p={0} /> E = bottom fifth; fewer incidents grade higher. <GradeMark ramp={ramp} p={50} hollow /> Hollow = rough grade (few sales or incidents).
+          <GradeMark ramp={ramp} p={90} /> A = top fifth of {city.name} areas, <GradeMark ramp={ramp} p={0} /> E = bottom fifth; fewer incidents grade higher. <GradeMark ramp={ramp} p={50} hollow /> Hollow = rough grade (few sales, or a small area with few incidents).
         </p>
       </section>}
     </>
@@ -232,7 +232,7 @@ function top(areas: Area[], dir: 1 | -1): string {
   return ranked.length ? `${ranked[0].name} · ${usd(ranked[0].median12)}` : '–'
 }
 
-/** A grade in its fixed-width slot: the letter (hollow where it rests on few sales or incidents, lib/grades.ts
+/** A grade in its fixed-width slot: the letter (hollow where it rests on few sales or a small area with few incidents, lib/grades.ts
  *  gradeHollow), or nothing (no figure, or not graded). The popover says what a letter is ranked on, or for a hollow
  *  one what it rests on (`reason`); `more` adds the cell's own detail line. `hover`: inside a button whose tap opens
  *  the tap line (area detail), so the popover is hover only. No `id`: a legend swatch, no popover. */

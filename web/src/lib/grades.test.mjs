@@ -214,7 +214,7 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
 // 10c. the 1-year change is graded on its shrunk percentile but never enters the tier; thin figures read N/A with
 // the count behind them
 {
-  const mk = (key, g1, w1, extra = {}) => ({ key, change5y: 5, change5yWeight: 1, medianYoY: g1, change1yWeight: w1, change1ySales: 30, change5ySales: 40, sales12: 50, yield: 5, violentRate: 1, violentCount: 80, ...extra })
+  const mk = (key, g1, w1, extra = {}) => ({ key, change5y: 5, change5yWeight: 1, medianYoY: g1, change1yWeight: w1, change1ySales: 30, change5ySales: 40, sales12: 50, yield: 5, violentRate: 1, violentCount: 80, violentExpected: 90, ...extra })
   const areas = [mk('sure', 30, 0.9), mk('thin', 31, 0.1), ...Array.from({ length: 18 }, (_, i) => mk(`m${i}`, i, 0.9))]
   const st = areaStandings(areas)
   assert.equal(st.get('sure').pctl.change1y, Math.round((50 + 0.9 * (92.5 - 50)) * 10) / 10)
@@ -232,12 +232,20 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(whyNA(mk('x', 3, 0.5), 'change1y'), 'Only 30 sales, too few to grade')
   assert.equal(whyNA(mk('x', 3, 0.5, { change5yWeight: 0.2 }), 'change5y'), 'Only 40 sales, too few to grade')
   assert.equal(whyNA(mk('x', 3, 0.9), 'change1y'), null)
-  assert.equal(whyNA(mk('x', 3, 0.5, { violentCount: 41 }), 'violentRate'), 'Only 41 incidents, too few to grade')
+  assert.equal(whyNA(mk('x', 3, 0.5, { violentCount: 41 }), 'violentRate'), null)                    // large area: solid on a low count
+  assert.equal(whyNA(mk('x', 3, 0.5, { violentCount: 4, violentExpected: 12 }), 'violentRate'), 'Small area, only 4 incidents')
   assert.equal(whyNA(mk('x', 3, 0.5, { change1ySales: 1200 }), 'change1y', true), 'Areas differ by no more than chance in a year')
 }
 
 // 11. incident and price-change wording
 {
+  // solid where the own count OR the count expected at the city rate (the area's size) reaches 50
+  assert.equal(violentGraded({ violentCount: 10, violentExpected: 49.9 }), false)  // small area, few incidents: rough
+  assert.equal(violentGraded({ violentCount: 10, violentExpected: 50 }), true)
+  assert.equal(violentGraded({ violentCount: 32, violentExpected: 120 }), true)    // a large area with a low count: solid
+  assert.equal(violentGraded({ violentCount: 173, violentExpected: 42 }), true)    // a small area with many: solid
+  assert.equal(violentGraded({ violentCount: 50, violentExpected: 20 }), true)
+  // older data with no expected count: the own count alone, as before
   assert.equal(violentGraded({ violentCount: 49 }), false)
   assert.equal(violentGraded({ violentCount: 50 }), true)
   assert.equal(incidentChange({ crimeTrend: 'flat', crimeChange: 6.2 }), '+6.2%')     // always the number
@@ -260,12 +268,17 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
 
 // 12. property incidents: graded from the city's floor, N/A below with the count, fewer grades higher, never in the tier
 {
+  assert.equal(propertyGraded({ propertyCount: 40, propertyExpected: 149.9, propertyMin: 150 }), false)
+  assert.equal(propertyGraded({ propertyCount: 40, propertyExpected: 150, propertyMin: 150 }), true)
+  assert.equal(propertyGraded({ propertyCount: 5, propertyExpected: 20, propertyMin: 20 }), true)     // each city its own floor
+  assert.equal(propertyGraded({ propertyCount: 40, propertyExpected: 300, propertyMin: 150 }), true)   // large area, low count: solid
+  assert.equal(propertyGraded({ propertyCount: 155, propertyExpected: 100, propertyMin: 150 }), true)  // small area, many: solid
+  assert.equal(propertyGraded({ propertyCount: 500, propertyExpected: 500 }), false)                  // no floor published: not graded
+  // older data with no expected count: the own count alone
   assert.equal(propertyGraded({ propertyCount: 149, propertyMin: 150 }), false)
   assert.equal(propertyGraded({ propertyCount: 150, propertyMin: 150 }), true)
-  assert.equal(propertyGraded({ propertyCount: 20, propertyMin: 20 }), true)     // each city its own floor
-  assert.equal(propertyGraded({ propertyCount: 500 }), false)                   // no floor published: not graded
   assert.equal(propertyGraded({}), false)
-  const mk = (key, v, extra = {}) => ({ key, change5y: v, change5yWeight: 1, sales12: 10 + v, yield: v, violentRate: 1, violentCount: 80, propertyRate: v / 10, propertyCount: 200, propertyMin: 150, ...extra })
+  const mk = (key, v, extra = {}) => ({ key, change5y: v, change5yWeight: 1, sales12: 10 + v, yield: v, violentRate: 1, violentCount: 80, violentExpected: 90, propertyRate: v / 10, propertyCount: 200, propertyExpected: 220, propertyMin: 150, ...extra })
   const areas = Array.from({ length: 20 }, (_, i) => mk(`a${i}`, i))
   const st = areaStandings(areas)
   assert.ok(st.get('a0').pctl.propertyRate > st.get('a19').pctl.propertyRate)      // fewer incidents grade higher
@@ -278,9 +291,10 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
     assert.equal(gone.get(a.key).tier, st.get(a.key).tier); assert.equal(gone.get(a.key).blend, st.get(a.key).blend)
   }
   assert.equal(gone.get('a0').pctl.propertyRate, undefined)
-  assert.equal(gradeShown(mk('x', 3, { propertyCount: 40 }), 'propertyRate'), false)
+  assert.equal(gradeShown(mk('x', 3, { propertyCount: 40 }), 'propertyRate'), true)                     // large area (220 expected): solid
+  assert.equal(gradeShown(mk('x', 3, { propertyCount: 40, propertyExpected: 60 }), 'propertyRate'), false)
   assert.equal(gradeShown(mk('x', 3), 'propertyRate'), true)
-  assert.equal(whyNA(mk('x', 3, { propertyCount: 40 }), 'propertyRate'), 'Only 40 incidents, too few to grade')
+  assert.equal(whyNA(mk('x', 3, { propertyCount: 40, propertyExpected: 60 }), 'propertyRate'), 'Small area, only 40 incidents')
   assert.equal(whyNA(mk('x', 3), 'propertyRate'), null)
   assert.equal(whyNA(mk('x', 3, { propertyRate: null, propertyCount: null }), 'propertyRate'), null)   // no figure: no line
 }
@@ -296,23 +310,33 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(weightLink(''), null)
 }
 
-// 14. hollow grades: every figure is graded from its shrunk value; few sales or incidents draw it hollow, not N/A
+// 14. hollow grades: every figure is graded from its shrunk value; few sales or a small area draw it hollow, not N/A
 {
   const a = { key: 'x', change5y: 30, change5yWeight: 0.4, change5ySales: 36, medianYoY: 5, change1yWeight: 0.9, change1ySales: 200, sales12: 50,
-    violentRate: 9, violentCount: 41, propertyRate: 30, propertyCount: 160, propertyMin: 150 }
+    violentRate: 9, violentCount: 41, violentExpected: 30, propertyRate: 30, propertyCount: 160, propertyExpected: 170, propertyMin: 150 }
   assert.equal(gradeHollow(a, 'change5y'), true)
   assert.equal(gradeHollow(a, 'change1y'), false)
   assert.equal(gradeHollow(a, 'violentRate'), true)
   assert.equal(gradeHollow(a, 'propertyRate'), false)
-  assert.equal(gradeHollow({ ...a, propertyCount: 149 }, 'propertyRate'), true)
+  assert.equal(gradeHollow({ ...a, propertyExpected: 149 }, 'propertyRate'), false)            // a high count in a small area: solid
+  assert.equal(gradeHollow({ ...a, propertyExpected: 149, propertyCount: 149 }, 'propertyRate'), true)   // small and few: rough
+  assert.equal(gradeHollow({ ...a, propertyCount: 149 }, 'propertyRate'), false)              // a low count in a large area: solid
+  assert.equal(gradeHollow({ ...a, violentCount: 32, violentExpected: 330 }, 'violentRate'), false)   // Bustleton-like: solid
   assert.equal(gradeHollow(a, 'sales12'), false)
   // a thin top-percentile change is graded from its shrunk percentile: 50 + 0.4 x (95 - 50) = 68 -> B, not A
   assert.equal(gradeOf(shrunkGrowth(95, 0.4)), 'B')
   assert.equal(gradeOf(shrunkGrowth(95, 0.9)), 'A')
   assert.equal(gradeOf(shrunkGrowth(5, 0)), 'C')                  // no weight at all: the middle grade
   assert.equal(hollowTip(a, 'change5y', 'C'), 'Rough grade: only 36 sales')
-  assert.equal(hollowTip(a, 'violentRate', 'D'), 'Rough grade: only 41 incidents')
-  assert.equal(hollowTip({ ...a, violentCount: 1 }, 'violentRate', 'D'), 'Rough grade: only 1 incident')
+  assert.equal(hollowTip(a, 'violentRate', 'D'), 'Rough grade: small area, only 41 incidents')
+  assert.equal(hollowTip({ ...a, violentCount: 1 }, 'violentRate', 'D'), 'Rough grade: small area, only 1 incident')
+  assert.equal(gradeHollow({ ...a, violentCount: 80 }, 'violentRate'), false)                  // small area, many incidents: solid
+  assert.equal(hollowTip({ ...a, propertyExpected: 90, propertyCount: 60 }, 'propertyRate', 'C'), 'Rough grade: small area, only 60 incidents')
+  // older data without expected counts: the own-count rule, not everything hollow
+  const old = { ...a, violentExpected: undefined, propertyExpected: undefined }
+  assert.equal(gradeHollow(old, 'violentRate'), true)
+  assert.equal(gradeHollow(old, 'propertyRate'), false)
+  assert.equal(gradeHollow({ ...old, violentCount: 60 }, 'violentRate'), false)
   assert.equal(hollowTip(a, 'change1y', 'C', true), FLAT_LINE)
   assert.equal(hollowLine(a, 'change5y', '+35% to +64%'), 'Rough grade: only 36 sales. Could be +35% to +64%.')
   assert.equal(gradeTip('B', 'change5y', 'Philadelphia'), 'Top 40% of Philadelphia areas for 5-yr growth')

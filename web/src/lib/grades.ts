@@ -111,8 +111,8 @@ export const blendOf = (pcts: number[]): number => geoMean(pcts.map((p) => ({ p,
 export interface TierArea extends YieldIn {
   key: string; change5y: number | null; change5yWeight?: number | null
   medianYoY?: number | null; change1yWeight?: number | null
-  sales12: number; violentRate: number | null; violentCount?: number | null
-  propertyRate?: number | null; propertyCount?: number | null; propertyMin?: number | null
+  sales12: number; violentRate: number | null; violentCount?: number | null; violentExpected?: number | null
+  propertyRate?: number | null; propertyCount?: number | null; propertyMin?: number | null; propertyExpected?: number | null
   listings?: { active?: number | null; newListings?: number | null } | null
 }
 /** Measures that get a grade, oriented so that A is the higher figure (fewer incidents grade higher).
@@ -131,15 +131,21 @@ export const GRADED: { id: Graded; label: string; value: (a: TierArea) => number
 /** The measures the Areas tier blends. Incidents are shown beside the tier, never in it (context audit, 2026-11-26:
  *  with incidents in, they decided most of the tier's spread while saying little about prices). */
 export const TIER_IDS: Graded[] = ['change5y', 'sales12', 'yield']
-/** Fewest violent incidents behind a rate for its grade to be shown in colour; below it the grade is greyed. */
+/** Floor for a filled (solid) violent grade, in incidents a year; below it the grade is drawn hollow (rough). */
 export const VIOLENT_MIN = 50
 export const TOO_FEW_TO_GRADE = 'too few to grade'
-export const violentGraded = (a: { violentCount?: number | null }) => (a.violentCount ?? 0) >= VIOLENT_MIN
-/** Whether a property rate's grade shows: its count is at least the city's floor (engine analytics.PROPERTY_FLOOR,
- *  published on each area as propertyMin; guard check 6). Below it Find areas counts the factor at the city middle
- *  (50), as thin growth is pulled there. No floor published: not graded. */
-export const propertyGraded = (a: { propertyCount?: number | null; propertyMin?: number | null }) =>
-  a.propertyMin != null && (a.propertyCount ?? 0) >= a.propertyMin
+/** An incident grade is solid where the area's own count OR its expected count reaches the floor: max(own, expected)
+ *  ≥ floor. Expected = the incidents it would have at the city's rate (engine violentExpected / propertyExpected =
+ *  residents × the rate across rated areas, the rate its own is pulled toward), i.e. its size. So a large area with a
+ *  genuinely low count is solid, a small area with many incidents is solid, and only a small area with few incidents
+ *  is rough. Data with no expected count (older builds) falls back to the own count alone. Display only: grades, tiers
+ *  and Find areas use the shrunk rate. */
+export const violentGraded = (a: { violentCount?: number | null; violentExpected?: number | null }) =>
+  Math.max(a.violentCount ?? 0, a.violentExpected ?? 0) >= VIOLENT_MIN
+/** The same for property incidents, against the city's floor (engine analytics.PROPERTY_FLOOR, published on each area
+ *  as propertyMin; guard check 6). No floor published: not solid. */
+export const propertyGraded = (a: { propertyCount?: number | null; propertyExpected?: number | null; propertyMin?: number | null }) =>
+  a.propertyMin != null && Math.max(a.propertyCount ?? 0, a.propertyExpected ?? 0) >= a.propertyMin
 /** What each graded measure is ranked on, in the grade popover's words. */
 export const GRADE_ON: Record<Graded, string> = {
   change5y: '5-yr growth', change1y: '1-yr growth', sales12: 'homes sold', yield: 'rent yield',
@@ -149,8 +155,8 @@ export const GRADE_ON: Record<Graded, string> = {
 /** A letter grade's popover, one short line: "Top 40% of Philadelphia areas for 5-yr growth". */
 export const gradeTip = (g: string, id: Graded, cityName: string) => `${BAND_CAP[g] ?? ''} of ${cityName} areas for ${GRADE_ON[id]}`
 const BAND_CAP: Record<string, string> = { A: 'Top 20%', B: 'Top 40%', C: 'Middle 20%', D: 'Bottom 40%', E: 'Bottom 20%' }
-/** Shown in a grade's place where the figure is too thin to grade (a change below GROWTH_SURE, incidents under
- *  VIOLENT_MIN): the figure is shown, its grade is not. */
+/** Shown in a grade's place where the figure is too thin to grade (a change below GROWTH_SURE): the figure is shown,
+ *  its grade is not. */
 export const NA = 'N/A'
 export interface Standing { pctl: Partial<Record<Graded, number>>; blend: number | null; tier: Tier | null; missing: Graded[] }
 
@@ -168,8 +174,8 @@ export const growthSure = (a: { change5y: number | null; change5yWeight?: number
   a.change5y != null && (a.change5yWeight ?? 1) >= GROWTH_SURE
 export const growth1Sure = (a: { medianYoY?: number | null; change1yWeight?: number | null }) =>
   a.medianYoY != null && (a.change1yWeight ?? 1) >= GROWTH_SURE
-/** Whether a measure's grade is shown (otherwise N/A): the changes from GROWTH_SURE, violent incidents from VIOLENT_MIN,
- *  property incidents from the city's floor (propertyMin). */
+/** Whether a measure's grade is shown solid (otherwise hollow / N/A): the changes from GROWTH_SURE, incidents unless the
+ *  area is small and had few (violentGraded, propertyGraded). */
 export function gradeShown(a: TierArea, id: Graded): boolean {
   if (id === 'change5y') return growthSure(a)
   if (id === 'change1y') return growth1Sure(a)
@@ -183,31 +189,39 @@ export function gradeShown(a: TierArea, id: Graded): boolean {
 export function whyNA(a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, cityFlat = false): string | null {
   if (gradeShown(a, id)) return null
   const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en-US')
-  if (id === 'violentRate') return a.violentRate == null ? null : `Only ${incidentsWord(a.violentCount ?? 0)}, too few to grade`
-  if (id === 'propertyRate') return a.propertyRate == null ? null : `Only ${incidentsWord(a.propertyCount ?? 0)}, too few to grade`
+  if (id === 'violentRate' || id === 'propertyRate') {
+    if ((id === 'violentRate' ? a.violentRate : a.propertyRate) == null) return null
+    return `Small area, ${incidentRest(a, id)}`
+  }
   if (id === 'change1y' && cityFlat) return 'Areas differ by no more than chance in a year'
   const sales = id === 'change1y' ? a.change1ySales : a.change5ySales
   return sales == null ? null : `Only ${n(sales)} sales, too few to grade`
 }
-/** A grade is drawn hollow (outlined in its colour, same slot) where it rests on few sales or incidents: the figure
- *  is still graded, from the value already pulled toward the city middle (shrunkGrowth for the changes; the engine's
- *  rates are shrunk toward the city rate), so a thin figure lands near the middle grade. Filled from GROWTH_SURE /
- *  VIOLENT_MIN / the city's property floor (gradeShown). Display only: the tier and Find areas use the same values. */
+/** A grade is drawn hollow (outlined in its colour, same slot) where it rests on few sales, or a small area with few incidents: the
+ *  figure is still graded, from the value already pulled toward the city middle (shrunkGrowth for the changes; the
+ *  engine's rates are shrunk toward the city rate), so a thin figure lands near the middle grade. Filled from
+ *  GROWTH_SURE / incidents unless the area is small and had few (gradeShown). Display only: the tier and Find areas
+ *  use the same values. */
 export const gradeHollow = (a: TierArea, id: Graded) => !gradeShown(a, id)
-/** What a hollow grade rests on: "36 sales", "41 incidents". */
+/** What a rough incident grade rests on, after "small area": "only 4 incidents" (rough only where the count is under
+ *  the floor too). */
+const incidentRest = (a: TierArea, id: 'violentRate' | 'propertyRate') =>
+  `only ${incidentsWord((id === 'violentRate' ? a.violentCount : a.propertyCount) ?? 0)}`
+/** What a hollow growth grade rests on: "36 sales". */
 function thinCount(a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded): string | null {
-  const c = id === 'change1y' ? a.change1ySales : id === 'change5y' ? a.change5ySales : id === 'violentRate' ? a.violentCount : id === 'propertyRate' ? a.propertyCount : null
+  const c = id === 'change1y' ? a.change1ySales : id === 'change5y' ? a.change5ySales : null
   if (c == null) return null
-  return id === 'violentRate' || id === 'propertyRate' ? incidentsWord(c) : `${c.toLocaleString('en-US')} ${c === 1 ? 'sale' : 'sales'}`
+  return `${c.toLocaleString('en-US')} ${c === 1 ? 'sale' : 'sales'}`
 }
 /** Every city's areas differing by no more than chance in a year (a flat 1-year spread). */
 export const FLAT_LINE = 'Rough grade: areas here barely differ in one year'
-/** Why a grade is hollow, in one shared phrase: "Rough grade: only 36 sales". */
+/** Why a grade is hollow, in one shared phrase: "Rough grade: only 36 sales", "Rough grade: small area, only 4 incidents". */
 export function hollowWhy(a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, cityFlat = false): string {
   if (cityFlat && id === 'change1y') return FLAT_LINE
   // plenty of sales but still rough: the reason is the spread of prices or the short period, not the count
   const sales = id === 'change1y' ? a.change1ySales : id === 'change5y' ? a.change5ySales : null
   if (sales != null && sales >= 100) return id === 'change1y' ? 'Rough grade: one year is too short to be sure' : 'Rough grade: sale prices here vary widely'
+  if (id === 'violentRate' || id === 'propertyRate') return `Rough grade: small area, ${incidentRest(a, id)}`
   const n = thinCount(a, id)
   return n ? `Rough grade: only ${n}` : 'Rough grade: few to go on'
 }
