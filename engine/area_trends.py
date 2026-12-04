@@ -5,6 +5,8 @@ sold.json         what homes in each area sold for in recent complete months, fo
 
 Both use only recorded sales up to the city's last complete month (analytics.last_complete_month),
 except each area's latest individual sales, which are shown as recorded even while a month fills in.
+Every change between two periods compares like with like (analytics.PriceBasis: Alameda County's changes across the
+day recorded prices begin use tax-roll estimates at both ends).
 """
 from collections import defaultdict
 
@@ -53,11 +55,22 @@ def _stats(rows, min_n):
     }
 
 
-def area_series(rows, areas, months, through):
+def _pair(basis, now_rows, was_rows, wins, key):
+    """The rows behind a change (analytics.PriceBasis.pair); without a basis, the shown ones."""
+    return basis.pair([now_rows, was_rows], wins, key=key) if basis is not None else [now_rows, was_rows]
+
+
+def _counts_ok(basis, wins):
+    """A change in the number of sold homes is published only between windows on one side of the switch."""
+    return basis is None or basis.counts_comparable(*wins)
+
+
+def area_series(rows, areas, months, through, no_volume=False, counts_hidden=False, basis=None):
     """Monthly sales count and rolling 3-month median price and price per sq ft for every listed area,
     with the number of sales behind each point, plus 12-month headline figures. Levels are never withheld for being
     thin: each figure and point carries its sales count, and `few` flags those resting on few sales. A change on a
-    year needs YOY_FLOOR sales on each side."""
+    year needs YOY_FLOOR sales on each side. `no_volume` (counts that are not market volume): no monthly count series
+    and no change in the number of sales; `counts_hidden` (the 12 months lie in a provisional year): no 12-month counts."""
     months = [m for m in months if m <= through][-SERIES_MONTHS:]
     groups = defaultdict(list)
     for r in rows:
@@ -74,23 +87,30 @@ def area_series(rows, areas, months, through):
             med_n.append(s["n"])
             ppsf.append(s["ppsf"])
             ppsf_n.append(s["nPpsf"])
-        now, was = _stats(_window(by_month, through, 12), 1), _stats(_window(by_month, shift(through, -12), 12), 1)
-        both = min(now["n"], was["n"])
-        both_ppsf = min(now["nPpsf"], was["nPpsf"])
+        now_rows = _window(by_month, through, 12)
+        now = _stats(now_rows, 1)
+        wins = ((shift(through, -11), through), (shift(through, -23), shift(through, -12)))
+        pair = _pair(basis, now_rows, _window(by_month, shift(through, -12), 12), wins, a["key"])
+        counts_ok = pair is not None and _counts_ok(basis, wins)
+        cnow, was = (_stats(pair[0], 1), _stats(pair[1], 1)) if pair else ({"n": 0, "nPpsf": 0}, {"n": 0, "nPpsf": 0})
+        both = min(cnow["n"], was["n"])
+        both_ppsf = min(cnow["nPpsf"], was["nPpsf"])
         prices12 = sorted(r["price"] for r in _window(by_month, through, 12))
         step = nice_step((quantile(prices12, 0.95) or 1) / 14)
         hist = [0] * 16
         for p in prices12:
             hist[min(15, p // step)] += 1
         out[a["key"]] = {
-            "count": count, "median": med, "medianN": med_n, "ppsf": ppsf, "ppsfN": ppsf_n,
+            "count": [] if no_volume else count, "median": med, "medianN": med_n, "ppsf": ppsf, "ppsfN": ppsf_n,
             "kpi": {
-                "sales12": now["n"], "salesBefore": was["n"],
-                "salesYoY": pct_change(now["n"], was["n"]) if was["n"] >= YOY_FLOOR else None,
-                "median12": now["median"], "medianYoY": pct_change(now["median"], was["median"]) if both >= YOY_FLOOR else None,
+                "sales12": None if counts_hidden else now["n"],
+                # the year before as counted for the change (estimates where it spans the switch: PriceBasis)
+                "salesBefore": None if counts_hidden or not counts_ok else was["n"],
+                "salesYoY": pct_change(cnow["n"], was["n"]) if counts_ok and was["n"] >= YOY_FLOOR and not no_volume else None,
+                "median12": now["median"], "medianYoY": pct_change(cnow["median"], was["median"]) if both >= YOY_FLOOR else None,
                 "medianYoYWhy": a.get("medianYoYWhy"),     # engine/price_why.py: few / mix / similar
                 "ppsf12": now["ppsf"], "ppsfN12": now["nPpsf"],
-                "ppsfYoY": pct_change(now["ppsf"], was["ppsf"]) if both_ppsf >= YOY_FLOOR else None,
+                "ppsfYoY": pct_change(cnow["ppsf"], was["ppsf"]) if both_ppsf >= YOY_FLOOR else None,
                 "p25": now["p25"], "p75": now["p75"],
                 "few": {
                     "median": now["n"] < THIN, "medianYoY": both < KPI_YOY_MIN,
@@ -103,10 +123,10 @@ def area_series(rows, areas, months, through):
     return {"months": months, "rollMonths": ROLL, "fewBelow": FEW_POINT, "areas": out}
 
 
-def sold_summary(rows, areas, through):
+def sold_summary(rows, areas, through, no_volume=False, counts_hidden=False, basis=None):
     """Per area: typical sold price, price per sq ft and middle half over the latest complete months,
     the change from the same months a year earlier, whether sales are speeding up or slowing, and the
-    latest few recorded sales."""
+    latest few recorded sales. `no_volume`: no sales change or pace; `counts_hidden`: no counts either."""
     start, prev_end = shift(through, -(SOLD_MONTHS - 1)), shift(through, -12)
     prev_start = shift(prev_end, -(SOLD_MONTHS - 1))
     groups = defaultdict(list)
@@ -116,17 +136,21 @@ def sold_summary(rows, areas, through):
     out = []
     for a in areas:
         group = groups.get(a["key"], [])
-        now = _stats([r for r in group if start <= r["month"] <= through], SOLD_MIN)
-        was = _stats([r for r in group if prev_start <= r["month"] <= prev_end], SOLD_MIN)
-        pace, _ = stats.count_trend(now["n"], was["n"])
+        now_rows = [r for r in group if start <= r["month"] <= through]
+        now = _stats(now_rows, SOLD_MIN)
+        wins = ((start, through), (prev_start, prev_end))
+        pair = _pair(basis, now_rows, [r for r in group if prev_start <= r["month"] <= prev_end], wins, a["key"])
+        counts_ok = pair is not None and _counts_ok(basis, wins)
+        cnow, was = (_stats(pair[0], SOLD_MIN), _stats(pair[1], SOLD_MIN)) if pair else ({"n": 0, "median": None}, {"n": 0, "median": None})
+        pace, _ = stats.count_trend(cnow["n"], was["n"]) if counts_ok else (None, None)
         latest = sorted(group, key=lambda r: r["date"], reverse=True)[:LATEST_N]
         out.append({
             "key": a["key"],
-            "n": now["n"], "nBefore": was["n"],
-            "salesChange": pct_change(now["n"], was["n"]) if was["n"] >= 5 else None,
-            "pace": pace if now["n"] + was["n"] >= 20 else None,   # 'up' / 'down' only when unlikely to be chance
+            "n": None if counts_hidden else now["n"], "nBefore": None if counts_hidden or not counts_ok else was["n"],
+            "salesChange": pct_change(cnow["n"], was["n"]) if counts_ok and was["n"] >= 5 and not no_volume else None,
+            "pace": pace if counts_ok and cnow["n"] + was["n"] >= 20 and not no_volume else None,   # 'up' / 'down' only when unlikely to be chance
             "median": now["median"], "p25": now["p25"], "p75": now["p75"], "ppsf": now["ppsf"],
-            "medianYoY": pct_change(now["median"], was["median"]) if min(now["n"], was["n"]) >= SOLD_YOY_MIN else None,
+            "medianYoY": pct_change(cnow["median"], was["median"]) if pair and min(cnow["n"], was["n"]) >= SOLD_YOY_MIN else None,
             "latestSale": latest[0]["date"] if latest else None,
             "latest": [{"date": r["date"], "price": r["price"], "type": r["type"], "address": r["address"], "sqft": r["sqft"]}
                        for r in latest],

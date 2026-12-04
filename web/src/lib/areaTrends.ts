@@ -5,13 +5,14 @@ export interface AreaSeries {
   city: string; through: string; months: string[]; rollMonths: number
   fewBelow: number                   // a chart point resting on fewer sales than this is flagged "few sales"
   areas: Record<string, {
-    count: number[]                  // homes sold in each month
+    count: number[]                  // homes sold in each month (empty where counts are not market volume)
     median: (number | null)[]        // median sale price over the rollMonths to each month (null: no sales)
     medianN: number[]                // sales behind each median point
     ppsf: (number | null)[]          // same, price per sq ft
     ppsfN: number[]
     kpi: {
-      sales12: number; salesBefore: number; salesYoY: number | null; median12: number | null; medianYoY: number | null
+      sales12: number | null; salesBefore: number | null   // null: the 12 months lie in a provisional year
+      salesYoY: number | null; median12: number | null; medianYoY: number | null
       medianYoYWhy?: 'few' | 'mix' | 'similar' | null     // engine/price_why.py
       ppsf12: number | null; ppsfN12: number; ppsfYoY: number | null; p25: number | null; p75: number | null
       /** figures resting on few sales: shown, with a warning marker */
@@ -23,7 +24,7 @@ export interface AreaSeries {
 
 export interface SoldSale { date: string; price: number; type: string; address: string; sqft: number | null }
 export interface SoldArea {
-  key: string; n: number; nBefore: number; salesChange: number | null
+  key: string; n: number | null; nBefore: number | null; salesChange: number | null   // n null: provisional year
   pace: 'up' | 'down' | 'flat' | null   // up/down only when the change is unlikely to be chance
   median: number | null; p25: number | null; p75: number | null; ppsf: number | null; medianYoY: number | null
   latestSale: string | null; latest: SoldSale[]

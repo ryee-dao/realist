@@ -38,3 +38,11 @@
 .few-mark:hover::after, .few-mark:focus::after { display: block; }
 
 .market-why { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+/* San Francisco: homes sold since the newest priced roll (components/NewerRoll.tsx) */
+.newer-roll { margin: 0 0 14px; }
+.newer-roll .newer-foot { font-size: 12.5px; margin: 8px 0 0; }
+.newer-area .card-head { margin-bottom: 0; }
+.newer-years { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 4px 0 2px; }
+.newer-years div { display: grid; }
+.newer-years b { font: 600 22px var(--mono); letter-spacing: -0.02em; }
+.newer-years span { font-size: 12.5px; color: var(--muted); }

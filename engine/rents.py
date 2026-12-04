@@ -160,3 +160,29 @@ def blend(asking, paid, factor, average=True):
         v = paid["value"]
         return {"rent": v, "low": v, "high": v, "basis": "survey", "disagree": False, "paidToday": None}
     return None
+
+
+def asking_in(zips, zori, year):
+    """Zillow's average asking rent over calendar `year` for an area, weighted by where its sales are: for a city
+    whose prices are of a past year (San Francisco), so a yield divides that year's rent by that year's prices. None
+    unless ZIPs holding ASK_MIN_COVERAGE of the area's sales have that year's average."""
+    have = {z: n for z, n in zips.items() if z in zori and year in annual(zori[z].get("annual"))}
+    total = sum(zips.values())
+    if not total or sum(have.values()) / total < ASK_MIN_COVERAGE:
+        return None
+    return round(sum(annual(zori[z]["annual"])[year] * n for z, n in have.items()) / sum(have.values()))
+
+
+def year_factor(zips, zori, from_year, to_year):
+    """Asking-rent change between two calendar-year averages over the area's ZIPs (roll_factor, to a past year instead
+    of the latest month). None on the same coverage rule."""
+    have = {z: n for z, n in zips.items() if z in zori}
+    w = sum(have.values())
+    if not w or w / (sum(zips.values()) or 1) < ASK_MIN_COVERAGE:
+        return None
+    both = {z: n for z, n in have.items() if {from_year, to_year} <= set(annual(zori[z].get("annual")))}
+    if sum(both.values()) / w < ROLL_MIN_COVERAGE:
+        return None
+    then = sum(annual(zori[z]["annual"])[from_year] * n for z, n in both.items())
+    later = sum(annual(zori[z]["annual"])[to_year] * n for z, n in both.items())
+    return later / then if then else None

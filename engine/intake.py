@@ -81,6 +81,9 @@ def publish(store, city, out_dir):
     feed = feed or stored_fallback(store, city)
     if not feed:
         return None
+    from .cities import CITIES   # imported here: cities builds on the sources, which feed this module
+    if CITIES.get(city, {}).get("price_note"):   # prices inferred from the tax roll (San Francisco): said in the file
+        feed = {**feed, "priceSource": CITIES[city]["price_source"], "priceNote": CITIES[city]["price_note"]}
     path = os.path.join(out_dir, city, "intake.json")
     text = json.dumps(feed, separators=(",", ":"), sort_keys=True)
     try:

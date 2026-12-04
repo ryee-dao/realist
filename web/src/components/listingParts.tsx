@@ -57,6 +57,18 @@ export type Point = { x: number; y: number } | null
 export type CropRef = { src: string; label: string; caption?: string; low?: boolean; mark?: Mark; point?: Point }
 
 export const LOW_MSG = 'Low confidence'
+/** The photos' overall condition (the model's label), in the words engine/photo_condition.py uses. */
+const CONDITION_WORDS: Record<string, string> = {
+  new_or_fully_renovated: 'Renovated', updated: 'Updated', maintained_original: 'Well kept', dated: 'Dated',
+  needs_repair: 'Needs repair', distressed: 'Distressed',
+}
+export const conditionWord = (v: string | null | undefined) => (v ? CONDITION_WORDS[v] ?? null : null)
+/** "Updated" as a small chip; greyed where few rooms were shown (coverage thin). */
+export function ConditionChip({ value, coverage }: { value: string | null | undefined; coverage?: string | null }) {
+  const w = conditionWord(value)
+  if (!w) return null
+  return <span className={`chip lc-cond ${coverage === 'thin' ? 'thin' : ''}`} title={coverage === 'thin' ? 'From a few photos' : 'From the listing photos'}>{w}</span>
+}
 
 /** The one estimate the page shows: the house model's or the condo rule's, with an asking price. */
 export const modelEstimate = (c: Card) => (c.price && (c.estimate?.kind === 'model' || c.estimate?.kind === 'condo') ? c.estimate : undefined)

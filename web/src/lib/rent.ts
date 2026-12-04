@@ -6,6 +6,16 @@ import { pct, usd } from './format'
 
 type WithRent = RentPicture & { rent: number | null; rentYoY: number | null; yield?: number | null }
 
+/** The yield's heading: "Gross yield, 2024" where it divides an older year's rent by that year's prices (San Francisco),
+ *  else `plain`. */
+export const yieldHead = (r: { yieldYear?: number | null } | null | undefined, plain = 'Rent yield') =>
+  r?.yieldYear ? `Gross yield, ${r.yieldYear}` : plain
+/** The rent behind a dated yield, one short line: "Rent 2024 $3,054/mo"; null where the yield uses today's rent. */
+export const yieldRentLine = (r: { yieldRent?: number | null; yieldYear?: number | null }) =>
+  r.yieldYear && r.yieldRent != null ? `Rent ${r.yieldYear} ${usd(r.yieldRent)}/mo` : null
+/** Whether rent yield is shown for the city at all (off where the city switches it off). */
+export const yieldOn = (cx: { yieldOff?: true }) => !cx.yieldOff
+
 const bed = (k: string) => (k === '0' ? 'studio' : `${k === '5' ? '5+' : k} bd`)
 
 /** "1 bd $1,050 · 2 bd $1,300 · 3 bd $1,600": HUD fair market rents where published, else the Census survey. */
@@ -41,6 +51,8 @@ export function rentLines(r: WithRent, city?: WithRent | null): string[] {
   if (beds) out.push(beds)
   if (r.rentBasis === 'blend') out.push('Shown: the midpoint of the two')
   else if (paidBeside(r) != null) out.push('Shown: new leases')
+  const dated = yieldRentLine(r)
+  if (dated && r.yield != null) out.push(`${dated}, for the ${r.yieldYear} yield`)
   const metro = city?.rentHud?.metroWide && !r.rentHud ? city.rentHud : null
   if (metro?.beds['2'] != null) out.push(`HUD fair rent, whole metro: 2 bd ${usd(metro.beds['2'])}${metro.year ? ` (FY${metro.year})` : ''}`)
   if (city?.rent != null) out.push(`City ${usd(city.rent)}`)

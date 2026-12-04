@@ -157,6 +157,11 @@
 
 /* what the chosen goal counts, in one line under the goal buttons */
 .f-goal { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+/* partial incident coverage (Alameda County): which areas are ranked */
+.f-ranked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 4px; }
+.f-ranked-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.f-ranked-none { flex-basis: 100%; margin: 0; font-size: 12px; }
+.f-among { font-weight: 400; font-size: 12px; color: var(--muted); }
 .f-tierlist .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 .f-flag { display: block; color: var(--muted); }
 /* the grade's slot: a fixed width after every graded figure, so figures line up whether it holds a letter, N/A or nothing */
@@ -213,3 +218,7 @@
   .f-chip-star { width: 30px; font-size: 15px; }
   .f-chip-pair .f-chip { padding: 5px 8px; }
 }
+/* the dated comparison (San Francisco Find areas): today's figures, then the old prices as history */
+.da-table .da-groups th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: none; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+.da-table .da-then, .da-table .da-first { border-left: 2px solid var(--line-strong); }
+.da-table .da-then { color: var(--muted); }

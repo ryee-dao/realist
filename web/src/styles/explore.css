@@ -118,6 +118,9 @@ button.ex-gname:hover { color: var(--brand-ink); text-decoration: underline; }
 .ex-sales ul { list-style: none; margin: 0; padding: 0; }
 .ex-srow { display: grid; grid-template-columns: 96px minmax(0, 1fr) 52px 92px 92px 100px; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .ex-srow.nobeds { grid-template-columns: 96px minmax(0, 1fr) 92px 92px 100px; }
+/* no floor area on record (Alameda County): no size columns */
+.ex-srow.nosize { grid-template-columns: 96px minmax(0, 1fr) 52px 120px; }
+.ex-srow.nosize.nobeds { grid-template-columns: 96px minmax(0, 1fr) 120px; }
 .ex-sales li:last-child { border-bottom: 0; }
 .ex-srow-head { font: 500 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding-block: 4px; }
 .ex-srow .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -172,7 +175,9 @@ button.ex-gname:hover { color: var(--brand-ink); text-decoration: underline; }
   .ex-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ex-srow { grid-template-columns: 86px minmax(0, 1fr) 46px 84px 96px; }
   .ex-srow.nobeds { grid-template-columns: 86px minmax(0, 1fr) 84px 96px; }
-  .ex-sppsf, .ex-srow-head span:nth-last-child(2) { display: none; }
+  .ex-sppsf, .ex-srow-head:not(.nosize) span:nth-last-child(2) { display: none; }
+  .ex-srow.nosize { grid-template-columns: 86px minmax(0, 1fr) 46px 108px; }
+  .ex-srow.nosize.nobeds { grid-template-columns: 86px minmax(0, 1fr) 108px; }
 }
 
 /* narrow: filters move into a drawer */

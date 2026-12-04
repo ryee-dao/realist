@@ -25,7 +25,11 @@ export function compact(n: number | null | undefined): string {
 export const pct = (n: number | null | undefined, digits = 1) =>
   n == null ? '–' : (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(digits) + '%'
 
-export const monthLabel = (m: string) => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`
+/** An area's ZIP codes not already in its shown name: shown beside the name as small secondary text (Alameda County's
+ * names hold no ZIP code: "Montclair & Piedmont Pines · Oakland" shows "94611" beside it). */
+export const zipsBeside = (name: string, zips: string[] | undefined) => (zips ?? []).filter((z) => !name.includes(z))
+
+export const monthLabel =(m: string) => `${MONTHS[+m.slice(5, 7) - 1]} ${m.slice(0, 4)}`
 
 export const dateLabel = (d: string) => `${MONTHS[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}, ${d.slice(0, 4)}`
 

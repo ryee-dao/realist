@@ -551,17 +551,20 @@ def check_growth5_ranges(areas, notes=None):
     return fails
 
 
-def check_growth5_rebuild(areas, city_growth, now_prices, old_prices, notes=None):
+def check_growth5_rebuild(areas, city_growth, pairs5, notes=None):
     """Rebuild each area's 5-year change, range and weight and the city's spread5 with the engine's own functions
-    (analytics.growth5, analytics.growth5_weights with half-samples) from the store's prices ({area key: [prices]} for
-    the latest 12 months and the 12 months five years earlier); each must match the published figure within its rounding."""
+    (analytics.growth5, analytics.growth5_weights with half-samples) from the store's prices (`pairs5`, change_prices:
+    {area key: (prices in the latest 12 months, prices in the 12 months five years earlier) or None}); each must match
+    the published figure within its rounding."""
     if not isinstance(city_growth, dict) or "spread5" not in city_growth:
         raise Missing("missing field cityGrowth.spread5")
     copies, noise, samples = [], {}, {}
     for a in areas:
-        now, old = now_prices.get(a["key"], []), old_prices.get(a["key"], [])
+        pair = pairs5.get(a["key"])
+        now, old = pair or ([], [])
         fields, noise[a["key"]] = A.growth5(now, old)
-        samples[a["key"]] = (now, old)
+        if pair is not None:
+            samples[a["key"]] = pair
         copies.append({"key": a["key"], **fields})
     spread = A.growth5_weights(copies, noise, samples=samples)
     tol = {"change5y": 0.05, "change5yLow": 0.05, "change5yHigh": 0.05, "change5yWeight": 0.0005}   # half the last digit
@@ -584,11 +587,12 @@ def check_growth5_rebuild(areas, city_growth, now_prices, old_prices, notes=None
     return fails
 
 
-def check_growth1(areas, city_growth, now_prices, prev_prices, old_prices, notes=None):
+def check_growth1(areas, city_growth, pairs1, pairs5, notes=None):
     """The 1-year change's range and weight (4e): medianYoYLow <= medianYoY <= medianYoYHigh (within rounding) and
     0 <= change1yWeight <= 1 where it is shown, no weight where not; the weights and cityGrowth.spread1 rebuilt with the
     engine's own analytics.growth1_noise / growth5_weights; change1ySales and change5ySales equal to the smaller of the
-    two windows' recounted sales."""
+    two windows' recounted sales (None where the change has no like-for-like basis). `pairs1` / `pairs5`: change_prices
+    for the 1-year and 5-year windows."""
     if not isinstance(city_growth, dict) or "spread1" not in city_growth:
         raise Missing("missing field cityGrowth.spread1")
     fails, copies, noise, samples, worst, range_worst = [], [], {}, {}, 0.0, 0.0
@@ -603,13 +607,15 @@ def check_growth1(areas, city_growth, now_prices, prev_prices, old_prices, notes
                 fails.append(f"{name}: 1-yr change {c}% outside its range {lo} to {hi}")
             if not _num(w) or not (0 <= w <= 1):
                 fails.append(f"{name}: 1-yr weight {w} not from 0 to 1")
-        now, prev, old = now_prices.get(k, []), prev_prices.get(k, []), old_prices.get(k, [])
-        for f, other in (("change1ySales", prev), ("change5ySales", old)):      # published whether or not the change is
-            want = min(len(now), len(other))
+        p1, p5 = pairs1.get(k), pairs5.get(k)
+        now, prev = p1 or ([], [])
+        for f, pair in (("change1ySales", p1), ("change5ySales", p5)):      # published whether or not the change is
+            want = min(len(pair[0]), len(pair[1])) if pair is not None else None
             if a.get(f) != want:
                 fails.append(f"{name} {f}: published {a.get(f)}, recounted {want}")
         noise[k] = A.growth1_noise(now, prev) if c is not None else None
-        samples[k] = (now, prev)
+        if p1 is not None:
+            samples[k] = p1
         for f, mine in zip(("medianYoYLow", "medianYoYHigh"), A.growth1_range(noise[k])):
             theirs = a.get(f)
             if (mine is None) != (theirs is None) or (mine is not None and abs(mine - theirs) > 0.05 + 1e-9):
@@ -771,7 +777,7 @@ def incident_trend_agreement(areas, counts, swing):
 JOBS_ONLY_COLUMNS = ["key", "lat", "lon", "jobs", "year"]   # the jobs lookup keeps total jobs only (no worker breakdowns)
 # Frozen per-city grade floors for property incidents (owner decision on the 2026-11-30 audit). Kept here as well as
 # in the engine, so a silent change to either is caught.
-PROPERTY_FLOORS = {"philadelphia": 150, "nyc": 75, "chicago": 20}
+PROPERTY_FLOORS = {"philadelphia": 150, "nyc": 75, "chicago": 20, "san-francisco": 75, "alameda": 20}
 
 
 def check_property(areas, recount, published_floor, context=None, city=None, notes=None):
@@ -931,11 +937,36 @@ def jload(path):
         return json.load(f)
 
 
+ESTIMATES = {}   # city -> analytics.load.estimates from the same load as its rows (PriceBasis)
+
+
 def store_rows(store, city):
     with contextlib.redirect_stdout(io.StringIO()):     # the loader's own progress lines would break one line per check
         rows = A.load(store, city)
+        ESTIMATES[city] = list(getattr(A.load, "estimates", None) or [])
     rows.sort(key=lambda r: r["date"])
     return rows
+
+
+def change_prices(rows, city, through, back, estimates=()):
+    """{area key: (prices now, prices `back` months earlier) or None} for each area's change, exactly as
+    analytics.build_city takes them: the latest 12 months and the 12 months `back` months earlier, like with like
+    (analytics.PriceBasis). In a city with recorded and estimated prices (cfg mixed_prices: Alameda County) a change
+    across the day recorded prices begin compares tax-roll `estimates` (analytics.load.estimates) at both ends, and
+    None means no like-for-like basis (nothing published); every other city uses the shown prices."""
+    recorded_from = (min((r["date"] for r in rows if r["source"] != A.ROLL_PRICE), default=None)
+                     if A.CITIES[city].get("mixed_prices") else None)
+    pb = A.PriceBasis(recorded_from[:7] if recorded_from else None, estimates if recorded_from else ())
+    cur, before = (A.shift(through, -11), through), (A.shift(through, -11 - back), A.shift(through, -back))
+    by = defaultdict(list)
+    for r in rows:
+        if r["key"]:
+            by[r["key"]].append(r)
+    out = {}
+    for key, group in by.items():
+        pair = pb.pair([[r for r in group if w[0] <= r["month"] <= w[1]] for w in (cur, before)], (cur, before), key=key)
+        out[key] = None if pair is None else tuple([r["price"] for r in w] for w in pair)
+    return out
 
 
 def window_prices(rows, through, back):
@@ -1133,6 +1164,12 @@ def main(argv=None):
                 raise Missing(f"missing field through in {city}/areas.json")
             return t
 
+        def pairs(back, city=city, rows_cache=rows_cache):
+            """change_prices for this city, cached per horizon (12 or 60 months back)."""
+            if back not in rows_cache:
+                rows_cache[back] = change_prices(rows(), city, through(), back, ESTIMATES.get(city, ()))
+            return rows_cache[back]
+
         def c4a(notes, city=city):
             areas = city_areas(city)
             olds, nows = window_counts(rows(), through(), 60), window_counts(rows(), through(), 0)
@@ -1148,12 +1185,10 @@ def main(argv=None):
 
         def c4d(notes, city=city):
             areas = city_areas(city)
-            return check_growth5_rebuild(areas, areas_of[city].get("cityGrowth"), window_prices(rows(), through(), 0),
-                                         window_prices(rows(), through(), 60), notes=notes)
+            return check_growth5_rebuild(areas, areas_of[city].get("cityGrowth"), pairs(60), notes=notes)
 
         def c4e(notes, city=city):
-            return check_growth1(city_areas(city), areas_of[city].get("cityGrowth"), window_prices(rows(), through(), 0),
-                                 window_prices(rows(), through(), 12), window_prices(rows(), through(), 60), notes=notes)
+            return check_growth1(city_areas(city), areas_of[city].get("cityGrowth"), pairs(12), pairs(60), notes=notes)
 
         def c4g(notes, city=city):
             return check_noise_calibration(city_areas(city), window_prices(rows(), through(), 0),

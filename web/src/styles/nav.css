@@ -29,21 +29,33 @@
   .shell .side-main a.item { padding: 6px 4px; font-size: 12.5px; }
 }
 
-/* city switcher: three compact columns on phones */
+/* city switcher: one compact column per city on phones */
 @media (max-width: 600px) {
-  .main .ticker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .main .ticker { grid-template-columns: repeat(var(--cities, 3), minmax(0, 1fr)); }
   .main .ticker a { border-top: 0; border-left: 1px solid var(--line); padding: 8px 10px; display: block; }
   .main .ticker a:first-child { border-left: 0; }
   .main .ticker small { display: block; font-size: 9.5px; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .main .ticker b { display: block; font-size: 14px; }
   .main .ticker b em { display: block; margin: 1px 0 0; font-size: 11px; }
   .main .ticker .spark { display: none; }
+  /* four or more cities: the short price ($1.36M) fits a quarter of a phone */
+  .main .ticker.many .t-full { display: none; }
+  .main .ticker.many .t-short { display: inline; }
+  .main .ticker.many a { padding: 8px 8px; }
+  .main .ticker .t-more-btn { display: block; padding: 8px 20px 8px 10px; }
+  .main .ticker.many .t-more-btn { padding: 8px 18px 8px 8px; }
+  .main .ticker .t-caret { right: 5px; }
+  /* a dated city: the year of its prices in place of the change, which would not fit beside it */
+  .main .ticker .dated em .t-chg { display: none; }
+  .main .ticker .dated em .t-when { margin-left: 0; }
+  .t-menu { min-width: 210px; }
 }
 
-/* tablets: the three cities stay side by side (stacking them costs a screenful of height) */
+/* tablets: the cities stay side by side (stacking them costs a screenful of height) */
 @media (min-width: 601px) and (max-width: 900px) {
-  .main .ticker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .main .ticker { grid-template-columns: repeat(var(--cities, 3), minmax(0, 1fr)); }
   .main .ticker a { border-top: 0; border-left: 1px solid var(--line); padding: 9px 12px; }
   .main .ticker a:first-child { border-left: 0; }
+  .main .ticker .t-more-btn { padding: 9px 28px 9px 12px; }
 }
 @media (max-width: 360px) { .main .ticker small { letter-spacing: 0; } }

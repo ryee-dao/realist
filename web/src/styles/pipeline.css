@@ -173,3 +173,15 @@
 .sm-split { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 /* the kept / thrown-out card beside the terminal: air between the bar and its list */
 .control-side .city-panel .reasons { margin-top: 12px; }
+/* listing sources, one group per city */
+.src-cities { display: grid; gap: 12px; }
+.src-city { display: grid; gap: 7px; padding-top: 10px; border-top: 1px solid var(--line); }
+.src-city:first-child { padding-top: 0; border-top: 0; }
+.src-city-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+.src-city-head b { font-weight: 600; color: var(--text); }
+.src-city-n { color: var(--muted); font: 500 11px var(--mono); margin-right: auto; }
+.src-city.is-down .src-city-head b { color: var(--bad); }
+.src-none { margin: 0; font-size: 12px; }
+.src-others { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.src-others .chip { cursor: pointer; }
+.src-card > .lights + .lights { margin-top: 0; }

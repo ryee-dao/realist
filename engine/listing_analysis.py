@@ -22,7 +22,9 @@ events the CLI emits (if any) or this tagger's own usage ledger; ``slow_mode_pri
 ``assign_backend`` sends a stable ``--codex-share`` of listings to ``CodexCLI``; ``run_compare`` / ``compare_report``
 compare the two backends on the same listings without publishing anything.
 
-2. Photo + description tags, Philadelphia only for now (``PHOTO_CITIES``). Runs the Claude Code CLI
+2. Photo + description tags for PHOTO_CITIES (Philadelphia; San Francisco and Alameda County under the CAPPED_CITIES
+   rules: photos only from the photo hold, as many a listing as Philadelphia, filled under per-host caps; image hosts' robots.txt as
+   engine/photo_hold.py strict_robots says). Runs the Claude Code CLI
    in print mode (``claude -p``), so it uses whatever login the CLI has: the owner's Claude plan locally,
    or ``CLAUDE_CODE_OAUTH_TOKEN`` (from ``claude setup-token``) in CI. No API key is used; the child
    process is started without ``ANTHROPIC_API_KEY``/``ANTHROPIC_AUTH_TOKEN`` so usage stays on the plan.
@@ -150,6 +152,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from .listing_sources import publishing
 from .netguard import urlopen_public
 from .photo_hold import HOLD_DIR, PhotoHold
 
@@ -157,8 +160,31 @@ DEFAULT_MODEL = "haiku"           # Claude Code alias for the current Haiku mode
 PROMPT_VERSION = "listing-tags-v6"   # v3: staging labels, edit suspicions, empty/furnished pairs; v4: room ids;
                                      # v6: photos named by checked labels, defects echo their photo's room
 USER_AGENT = "Realist/2.0 (public housing data research)"
-CITY_IDS = ("philadelphia", "nyc", "chicago")
-PHOTO_CITIES = {"philadelphia"}   # photo tagging is Philadelphia-only for now
+CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
+PHOTO_CITIES = {"philadelphia", "san-francisco", "alameda"}   # no photo tagging in NYC or Chicago
+# San Francisco and Alameda County read photos only through the photo hold, under tight caps, because their image
+# hosts are the listing services' own media servers and the owner does not want them read hard:
+#   - photos per listing exactly as Philadelphia: up to PHOTOS_PER_LISTING (24) spread over the gallery
+#     (choose_photos), tagged in calls of PHOTOS_PER_CALL (12). (A 6-photo cap applied here on 2026-12-03 was a
+#     mistake, not the owner's rule, and was removed the same day; see CAPPED_SHORT_PHOTOS and needs_full_retag);
+#   - CAPPED_HOST_PHOTOS_PER_RUN photos per image host per run (192: eight listings of 24; at 12 runs a day that is
+#     at most 2,304 a day per host, far above the roughly 25 new homes, about 600 photos, a day the harvest reads);
+#   - at least CAPPED_HOST_GAP seconds plus up to CAPPED_HOST_JITTER between requests to one host (or its Crawl-delay),
+#     one request at a time;
+#   - newest listings first; a listing is tagged once and never re-tagged or re-fetched (no re-crop pass either),
+#     and only once every chosen photo is held (or, of those not held, gone at the host: capped_ready): the tagger
+#     never falls back to the publisher for these places. The
+#     one exception: a record made under the mistaken 6-photo cap is tagged once more at the full count
+#     (needs_full_retag), after every untagged listing;
+#   - robots.txt (engine/photo_hold.py, strict_robots): no file (404/410) means no rules, as everywhere; a file is
+#     obeyed with its Crawl-delay; any other answer (400, 401, 403, 429, 5xx, a bot-check page) means the host is not
+#     read for a week; any failure on a photo but 404/410 stops the host and starts a cool-down.
+CAPPED_CITIES = {"san-francisco", "alameda"}
+CAPPED_SHORT_PHOTOS = 6          # the mistaken cap (2026-12-03, removed): records looking at this many or fewer
+                                  # photos, without a photosPerListing marker, are re-tagged once at the full count
+CAPPED_HOST_PHOTOS_PER_RUN = 192
+CAPPED_HOST_GAP, CAPPED_HOST_JITTER = 1.0, 0.5   # Philadelphia's pace (owner, 2026-12-03: "go faster")
+CAPPED_LISTINGS_PER_RUN = 8       # listings queued for photo fetching per run in each capped place
 PHOTO_BYTES_LIMIT = 5_000_000
 CLI_TIMEOUT = 300
 # Defect crops (small JPEG thumbnails of the defect region only; full photos are never kept)
@@ -227,6 +253,15 @@ def _snippet(match):
 
 def text_of(row):
     return " ".join(t for t in (row.get("description"), row.get("summary")) if isinstance(t, str) and t.strip())
+
+
+def home_signals(home):
+    """The description's tags: from its text, or, for a home known only from the listing seed (no text), the tags the
+    seed carried (engine.live_listings.seed_signals)."""
+    text = text_of(home)
+    if text or not isinstance(home.get("signals"), dict):
+        return text_signals(text)
+    return {str(k): v for k, v in home["signals"].items() if isinstance(k, str) and k in _SIGNAL_RE}
 
 
 def text_signals(text):
@@ -505,14 +540,18 @@ def load_listings(root, city):
     """
     root = Path(root)
     merged = _read_json(root / city / "listings.json")
+    if _rows_of(merged):
+        from .live_listings import public_view
+        merged = public_view(merged, city)   # a public build leaves out sources the publish switch withholds
     snapshots = [merged] if _rows_of(merged) else (
         [_read_json(root / city / "new-listings.json")] +
-        [_read_json(p) for p in sorted((root / "sources").glob(f"*/{city}/new-listings.json"))])
+        [_read_json(p) for p in sorted((root / "sources").glob(f"*/{city}/new-listings.json"))
+         if not publishing.withheld(p.parts[-3], city)])
     homes, by_url = [], {}
     by_address = {}
     for snap in snapshots:
         for row in _rows_of(snap):
-            if not isinstance(row, dict) or not row.get("url"):
+            if not isinstance(row, dict) or not row.get("url") or (snap is not merged and publishing.row_withheld(row, city)):
                 continue
             urls = _urls_of(row)
             key = normalize_address(row.get("address"), city)
@@ -562,6 +601,9 @@ def infer_type(row, city):
     if re.search(r"\bsingle[- ]family\b|\brow ?home\b|\browhouse\b|\btownhouse\b|\btownhome\b|\btwin\b|\bdetached\b|\bbungalow\b|\bcolonial\b|\bcape cod\b", text):
         return "Single family"
     return None
+
+
+TOWN_NAMED_AREAS = ("alameda",)   # areas named by town (and ZIP code): a shared ZIP is resolved by the listing's town
 
 
 class AreaIndex:
@@ -651,6 +693,14 @@ class AreaIndex:
                 return best, "coordinates-centroid", [a["name"] for a in candidates], None
         if len(candidates) == 1:
             return candidates[0], "zip-unique", [candidates[0]["name"]], None
+        # a ZIP code shared by areas named by their town ("Oakland 94611", "Piedmont"): the listing's own town decides
+        town = re.search(r",\s*([^,\d]+?),\s*[A-Z]{2}\s+\d{5}", row.get("address") or "")
+        if town and len(candidates) > 1 and self.city in TOWN_NAMED_AREAS:
+            # by the area key ("Oakland 94611|"): the shown name may be a neighbourhood's ("Rockridge · Oakland")
+            named = [a for a in candidates if re.fullmatch(re.escape(town[1].strip()) + r"(?: \d{5})?",
+                                                           str(a.get("key") or a.get("name") or "").split("|")[0], re.I)]
+            if len(named) == 1:
+                return named[0], "zip-town", [a["name"] for a in candidates], None
         if candidates:
             return max(candidates, key=lambda a: a.get("sales12") or 0), "zip-shared", [a["name"] for a in candidates], None
         return None, "none", [], None
@@ -888,6 +938,11 @@ class UsageLimit(RuntimeError):
 
 class BackendUnavailable(RuntimeError):
     """No usable CLI or login; photo tagging is skipped."""
+
+
+def _not_held(url):
+    """The publisher fallback for capped places: there is none, a photo not in the hold is not read."""
+    raise ValueError("photo not held; capped places are tagged from held photos only")
 
 
 def choose_photos(photos, k):
@@ -2454,6 +2509,29 @@ def needs_retag(record):
     return None
 
 
+def capped_ready(hold, city, url, subject, k, old=None):
+    """Capped places: every chosen photo is held; or every one not held is gone at its host (404/410, never asked
+    again) and at least MIN_PHOTOS are held (for a re-tag of an ``old`` record: more than it looked at)."""
+    if hold is None:
+        return False
+    held, settled = hold.settled(city, url, [subject["photos"][i] for i in choose_photos(subject["photos"], k)])
+    want = len(choose_photos(subject["photos"], k))
+    return held == want or (settled and held >= MIN_PHOTOS and (old is None or held > len(old.get("positions") or [])))
+
+
+def needs_full_retag(record, subject, k):
+    """Capped places only: why a record made under the mistaken 6-photo cap (2026-12-03) is tagged once more at the
+    full count, or None. Every record made since carries ``photosPerListing`` (the photos-per-listing it was made
+    with), so a record is eligible at most once, and never when it already looked at every photo it would now."""
+    if not record or record.get("photosPerListing") is not None:
+        return None
+    seen = len(record.get("positions") or [])
+    want = len(choose_photos(subject.get("photos") or [], k))
+    if seen <= CAPPED_SHORT_PHOTOS and want > seen:
+        return f"re-tag: looked at {seen} photos, now {want}"
+    return None
+
+
 RETAG_BELOW = "listing-tags-v4"   # entries from earlier prompts are re-tagged after everything new; later ones are kept
 
 
@@ -3059,7 +3137,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                  codex=None, codex_share=0.0, listings_root=None, cards=None, slow_limit=SLOW_LIMIT,
                  budget_5h=BUDGET_5H_USD, budget_7d=BUDGET_7D_USD, force_mode=None, hold=None, max_minutes=0,
                  check_limit=CHECK_PER_RUN):
-    """Text signals for every listing; photo tags and defect crops (Philadelphia only) through ``backend``.
+    """Text signals for every listing; photo tags and defect crops (PHOTO_CITIES only) through ``backend``.
 
     Returns (document, report). Unless dry_run, writes ``<root>/<city>/listing-tags.json``, the photo-tag cache
     ``<cache_dir>/<city>.json`` and crops in ``<cache_dir>/crops/<city>/`` (copied to ``<root>/analysis/crops/<city>/``
@@ -3078,6 +3156,19 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
     cache_path = cache_dir / f"{city}.json"
     crop_store, site_crops = cache_dir / "crops" / city, root / "analysis" / "crops" / city
     cache = (_read_json(cache_path) or {}).get("results", {})
+    dropped = []
+    if publishing.withheld_sources(city):
+        # a public build: records whose listing or photos came from a withheld source are dropped (and, when the
+        # store is written, removed from it, their crops with them; apply_retention deletes unreferenced crops)
+        dropped = [u for u, r in cache.items() if publishing.row_withheld(r, city)]
+        for u in dropped:
+            for name in _strip_crops(cache.pop(u)):
+                for folder in (crop_store, site_crops):
+                    if crop_name_ok(name) and Path(folder, name).is_file():
+                        Path(folder, name).unlink()
+        if dropped:
+            log(f"{city}: {len(dropped)} analysis records from withheld sources left out of this public build")
+    capped = city in CAPPED_CITIES
     docs = {h["url"]: (normalize_address(h.get("address"), city) or h["url"], text_of(h)) for h in homes if text_of(h)}
     desc = description_stats(docs)
 
@@ -3123,13 +3214,19 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             chosen = assign_backend(home["url"], codex_share if (codex is not None or dry_run) else 0)
             model_for = backend_model(backends[chosen]) if backends.get(chosen) else model
             old = stored_record(cache, home, by_key)
+            full = needs_full_retag(old, subject, k) if capped and not requested else None
+            if capped and not requested and old and not full:
+                continue   # capped places: a listing is tagged once, never re-tagged, so its photos are never re-read
+            if capped and not dry_run and not capped_ready(hold, city, home["url"], subject, k, old if full else None):
+                continue   # capped places: tagged only from photos already held, never from the publisher
             current = record_valid(old, subject) and old.get("model", model) in (model, model_for)
             retag = needs_retag(old) if current and cropper is not None else None   # no crops here: no use
+            retag = full or retag
             if not requested and current and _version(old.get("promptVersion")) >= _version(RETAG_BELOW) and not retag:
                 continue  # already tagged (v4+ has room ids; v5 only adds the optional item); --url re-tags on request
             if not requested and current and mode == "slow":
                 continue  # slow mode never spends usage on re-tagging
-            if not requested and current:
+            if not requested and (current or full):
                 # still valid under its older prompt version, or findings withheld: re-tagged after everything new
                 tier, rank, reason = 4, 0, retag or f"re-tag: tagged with {old.get('promptVersion') or 'an older prompt'}"
             else:
@@ -3142,7 +3239,10 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 (tier, rank), reason = slow[0], "slow mode: " + slow[1]
             queue.append((tier, rank, home, subject, reason, chosen))
         queue.sort(key=lambda q: q[2].get("date") or "", reverse=True)   # newest first within a tier
-        queue.sort(key=lambda q: (q[0], q[1]))
+        if not capped:   # capped places: newest first, nothing else (the one-time re-tags after every new listing)
+            queue.sort(key=lambda q: (q[0], q[1]))
+        else:
+            queue.sort(key=lambda q: q[0] == 4)
         started, over = clock_start, None
         for tier, rank, home, subject, reason, chosen in queue:
             # Runs may be uncapped (large --limit): the guards are the clock and the plan usage the CLI reports.
@@ -3171,7 +3271,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             log(f"{city}: [{len(report['planned'])}] {home.get('address')} ({reason}; {chosen}; {needed} calls) ...")
             try:
                 # held photos first (engine/photo_hold.py), the publisher only for photos not held
-                home_loader = hold.loader(city, home["url"], loader) if hold is not None else loader
+                home_loader = hold.loader(city, home["url"], _not_held if capped else loader) if hold is not None else loader
                 # Codex has no locate or find pass: the Claude backend checks its photo references and crops
                 record = analyse_photos(subject, active, k, home_loader, crop_store, cropper, per_call, crop_confidence,
                                         checker=backends.get("claude") if chosen == "codex" else None)
@@ -3219,7 +3319,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             report["byBackend"][chosen] += 1
             model_used = backend_model(active)
             record.update(key=cache_key(subject, model_used), photoListingUrl=subject["photoListingUrl"], model=model_used,
-                          galleryCount=len(subject["photos"]), facts=home_facts(home, city),
+                          galleryCount=len(subject["photos"]), photosPerListing=k, facts=home_facts(home, city),
                           descriptionLabel=staging_label_text(text_of(home)) or "", promptVersion=PROMPT_VERSION, analysedAt=now.isoformat(),
                           signals=text_signals(text_of(home)))
             previous = stored_record(cache, home, by_key)
@@ -3254,7 +3354,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 break
 
     changed = False
-    if city in PHOTO_CITIES and backend is not None and not dry_run and cropper not in (None, "auto"):
+    if city in PHOTO_CITIES and not capped and backend is not None and not dry_run and cropper not in (None, "auto"):
         n = recut_small_crops(cache, homes, city, crop_store, cropper, hold, loader, log=log)
         report["recut"] = n
         changed |= bool(n)
@@ -3263,13 +3363,14 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
     if not dry_run:
         history_path = cache_dir / "tag-history" / f"{city}.jsonl" if history else None
         changed = apply_retention(cache, now.date(), crop_store, site_crops, history_path)
+        changed = changed or bool(publishing.withheld_sources(city) and dropped)
 
     listings, listed, by_key = [], set(), records_by_key(cache)
     for home in homes:
         item = {"url": home["url"], "urls": home.get("urls") or [home["url"]], "address": home.get("address"),
                 "date": home.get("date"), "price": home.get("price"), "source": home.get("source"),
                 "photoCount": len(home.get("photos") or []), "hasDescription": bool(text_of(home)),
-                "inSnapshot": True, "signals": text_signals(text_of(home)),
+                "inSnapshot": True, "signals": home_signals(home),
                 "description": desc.get(home["url"], {"words": 0}), "compare": areas.compare(home, city)}
         record = stored_record(cache, home, by_key)
         subject = photo_subject(home)
@@ -3307,13 +3408,15 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         "withheldFindings": dict(sorted(sum((Counter(r["photo"].get("withheld") or {}) for r in listings if "photo" in r),
                                             Counter()).items())),
     }
+    # a capped place shows photo results only once some exist (its image hosts may never allow a read)
+    tagging = city in PHOTO_CITIES and (not capped or any("photo" in r for r in listings))
     doc = {"city": city, "generatedAt": now.isoformat(), "promptVersion": PROMPT_VERSION,
-           "photoTagging": city in PHOTO_CITIES, "retentionDays": RETENTION_DAYS,
+           "photoTagging": tagging, "retentionDays": RETENTION_DAYS,
            "method": ("Text signals are phrase matches in the publisher's description. "
                       + (f"Photo tags come from an AI model looking at up to {k} listing photos; they describe visible "
                          "property condition only and can be wrong. Crops show only the detected defect, are kept "
                          f"for {RETENTION_DAYS} days from the list date, and link to the publisher's listing."
-                         if city in PHOTO_CITIES else "Photo analysis covers Philadelphia only for now.")),
+                         if tagging else "No listing photos have been analysed for this place.")),
            "summary": summary, "listings": listings}
     if not dry_run:
         if report["tagged"] or changed:
@@ -3331,7 +3434,7 @@ def _write(path, data):
 
 def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--city", choices=CITY_IDS, help="one city (photo tagging runs for Philadelphia only)")
+    parser.add_argument("--city", choices=CITY_IDS, help="one city (photo tagging runs for PHOTO_CITIES only)")
     parser.add_argument("--limit", type=int, default=None,
                         help="maximum listings photo-tagged per run (default 20); with --locate-points, crops asked (default all)")
     parser.add_argument("--max-calls", type=int, default=40, help="maximum `claude -p` calls per run")
@@ -3381,6 +3484,12 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
     parser.add_argument("--photo-fetch-limit", type=int, default=40, help="listings fetched per --fetch-photos run")
     parser.add_argument("--photo-fetch-mb", type=float, default=300, help="megabytes fetched per --fetch-photos run")
     parser.add_argument("--photo-hold-max-gb", type=float, default=2.0, help="size cap of the photo hold")
+    parser.add_argument("--capped-listings", type=int, default=CAPPED_LISTINGS_PER_RUN,
+                        help=f"capped places: listings queued per --fetch-photos run ({CAPPED_LISTINGS_PER_RUN}; a local "
+                             "seed may raise it, the gap between requests and the robots rules stay)")
+    parser.add_argument("--capped-host-cap", type=int, default=CAPPED_HOST_PHOTOS_PER_RUN,
+                        help=f"capped places: photos per image host per --fetch-photos run "
+                             f"({CAPPED_HOST_PHOTOS_PER_RUN}; 0 = no cap, for a local seed)")
     parser.add_argument("--purge-photo-hold", action="store_true", help="delete every held photo and exit")
     parser.add_argument("--locate-points", action="store_true",
                         help="backfill: ask for a point on every stored defect crop never asked; tag nothing, publish nothing")
@@ -3393,7 +3502,7 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
     if not 0 <= args.crop_confidence <= 1:
         parser.error("--crop-confidence must be in [0, 1]")
     if args.url and args.city and args.city not in PHOTO_CITIES:
-        parser.error("--url photo tagging is Philadelphia-only for now")
+        parser.error("--url photo tagging covers PHOTO_CITIES only")
     cities = [args.city] if args.city else CITY_IDS
     cache_dir = args.cache_dir or args.output / "analysis"
     hold = None if args.no_photo_hold else PhotoHold(args.photo_hold, int(args.photo_hold_max_gb * 1e9))
@@ -3407,16 +3516,28 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
         for city in sorted(PHOTO_CITIES & set(cities)):
             if not (args.output / city).is_dir() and not args.listings:
                 continue
-            _, plan = analyse_city(args.output, city, dry_run=True, model=args.model, limit=args.photo_fetch_limit,
+            capped = city in CAPPED_CITIES
+            fetch_limit = min(args.photo_fetch_limit, args.capped_listings) if capped else args.photo_fetch_limit
+            # planned past the fetch limit, so listings whose hosts are left alone do not take the run's places
+            _, plan = analyse_city(args.output, city, dry_run=True, model=args.model, limit=fetch_limit + 400,
                                    max_calls=10 ** 6, k=args.k, per_call=args.per_call, cache_dir=args.cache_dir,
                                    listings_root=args.listings, cards=load_cards(args.cards) if args.cards else None,
                                    slow_limit=args.slow_limit, budget_5h=args.budget_5h_usd, budget_7d=args.budget_7d_usd,
                                    force_mode=None if args.mode == "auto" else args.mode, log=lambda *_: None)
             if plan["mode"] == "stop":
                 print(f"{city}: photo tagging is cooling down ({plan['modeReason']}); fetching anyway for the next run")
-            got = hold.fetch(city, plan["planned"], loader=download_image, shrink=load_shrinker(),
-                             listing_limit=args.photo_fetch_limit, byte_budget=int(args.photo_fetch_mb * 1e6),
-                             log=lambda m: print(m, flush=True))
+            caps = (dict(strict_robots=True, host_gap=CAPPED_HOST_GAP, host_jitter=CAPPED_HOST_JITTER,
+                         host_cap=args.capped_host_cap or None) if capped else {})
+            got = hold.fetch(city, plan["planned"],
+                             # capped places: the hold spaces requests itself, the downloader adds no pause of its own
+                             loader=(lambda u: download_image(u, pause=lambda _s: None)) if capped else download_image,
+                             shrink=load_shrinker(), listing_limit=fetch_limit, byte_budget=int(args.photo_fetch_mb * 1e6),
+                             log=lambda m: print(m, flush=True), **caps)
+            if capped:
+                print(f"{city}: refusals {got.get('refusals') or 'none'}", flush=True)
+                print(f"{city}: photo requests by host {got['hostRequests'] or 'none'}; robots.txt requests "
+                      f"{got['robotsRequests']}; hosts left alone for their robots.txt {got['robotsRefused'] or 'none'}; "
+                      f"hosts at the per-run cap {got['capReached'] or 'none'}", flush=True)
             homes = load_listings(args.listings or args.output, city)
             expired = hold.expire(city, {h["url"]: h.get("date") for h in homes})
             st = hold.status()
@@ -3475,7 +3596,7 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
             print(f"{city}: removed {n} crops and {held} held photo sets; crops will not be re-created")
         args.no_photos = True  # refresh listing-tags.json (and the site's crop copies) without tagging anything
     if args.city and args.city not in PHOTO_CITIES and not args.no_photos:
-        print(f"{args.city}: photo tagging is Philadelphia-only for now; writing text signals only.")
+        print(f"{args.city}: no photo tagging here; writing text signals only.")
     backend = None if (args.no_photos or args.dry_run) else make_backend(model=args.model, effort=args.effort,
                                                                          output=args.claude_output)
     for city in cities:

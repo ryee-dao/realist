@@ -43,6 +43,8 @@ export type SourceKind = 'for_sale' | 'sold' | 'rent'
 export interface ListingSource {
   code: string
   kind: SourceKind
+  /** the city it reads for (one entry per source, kind and city); missing in the older one-card format */
+  city?: string
   status: 'up' | 'down' | 'paused'
   reason: 'refused' | 'failing' | 'no recent read' | null
   since: string | null

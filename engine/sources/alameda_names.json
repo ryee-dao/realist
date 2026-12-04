@@ -1,0 +1,1062 @@
+{
+ "generated": "2026-12-04",
+ "rule": {
+  "oneShare": 0.5,
+  "twoShare": 0.5,
+  "secondMin": 0.15,
+  "cellDegrees": 0.001,
+  "unique": "county-wide; the area holding most of the neighbourhood's residential land keeps it",
+  "largest": "no majority: the two largest neighbourhoods still unused (each at least 5% of the area; none named like a town unless nothing else is left), given out largest holding first",
+  "town": "a town's only area: the town",
+  "compass": "a town without outlines: its areas told apart by the compass point between the centres of their residential land (two), or their order along the axis they spread furthest on (three)",
+  "edge": "an area under 5% of its town's residential land, or left with no neighbourhood: its compass point from the town's centre",
+  "noZip": "no shown name holds a ZIP code; the ZIP is shown beside the name"
+ },
+ "basis": "share of the area's residential land: cells of about 110 m holding at least one residential parcel held (sold or revalued 2019 on), each cell split evenly among its parcels",
+ "sources": {
+  "Oakland": {
+   "publisher": "City of Oakland (Oakland open data)",
+   "page": "https://data.oaklandca.gov/d/sb4q-6bkc",
+   "licence": ""
+  },
+  "Berkeley": {
+   "publisher": "City of Berkeley, Office of Economic Development (ArcGIS Online)",
+   "page": "https://www.arcgis.com/home/item.html?id=2fc0cbb3524c4814b54d00725f5278db",
+   "licence": ""
+  },
+  "Fremont": {
+   "publisher": "City of Fremont, GIS Division (ArcGIS Online)",
+   "page": "https://services2.arcgis.com/AVso4yDITKsybTJg/arcgis/rest/services/Community_Plan_Areas/FeatureServer",
+   "licence": "City of Fremont Open Data"
+  },
+  "Hayward": {
+   "publisher": "City of Hayward (ArcGIS Online)",
+   "page": "https://services3.arcgis.com/VRO5V8PH7DzSE6AU/arcgis/rest/services/City_Council_Adopted_Neighborhoods/FeatureServer",
+   "licence": "For Public Use"
+  },
+  "San Leandro": {
+   "publisher": "City of San Leandro (ArcGIS Online)",
+   "page": "https://www.arcgis.com/home/item.html?id=02e5edcbcabf47528db42e4cca5ce0e6",
+   "licence": ""
+  }
+ },
+ "areas": {
+  "Alameda 94501": {
+   "label": "Alameda Island",
+   "rule": "compass",
+   "located": 3501,
+   "note": "owner 2026-12-04: the main island; 94502 is Bay Farm Island",
+   "byHand": true
+  },
+  "Alameda 94502": {
+   "label": "Bay Farm Island · Alameda",
+   "rule": "compass",
+   "located": 1012,
+   "note": "owner 2026-12-04: ZIP 94502 is Bay Farm Island",
+   "byHand": true
+  },
+  "Albany": {
+   "label": "Albany",
+   "rule": "town",
+   "located": 948
+  },
+  "Ashland": {
+   "label": "Ashland",
+   "rule": "town",
+   "located": 782
+  },
+  "Berkeley 94609": {
+   "label": "South edge of Berkeley",
+   "rule": "edge",
+   "named": [],
+   "parts": [
+    [
+     "South Berkeley",
+     100
+    ]
+   ],
+   "outside": 0,
+   "located": 2
+  },
+  "Berkeley 94618": {
+   "label": "Southeast edge of Berkeley",
+   "rule": "edge",
+   "named": [],
+   "parts": [
+    [
+     "Claremont",
+     100
+    ]
+   ],
+   "outside": 0,
+   "located": 7
+  },
+  "Berkeley 94702": {
+   "label": "Central Berkeley · Berkeley",
+   "rule": "largest",
+   "named": [
+    "Central Berkeley"
+   ],
+   "parts": [
+    [
+     "South Berkeley",
+     36
+    ],
+    [
+     "Central Berkeley",
+     27
+    ],
+    [
+     "Westbrae",
+     18
+    ]
+   ],
+   "outside": 0,
+   "located": 977
+  },
+  "Berkeley 94703": {
+   "label": "South Berkeley · Berkeley",
+   "rule": "largest",
+   "named": [
+    "South Berkeley"
+   ],
+   "parts": [
+    [
+     "South Berkeley",
+     48
+    ],
+    [
+     "Central Berkeley",
+     24
+    ],
+    [
+     "North Berkeley",
+     12
+    ]
+   ],
+   "outside": 0,
+   "located": 837
+  },
+  "Berkeley 94704": {
+   "label": "Le Conte · Berkeley",
+   "rule": "largest",
+   "named": [
+    "Le Conte"
+   ],
+   "parts": [
+    [
+     "Le Conte",
+     24
+    ],
+    [
+     "Elmwood District",
+     20
+    ],
+    [
+     "Panoramic Hill",
+     19
+    ],
+    [
+     "Southside",
+     8
+    ]
+   ],
+   "outside": 0,
+   "located": 285,
+   "note": "owner 2026-12-04 (most accurate): its largest neighbourhood by share",
+   "byHand": true
+  },
+  "Berkeley 94705": {
+   "label": "Elmwood District · Berkeley",
+   "rule": "largest",
+   "named": [
+    "Elmwood District"
+   ],
+   "parts": [
+    [
+     "Elmwood District",
+     48
+    ],
+    [
+     "Claremont",
+     28
+    ],
+    [
+     "Le Conte",
+     16
+    ]
+   ],
+   "outside": 0,
+   "located": 583,
+   "note": "owner 2026-12-04 (most accurate): its largest neighbourhood by share; Le Conte names 94704",
+   "byHand": true
+  },
+  "Berkeley 94706": {
+   "label": "Westbrae · Berkeley",
+   "rule": "majority",
+   "named": [
+    "Westbrae"
+   ],
+   "parts": [
+    [
+     "Westbrae",
+     91
+    ],
+    [
+     "Northbrae",
+     9
+    ]
+   ],
+   "outside": 0,
+   "located": 73
+  },
+  "Berkeley 94707": {
+   "label": "Thousand Oaks & Northbrae · Berkeley",
+   "rule": "largest",
+   "named": [
+    "Thousand Oaks",
+    "Northbrae"
+   ],
+   "parts": [
+    [
+     "Thousand Oaks",
+     35
+    ],
+    [
+     "Berkeley Hills",
+     27
+    ],
+    [
+     "Northbrae",
+     18
+    ]
+   ],
+   "outside": 0,
+   "located": 600
+  },
+  "Berkeley 94708": {
+   "label": "Berkeley Hills · Berkeley",
+   "rule": "majority",
+   "named": [
+    "Berkeley Hills"
+   ],
+   "parts": [
+    [
+     "Berkeley Hills",
+     71
+    ],
+    [
+     "Terrace View",
+     18
+    ],
+    [
+     "Cragmont",
+     7
+    ]
+   ],
+   "outside": 0,
+   "located": 736
+  },
+  "Berkeley 94709": {
+   "label": "North Berkeley & Northside · Berkeley",
+   "rule": "majority",
+   "named": [
+    "North Berkeley",
+    "Northside"
+   ],
+   "parts": [
+    [
+     "North Berkeley",
+     44
+    ],
+    [
+     "Northside",
+     30
+    ],
+    [
+     "Live Oak",
+     21
+    ]
+   ],
+   "outside": 0,
+   "located": 335
+  },
+  "Berkeley 94710": {
+   "label": "Southwest Berkeley · Berkeley",
+   "rule": "majority",
+   "named": [
+    "Southwest Berkeley"
+   ],
+   "parts": [
+    [
+     "Southwest Berkeley",
+     51
+    ],
+    [
+     "Northwest Berkeley",
+     45
+    ],
+    [
+     "4th St.",
+     4
+    ]
+   ],
+   "outside": 0,
+   "located": 339
+  },
+  "Castro Valley 94541": {
+   "label": "South edge of Castro Valley",
+   "rule": "edge",
+   "located": 14
+  },
+  "Castro Valley 94542": {
+   "label": "Southeast edge of Castro Valley",
+   "rule": "edge",
+   "located": 4
+  },
+  "Castro Valley 94546": {
+   "label": "Central Castro Valley",
+   "rule": "compass",
+   "located": 2818
+  },
+  "Castro Valley 94552": {
+   "label": "East Castro Valley",
+   "rule": "compass",
+   "located": 933
+  },
+  "Castro Valley 94578": {
+   "label": "West Castro Valley",
+   "rule": "compass",
+   "located": 444
+  },
+  "Cherryland": {
+   "label": "Cherryland",
+   "rule": "town",
+   "located": 470
+  },
+  "Dublin 94568": {
+   "label": "Dublin",
+   "rule": "town",
+   "located": 6236
+  },
+  "Emeryville": {
+   "label": "Emeryville",
+   "rule": "town",
+   "located": 909
+  },
+  "Fairview": {
+   "label": "Fairview",
+   "rule": "town",
+   "located": 771
+  },
+  "Fremont 94536": {
+   "label": "Centerville · Fremont",
+   "rule": "majority",
+   "named": [
+    "Centerville"
+   ],
+   "parts": [
+    [
+     "Centerville",
+     67
+    ],
+    [
+     "Niles",
+     22
+    ],
+    [
+     "Central",
+     11
+    ]
+   ],
+   "outside": 0,
+   "located": 3985
+  },
+  "Fremont 94538": {
+   "label": "Irvington · Fremont",
+   "rule": "majority",
+   "named": [
+    "Irvington"
+   ],
+   "parts": [
+    [
+     "Irvington",
+     85
+    ],
+    [
+     "Central",
+     11
+    ],
+    [
+     "South Fremont",
+     4
+    ]
+   ],
+   "outside": 0,
+   "located": 4008
+  },
+  "Fremont 94539": {
+   "label": "Mission San Jose · Fremont",
+   "rule": "majority",
+   "named": [
+    "Mission San Jose"
+   ],
+   "parts": [
+    [
+     "Mission San Jose",
+     69
+    ],
+    [
+     "Warm Springs",
+     26
+    ],
+    [
+     "Hill Area",
+     3
+    ]
+   ],
+   "outside": 0,
+   "located": 3568
+  },
+  "Fremont 94555": {
+   "label": "North Fremont · Fremont",
+   "rule": "majority",
+   "named": [
+    "North Fremont"
+   ],
+   "parts": [
+    [
+     "North Fremont",
+     100
+    ],
+    [
+     "Centerville",
+     0
+    ]
+   ],
+   "outside": 0,
+   "located": 1715
+  },
+  "Hayward 94541": {
+   "label": "Upper B Street & Longwood-Winton Grove · Hayward",
+   "rule": "largest",
+   "named": [
+    "Upper B Street",
+    "Longwood-Winton Grove"
+   ],
+   "parts": [
+    [
+     "Upper B Street",
+     24
+    ],
+    [
+     "Longwood-Winton Grove",
+     19
+    ],
+    [
+     "Burbank",
+     17
+    ]
+   ],
+   "outside": 9,
+   "located": 1561
+  },
+  "Hayward 94542": {
+   "label": "Hayward Highland · Hayward",
+   "rule": "majority",
+   "named": [
+    "Hayward Highland"
+   ],
+   "parts": [
+    [
+     "Hayward Highland",
+     67
+    ],
+    [
+     "Mission Foothills",
+     15
+    ],
+    [
+     "Mission-Garin",
+     1
+    ]
+   ],
+   "outside": 17,
+   "located": 1045
+  },
+  "Hayward 94544": {
+   "label": "Fairway Park & Tennyson-Alquire · Hayward",
+   "rule": "largest",
+   "named": [
+    "Fairway Park",
+    "Tennyson-Alquire"
+   ],
+   "parts": [
+    [
+     "Fairway Park",
+     19
+    ],
+    [
+     "Tennyson-Alquire",
+     19
+    ],
+    [
+     "Harder-Tennyson",
+     18
+    ]
+   ],
+   "outside": 0,
+   "located": 3456
+  },
+  "Hayward 94545": {
+   "label": "Glen Eden & Southgate · Hayward",
+   "rule": "majority",
+   "named": [
+    "Glen Eden",
+    "Southgate"
+   ],
+   "parts": [
+    [
+     "Glen Eden",
+     41
+    ],
+    [
+     "Southgate",
+     24
+    ],
+    [
+     "Mt. Eden",
+     22
+    ]
+   ],
+   "outside": 13,
+   "located": 1673
+  },
+  "Hayward 94546": {
+   "label": "North Hayward · Hayward",
+   "rule": "majority",
+   "named": [
+    "North Hayward"
+   ],
+   "parts": [
+    [
+     "North Hayward",
+     100
+    ]
+   ],
+   "outside": 0,
+   "located": 53
+  },
+  "Hayward 94552": {
+   "label": "Northeast edge of Hayward",
+   "rule": "edge",
+   "named": [],
+   "parts": [],
+   "outside": 100,
+   "located": 2
+  },
+  "Hayward Acres": {
+   "label": "Hayward Acres",
+   "rule": "town",
+   "located": 82
+  },
+  "Livermore 94550": {
+   "label": "South Livermore",
+   "rule": "compass",
+   "located": 4053
+  },
+  "Livermore 94551": {
+   "label": "North Livermore",
+   "rule": "compass",
+   "located": 3654
+  },
+  "Mountain House 95377": {
+   "label": "South Mountain House",
+   "rule": "compass",
+   "located": 2
+  },
+  "Mountain House 95391": {
+   "label": "North Mountain House",
+   "rule": "compass",
+   "located": 10
+  },
+  "Newark 94560": {
+   "label": "Newark",
+   "rule": "town",
+   "located": 4163
+  },
+  "Oakland 94601": {
+   "label": "Meadow Brook & Jefferson · Oakland",
+   "rule": "largest",
+   "named": [
+    "Meadow Brook",
+    "Jefferson"
+   ],
+   "parts": [
+    [
+     "Meadow Brook",
+     10
+    ],
+    [
+     "Fremont",
+     10
+    ],
+    [
+     "Jefferson",
+     10
+    ]
+   ],
+   "outside": 1,
+   "located": 1738
+  },
+  "Oakland 94602": {
+   "label": "Upper Dimond & Glenview · Oakland",
+   "rule": "largest",
+   "named": [
+    "Upper Dimond",
+    "Glenview"
+   ],
+   "parts": [
+    [
+     "Upper Dimond",
+     23
+    ],
+    [
+     "Glenview",
+     17
+    ],
+    [
+     "Oakmore",
+     14
+    ]
+   ],
+   "outside": 0,
+   "located": 2082
+  },
+  "Oakland 94603": {
+   "label": "Brookfield Village & North Stonehurst · Oakland",
+   "rule": "largest",
+   "named": [
+    "Brookfield Village",
+    "North Stonehurst"
+   ],
+   "parts": [
+    [
+     "Brookfield Village",
+     14
+    ],
+    [
+     "North Stonehurst",
+     11
+    ],
+    [
+     "Sobrante Park",
+     10
+    ]
+   ],
+   "outside": 2,
+   "located": 1710
+  },
+  "Oakland 94605": {
+   "label": "Sequoyah & Chabot Park · Oakland",
+   "rule": "largest",
+   "named": [
+    "Sequoyah",
+    "Chabot Park"
+   ],
+   "parts": [
+    [
+     "Sequoyah",
+     20
+    ],
+    [
+     "Chabot Park",
+     14
+    ],
+    [
+     "Millsmont",
+     10
+    ]
+   ],
+   "outside": 0,
+   "located": 3397
+  },
+  "Oakland 94606": {
+   "label": "Clinton & Rancho San Antonio · Oakland",
+   "rule": "largest",
+   "named": [
+    "Clinton",
+    "Rancho San Antonio"
+   ],
+   "parts": [
+    [
+     "Clinton",
+     23
+    ],
+    [
+     "Rancho San Antonio",
+     17
+    ],
+    [
+     "Cleveland Heights",
+     15
+    ]
+   ],
+   "outside": 1,
+   "located": 1016
+  },
+  "Oakland 94607": {
+   "label": "Prescott & Oak Center · Oakland",
+   "rule": "largest",
+   "named": [
+    "Prescott",
+    "Oak Center"
+   ],
+   "parts": [
+    [
+     "Prescott",
+     33
+    ],
+    [
+     "Oak Center",
+     16
+    ],
+    [
+     "McClymonds",
+     14
+    ]
+   ],
+   "outside": 0,
+   "located": 1711
+  },
+  "Oakland 94608": {
+   "label": "Santa Fe & Longfellow · Oakland",
+   "rule": "largest",
+   "named": [
+    "Santa Fe",
+    "Longfellow"
+   ],
+   "parts": [
+    [
+     "Santa Fe",
+     22
+    ],
+    [
+     "Longfellow",
+     19
+    ],
+    [
+     "Clawson",
+     13
+    ]
+   ],
+   "outside": 0,
+   "located": 1384
+  },
+  "Oakland 94609": {
+   "label": "Bushrod & Temescal · Oakland",
+   "rule": "majority",
+   "named": [
+    "Bushrod",
+    "Temescal"
+   ],
+   "parts": [
+    [
+     "Bushrod",
+     32
+    ],
+    [
+     "Temescal",
+     21
+    ],
+    [
+     "Fairview Park",
+     12
+    ]
+   ],
+   "outside": 0,
+   "located": 1160
+  },
+  "Oakland 94610": {
+   "label": "Trestle Glen & Lakeshore · Oakland",
+   "rule": "largest",
+   "named": [
+    "Trestle Glen",
+    "Lakeshore"
+   ],
+   "parts": [
+    [
+     "Trestle Glen",
+     23
+    ],
+    [
+     "Lakeshore",
+     18
+    ],
+    [
+     "Grand Lake",
+     17
+    ]
+   ],
+   "outside": 1,
+   "located": 1704
+  },
+  "Oakland 94611": {
+   "label": "Montclair & Piedmont Pines · Oakland",
+   "rule": "largest",
+   "named": [
+    "Montclair",
+    "Piedmont Pines"
+   ],
+   "parts": [
+    [
+     "Montclair",
+     22
+    ],
+    [
+     "Piedmont Pines",
+     20
+    ],
+    [
+     "Merriwood",
+     14
+    ]
+   ],
+   "outside": 4,
+   "located": 2775
+  },
+  "Oakland 94612": {
+   "label": "Northgate-Waverly & San Pablo Gateway · Oakland",
+   "rule": "largest",
+   "named": [
+    "Northgate-Waverly",
+    "San Pablo Gateway"
+   ],
+   "parts": [
+    [
+     "Northgate-Waverly",
+     21
+    ],
+    [
+     "San Pablo Gateway",
+     21
+    ],
+    [
+     "Hoover-Foster",
+     17
+    ]
+   ],
+   "outside": 0,
+   "located": 424
+  },
+  "Oakland 94618": {
+   "label": "Rockridge · Oakland",
+   "rule": "majority",
+   "named": [
+    "Rockridge"
+   ],
+   "parts": [
+    [
+     "Rockridge",
+     71
+    ],
+    [
+     "Shafter",
+     13
+    ],
+    [
+     "Fairview Park",
+     7
+    ]
+   ],
+   "outside": 0,
+   "located": 1428
+  },
+  "Oakland 94619": {
+   "label": "Redwood Heights & Maxwell Park · Oakland",
+   "rule": "largest",
+   "named": [
+    "Redwood Heights",
+    "Maxwell Park"
+   ],
+   "parts": [
+    [
+     "Redwood Heights",
+     29
+    ],
+    [
+     "Maxwell Park",
+     18
+    ],
+    [
+     "Skyline-Hillcrest Estates",
+     15
+    ]
+   ],
+   "outside": 0,
+   "located": 1855
+  },
+  "Oakland 94621": {
+   "label": "Webster & Arroyo Viejo · Oakland",
+   "rule": "largest",
+   "named": [
+    "Webster",
+    "Arroyo Viejo"
+   ],
+   "parts": [
+    [
+     "Webster",
+     16
+    ],
+    [
+     "Arroyo Viejo",
+     14
+    ],
+    [
+     "Seminary",
+     12
+    ]
+   ],
+   "outside": 0,
+   "located": 1360
+  },
+  "Oakland 94704": {
+   "label": "Panoramic Hill · Oakland",
+   "rule": "majority",
+   "named": [
+    "Panoramic Hill"
+   ],
+   "parts": [
+    [
+     "Panoramic Hill",
+     100
+    ]
+   ],
+   "outside": 0,
+   "located": 12
+  },
+  "Oakland 94705": {
+   "label": "Claremont · Oakland",
+   "rule": "majority",
+   "named": [
+    "Claremont"
+   ],
+   "parts": [
+    [
+     "Claremont",
+     90
+    ],
+    [
+     "Rockridge",
+     5
+    ],
+    [
+     "Fairview Park",
+     1
+    ]
+   ],
+   "outside": 3,
+   "located": 168
+  },
+  "Piedmont": {
+   "label": "Piedmont",
+   "rule": "town",
+   "located": 843
+  },
+  "Pleasanton 94566": {
+   "label": "Southeast Pleasanton",
+   "rule": "compass",
+   "located": 3182
+  },
+  "Pleasanton 94588": {
+   "label": "Northwest Pleasanton",
+   "rule": "compass",
+   "located": 2106
+  },
+  "San Leandro 94577": {
+   "label": "North Area & Eastshore - Davis St · San Leandro",
+   "rule": "largest",
+   "named": [
+    "North Area",
+    "Eastshore - Davis St"
+   ],
+   "parts": [
+    [
+     "North Area",
+     24
+    ],
+    [
+     "Eastshore - Davis St",
+     18
+    ],
+    [
+     "Downtown",
+     15
+    ]
+   ],
+   "outside": 0,
+   "located": 2454
+  },
+  "San Leandro 94578": {
+   "label": "Halcyon - Foothill · San Leandro",
+   "rule": "majority",
+   "named": [
+    "Halcyon - Foothill"
+   ],
+   "parts": [
+    [
+     "Halcyon - Foothill",
+     64
+    ],
+    [
+     "Floresta Gardens",
+     31
+    ],
+    [
+     "Downtown",
+     4
+    ]
+   ],
+   "outside": 2,
+   "located": 865
+  },
+  "San Leandro 94579": {
+   "label": "Washington Manor · San Leandro",
+   "rule": "majority",
+   "named": [
+    "Washington Manor"
+   ],
+   "parts": [
+    [
+     "Washington Manor",
+     76
+    ],
+    [
+     "Bonaire",
+     12
+    ],
+    [
+     "Heron Bay",
+     8
+    ]
+   ],
+   "outside": 0,
+   "located": 1033
+  },
+  "San Lorenzo": {
+   "label": "San Lorenzo",
+   "rule": "town",
+   "located": 1461
+  },
+  "Sunol": {
+   "label": "Sunol",
+   "rule": "town",
+   "located": 71
+  },
+  "Union City 94587": {
+   "label": "Union City",
+   "rule": "town",
+   "located": 2953
+  }
+ }
+}

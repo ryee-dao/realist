@@ -10,6 +10,8 @@ HOST = "https://www.trulia.com"
 DATE_ORDERED = True  # /new-listings/ pages run newest first
 MODES = ("for_sale", "rent", "sold")
 MODE_AWARE = True
+# The cities it is read for; never every city in pages.CITIES (the search URL is built from the city name).
+PATHS = {"philadelphia": "Philadelphia,PA", "nyc": "New_York,NY", "chicago": "Chicago,IL"}
 
 
 def search_url(city, number, mode="for_sale"):

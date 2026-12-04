@@ -139,3 +139,84 @@ class RobotsFile:
     def crawl_delay(self, agent):
         delays = [g["delay"] for g in self._groups(agent) if g["delay"] is not None]
         return max(delays) if delays else None
+
+
+# ---- the one exception to "an unreadable robots.txt means stay away" ---------------------------------------------
+# Owner's rule, 2026-12-03: when a host will not serve its robots.txt (it answers 4xx, e.g. 403), the engine may still
+# read PUBLIC GOVERNMENT DATA that an agency published for download there, and only in the folders listed here. Reason:
+# these hosts are shared file or map servers that answer every path outside the agency's own folder with 403,
+# robots.txt included; the agency links the data from its own site for anyone to download, and nothing tells crawlers
+# to stay away. Listing sites, brokerages and any other non-government host never get this exception: for them an
+# unreadable robots.txt means the engine does not read the host at all (engine/photo_hold.py and the listing readers
+# keep their own strict checks). A robots.txt that CAN be read is always obeyed, Crawl-delay included, on these hosts
+# too; a refusal of the data itself (401/403 on the data, an ArcGIS "not allowed") still stops the source.
+# Keyed on host, then on path prefix: ArcGIS Online (services*.arcgis.com) is shared by thousands of organisations,
+# each under its own first path segment (the organisation id), so the exception covers only the listed organisations'
+# folders; every path a source will request must fall under a listed prefix, or the host is treated as unlisted.
+# Organisation owners checked against ArcGIS Online's own metadata (item owners, portal records), 2026-12-03.
+GOVERNMENT_DATA_HOSTS = {
+    # Alameda County's ArcGIS Online organisation (items owned by AlamedaCounty.CA.US): the Assessor's transfer list,
+    # tax rolls and parcels; linked from the county's open-data portal data.acgov.org, whose own robots.txt is readable
+    # (and obeyed: 60-second Crawl-delay)
+    "services5.arcgis.com": {"/ROBnTHSNjoZ2Wm1P/": "Alameda County Assessor data (ArcGIS Online)"},
+    # the Berkeley Police Department's organisation (items owned by *_berkeleypd accounts): its case file with
+    # locations, item 9e26f43ad0474496bf3d1828a3d363b8 (engine/sources/alameda_incidents.py)
+    "services7.arcgis.com": {"/vIHhVXjE1ToSg0Fz/": "City of Berkeley Police data (ArcGIS Online)"},
+    # the San Francisco Assessor's roll spreadsheets, linked from www.sf.gov/resource--secured-property-tax-data
+    "media.api.sf.gov": {"/documents/": "San Francisco Assessor roll files (sf.gov media)"},
+}
+
+
+def _listed_as(exceptions, host, paths):
+    """The description of the listed folder every path falls under, or None (unlisted host, no paths, a path outside
+    the listed prefixes, or a path naming another host or climbing out with "..")."""
+    prefixes = exceptions.get(host)
+    if not prefixes or not paths:
+        return None
+    found = set()
+    for target in paths:
+        parts = urlsplit(target)
+        if parts.netloc and parts.netloc.lower() != host:
+            return None
+        path = unquote(parts.path or "/")
+        if ".." in path.split("/"):
+            return None
+        match = next((p for p in prefixes if path.startswith(p)), None)
+        if match is None:
+            return None
+        found.add(prefixes[match])
+    return "; ".join(sorted(found))
+
+
+def obey_robots(client, host, paths, agent, pace, log=None, exceptions=None):
+    """Read `host`'s robots.txt through the engine's client and apply it to `paths` before a source reads them.
+
+    Readable file: every path must be allowed for `agent`, and its Crawl-delay (if any) is honoured; one over
+    MAX_CRAWL_DELAY stops the source. Requests are spaced at least `pace` seconds apart either way.
+    Unreadable file: stops the source (FetchError), except when the answer is a 4xx other than 429 (the host will not
+    serve the file) and EVERY path is under a prefix listed for `host` in `exceptions` (default GOVERNMENT_DATA_HOSTS);
+    then the source goes ahead at `pace`. Pass the paths the source will really request. A 429, a 5xx or no answer
+    stops every source, listed or not."""
+    from .http import FetchError     # imported here: this module stays usable without the HTTP client
+    exceptions = GOVERNMENT_DATA_HOSTS if exceptions is None else exceptions
+    try:
+        text = client.get_bytes(f"https://{host}/robots.txt").decode("utf-8", "replace")
+    except FetchError as e:
+        code = re.search(r" returned (\d{3})", str(e))
+        status = int(code.group(1)) if code else None
+        listed = _listed_as(exceptions, host, paths)
+        if listed is None or status is None or not 400 <= status < 500 or status == 429:
+            raise
+        if log:
+            log(f"  robots.txt on {host}: HTTP {status}; public government data ({listed}), read at {pace:g}s a request")
+        client.slow_host(host, pace)
+        return None
+    robots = RobotsFile(text)
+    for path in paths:
+        if not robots.allowed(agent, path):
+            raise FetchError(f"robots.txt on {host} disallows {path}")
+    delay = robots.crawl_delay(agent)
+    if delay is not None and delay > MAX_CRAWL_DELAY:
+        raise FetchError(f"robots.txt on {host} asks for {delay}s between requests")
+    client.slow_host(host, max(pace, delay or 0))
+    return robots

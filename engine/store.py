@@ -37,7 +37,8 @@ class Store:
         if not os.path.exists(path):
             return {}
         with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-            return {row["id"]: row for row in csv.DictReader(f)}
+            # a month written before a column was added reads that column as blank (price_source: a recorded price)
+            return {row["id"]: {c: row.get(c) or "" for c in COLUMNS} for row in csv.DictReader(f)}
 
     def _write_month(self, city, month, rows):
         path = self._path(city, month)

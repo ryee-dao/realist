@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import './styles/nav.css'
 import { City, Index, Status, useData } from './lib/data'
 import { useRoute, useTheme } from './lib/hooks'
-import { monthLabel, pct, timeAgo, usd } from './lib/format'
+import { dateLabel, monthLabel, timeAgo } from './lib/format'
 import { site } from './site'
-import Sparkline from './charts/Sparkline'
+import RollNote from './components/RollNote'
+import CityBar from './components/CityBar'
 
 // Each page is its own chunk, fetched when it is first opened (DuckDB-WASM only ever loads from inside Explore).
 const PAGES = {
@@ -70,6 +71,9 @@ const MAIN = [['find', 'Find areas'], ['listings', 'New listings']]
 const RESEARCH = [['areas', 'Neighborhoods'], ['compare', 'Crime'], ['explore', 'Explore']]
 const DATA = [['market', 'Market'], ['sold', 'Sold prices'], ['drivers', 'Price drivers'], ['methods', 'Methods']]
 const LABEL: Record<string, string> = Object.fromEntries([...MAIN, ...RESEARCH, ...DATA, ['pipeline', 'Data Engine'], ['about', 'About']])
+
+/** Whole months from a date to today (how far a county's published sales run behind). */
+const monthsAgo = (d: string) => Math.max(0, Math.floor((Date.now() - Date.parse(d)) / (30.44 * 86400000)))
 
 export default function App() {
   const route = useRoute()
@@ -148,17 +152,7 @@ export default function App() {
         <Suspense fallback={index && <div className="loading">Loading market data…</div>}>
         {index && !global && city && (
           <>
-            <nav className="ticker" aria-label="City">
-              {cities.map((c) => (
-                <a key={c.id} href={`#/${c.id}/${page}`} className={c.id === city.id ? 'on' : ''} aria-current={c.id === city.id ? 'true' : undefined}
-                  title={`${c.name}: median sale price, last 12 months, and its change on the 12 months before`}>
-                  <small>{c.name}</small>
-                  {/* the 12-month median and its 12-month change: the figures Areas and Market use */}
-                  <b>{usd(c.kpi.median12)}<em>{c.kpi.median12YoY == null ? '' : `${c.kpi.median12YoY > 0 ? '▲' : '▼'} ${pct(Math.abs(c.kpi.median12YoY)).replace('+', '')}`}</em></b>
-                  <Sparkline values={c.spark} width={88} height={30} />
-                </a>
-              ))}
-            </nav>
+            <CityBar cities={cities} city={city} page={page} />
             <div className="page-head">
               <div>
                 {/* New listings puts its result count beside the heading, outside the h1 so the count arriving later does
@@ -166,8 +160,15 @@ export default function App() {
                 {page === 'listings' ? <div className="title-row"><h1>{city.name} {title}</h1></div> : <h1>{city.name} {title}</h1>}
                 {page === 'compare' ? <p className="muted">Police-recorded incidents</p>
                   : page !== 'listings' && <p className="muted">
-                  {city.rows.toLocaleString('en-US')} recorded home sales since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}
+                  {city.recordedFrom
+                    /* Alameda County: recorded prices from recordedFrom, estimated before it; the county's list runs months behind */
+                    ? <>{city.rows.toLocaleString('en-US')} home sales since {city.firstSale.slice(0, 4)} · ≈ tax-roll estimates before {monthLabel(city.recordedFrom.slice(0, 7))} · through {monthLabel(city.through)} · newest sale {dateLabel(city.latestSale)}, {monthsAgo(city.latestSale)} months ago</>
+                    : city.priceSource
+                    ? <>{city.rows.toLocaleString('en-US')} sales seen in tax records since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}{city.provisionalYear ? ` · ${city.provisionalYear} still provisional` : ''}</>
+                    : <>{city.rows.toLocaleString('en-US')} recorded home sales since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}</>}
                 </p>}
+                {/* San Francisco: the caution once per page, in a few words (engine/cities.py price_note in full) */}
+                {city.priceSource && page !== 'listings' && page !== 'compare' && <p className="muted roll-note">≈ <RollNote city={city} /></p>}
               </div>
             </div>
             {page === 'market' && <Market key={city.id} city={city} />}

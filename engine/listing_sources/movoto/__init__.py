@@ -4,6 +4,7 @@ from ..pages import CITIES, InactiveListing, day_at, facts, photo_urls, valid_pr
 NAME = "Movoto"
 HOST = "https://www.movoto.com"
 SLUGS = {"nyc": "new-york-ny", "chicago": "chicago-il", "philadelphia": "philadelphia-pa"}
+PATHS = SLUGS   # the cities it is read for; never every city in pages.CITIES
 NYC_COUNTIES = {"Bronx County", "Kings County", "New York County", "Queens County", "Richmond County"}
 IMAGE_PREFIX = "https://pi.movoto.com/p/"
 

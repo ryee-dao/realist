@@ -9,9 +9,9 @@ import os
 from collections import Counter, defaultdict
 
 from .cities import CITIES
-from .context import CRIME
+from .context import CRIME, zip_outline_path
 from .geo import Locator
-from .schema import CONDO, COOP, TYPES, to_float, to_int
+from .schema import CONDO, COOP, MULTI, ROLL_PRICE, TYPES, to_float, to_int
 from . import model, stats
 from . import rents as rentpic
 
@@ -89,6 +89,75 @@ def growth1_noise(now_prices, before_prices):
 def growth1_range(noise):
     """(low, high) published range, in %, around an area's 1-year change from its growth1_noise, or (None, None)."""
     return stats.change_range(noise[0], noise[1], GROWTH1_RANGE) if noise else (None, None)
+
+
+class PriceBasis:
+    """Which prices a change between periods rests on, in a city whose prices are recorded from one day (`switch`, a
+    month) and estimated from the tax roll before it (Alameda County: cfg mixed_prices).
+
+    A level (a median of one period) uses the prices the site shows for that period: estimates before the switch,
+    recorded prices from it. A CHANGE between periods compares like with like: both periods before the switch, or both
+    from it, use the shown prices; periods on different sides of it (or one that straddles it) use the tax-roll
+    estimates at both ends. Estimates and recorded prices differ by an amount that varies by area and price level
+    (estimates ran 13% low to 3% high by area where both exist, 2024-25; independent audit 2026-12), so a change from
+    an estimate to a recorded price mixes the two methods; no single correction removes that.
+
+    `estimates`: every estimated sale held, including those dated from the switch on (kept in the store, never shown as
+    sales, never counted in a shown count, median or list: only a change reads them). A change whose later period
+    runs past the newest estimate has no like-for-like basis and is not published (None).
+    Where `switch` is None (every other city) every change uses the shown prices."""
+
+    def __init__(self, switch=None, estimates=()):
+        self.switch = switch
+        self.est = list(estimates) if switch else []
+        self.est_last = max((r["month"] for r in self.est), default=None)
+        self._by_key, self._by_type, self._by_both = None, None, None
+
+    def _index(self):
+        if self._by_key is None:
+            self._by_key, self._by_type, self._by_both = defaultdict(list), defaultdict(list), defaultdict(list)
+            for r in self.est:
+                self._by_key[r["key"]].append(r)
+                self._by_type[r["type"]].append(r)
+                self._by_both[(r["key"], r["type"])].append(r)
+
+    def kind(self, *wins):
+        """"shown", "est" (estimates at every end) or None (no like-for-like basis) for a change between windows
+        (first month, last month)."""
+        if not self.switch:
+            return "shown"
+        sides = {"rec" if w[0] >= self.switch else "est" if w[1] < self.switch else "both" for w in wins}
+        if len(sides) == 1 and "both" not in sides:
+            return "shown"
+        if self.est_last and all(w[1] <= self.est_last for w in wins):
+            return "est"
+        return None
+
+    def counts_comparable(self, *wins):
+        """True where a change in the NUMBER of sales between the windows means something: both on one side. Counts
+        of estimated sales are not market volume (they include revaluations that were not sales, and miss some
+        sales: 2024 to 2025 they rose 2% where recorded sales fell 6%), so no count change spans the switch."""
+        return self.kind(*wins) == "shown"
+
+    def estimates(self, key=None, type=None):
+        """The estimated sales of one area and/or home type (all of them without either)."""
+        if key is None and type is None:
+            return self.est
+        self._index()
+        if key is not None and type is not None:
+            return self._by_both.get((key, type), [])
+        return self._by_key.get(key, []) if key is not None else self._by_type.get(type, [])
+
+    def pair(self, shown, wins, key=None, type=None):
+        """Rows of each window in `wins` for a change between them: the shown ones (`shown`, a list per window, already
+        cut to the windows) or the estimates; None where there is no like-for-like basis."""
+        how = self.kind(*wins)
+        if how == "shown":
+            return shown
+        if how is None:
+            return None
+        pool = self.estimates(key, type)
+        return [[r for r in pool if w[0] <= r["month"] <= w[1]] for w in wins]
 
 
 def quantile(sorted_values, q):
@@ -184,16 +253,46 @@ def load(store, city):
             "id": r["id"], "date": r["date"], "month": r["date"][:7], "price": price, "type": r["type"],
             "address": r["address"], "zip": r["zip"], "key": key, "sqft": sqft, "ppsf": ppsf,
             "yb": to_int(r["year_built"]), "beds": to_int(r["beds"]), "lat": lat, "lon": lon,
-            "assessed": to_int(r["assessed"]), "parcel": r["parcel"],
+            "assessed": to_int(r["assessed"]), "parcel": r["parcel"], "source": r.get("price_source") or "",
         })
+    # a city with recorded and inferred prices (Alameda County) measures one against the other on every stored row,
+    # before the record rules below drop the inferred ones the recorded ones cover (read by build_city)
+    load.price_check = cfg["price_check"](rows) if cfg.get("price_check") else None
+    stored = rows
     if cfg.get("prepare"):   # city-specific record rules (e.g. hand-over between two sources of the same sales)
         rows = cfg["prepare"](rows)
+    # the same city: every estimated sale held (area keys set by the record rules), for like-for-like changes across
+    # the day recorded prices begin (PriceBasis); never shown as sales
+    load.estimates = [r for r in stored if r["source"] == ROLL_PRICE] if cfg.get("mixed_prices") else []
+    del stored
     for r in rows:   # a parcel sold before keeps its known location
         if r["lat"] is None and r["parcel"] in coords:
             r["lat"], r["lon"] = coords[r["parcel"]]
     if cfg.get("boundaries") and os.path.exists(store.boundary_path(city)):
         place_in_boundaries(store, city, cfg, rows)
+    if cfg.get("zip_outlines") and os.path.exists(zip_outline_path(store, city)):
+        place_zips(store, city, cfg, rows)
     return rows
+
+
+def place_zips(store, city, cfg, rows):
+    """Give each sale with no ZIP code the ZIP whose official outline holds it (San Francisco: the roll has none), so
+    the ZIP-based rents, listings and buyer competition reach its areas. Cached per parcel like place_in_boundaries; a
+    point in no outline (the bay, an island the file leaves out) keeps no ZIP."""
+    cache = store.read_lookup(f"{city}_zip")
+    locator, added = None, 0
+    for r in rows:
+        if r["zip"] or r["lat"] is None:
+            continue
+        ref = r["parcel"] or f"{r['lat']},{r['lon']}"
+        hit = cache.get(ref)
+        if hit is None:
+            locator = locator or Locator(zip_outline_path(store, city), cfg["zip_outlines"]["name"])
+            hit = cache[ref] = {"zip": str(locator.find(r["lat"], r["lon"]) or "")}
+            added += 1
+        r["zip"] = hit["zip"]
+    if added:
+        store.write_lookup(f"{city}_zip", cache, ["zip"])
 
 
 def place_in_boundaries(store, city, cfg, rows):
@@ -227,7 +326,35 @@ MIN_RESIDENTS = 2000   # below this a per-resident rate says more about visitors
 # Fewest incidents behind a rate for its grade to show (below it the figure shows without a letter). Fixed per city
 # (owner decision on the 2026-11-30 audit; the values the pre-registered rule gave once, frozen because recomputing it
 # each build hangs on single areas and assumes plain chance noise). Violent incidents: 50 everywhere (site, grades.ts).
-PROPERTY_FLOOR = {"philadelphia": 150, "nyc": 75, "chicago": 20}
+PROPERTY_FLOOR = {"philadelphia": 150, "nyc": 75, "chicago": 20,
+                  # the same rule applied once to the latest window, 2026-12-03, re-applied the same day after the
+                  # move to ~100 m cells and supplement-only incidents (violent at 50 spans 3+ grades for 0% of areas;
+                  # property at 20 to 50 for 3% (1 of 33), at 75 for 0%; it was 20 on the ~500 m grid)
+                  "san-francisco": 75,
+                  # Alameda County (property only): the same rule (stats.grade_floor) applied once, 2026-12-03, to its
+                  # corrected areas (23 rated): every step from 20 up leaves 0% of areas spanning 3+ grades, so 20. (It
+                  # was 150, a fallback from before the correction, when no step met the benchmark.)
+                  "alameda": 20}
+# Months of unbroken rent-index history a ZIP needs before its index is used (cities listed only: applied everywhere it
+# would change 56 published areas' rents in New York, Philadelphia and Chicago). A new ZIP series is a handful of
+# listings: Alameda 94502 had 2 months ($5,250 against $2,845 tenants report). Without it the area's rent falls back to
+# what tenants report (the Census survey, rents.blend).
+RENT_MIN_MONTHS = {"alameda": 12, "san-francisco": 12}
+
+
+def thick_rents(city, rents):
+    """The rent-index lookup without ZIPs whose series is shorter than RENT_MIN_MONTHS[city]. A lookup written before
+    the history count was kept counts a ZIP with a year-ago figure as long enough, and one without as short."""
+    need = RENT_MIN_MONTHS.get(city)
+    if not need:
+        return rents
+
+    def months(r):
+        n = to_int(r.get("months"))
+        return n if n is not None else (13 if r.get("rent_prev") else 0)
+    return {z: r for z, r in rents.items() if months(r) >= need}
+
+
 NET_SHARE = 0.5        # the investors' "50% rule": about half of rent goes on taxes, insurance, repairs, vacancy and management
 
 # repeat-sales index
@@ -238,54 +365,67 @@ RS_MIN_PAIRS = 100          # FHFA-style minimums for publishing an area's index
 RS_MIN_HALF = 25
 
 
-def repeat_pairs(rows, through):
+def repeat_pairs(rows, through, switch=None, estimates=()):
     """Pairs of consecutive sales of the same home, as (period of first sale, period of second, log price ratio, area key).
 
     Periods are 12-month windows counted back from `through`, oldest first. Co-op sales are left out (the parcel is the
     whole building), as are parcels whose sales name more than one unit, sell too often, or sell twice within six
     months at different prices (several units recorded on one parcel).
+
+    `switch` (a month; Alameda County, PriceBasis): prices are recorded from it and estimated before it. Pairs whose
+    first sale is before it come from the tax-roll `estimates` alone (all of them, including those dated from the switch
+    on), so a pair spanning the switch compares two estimates; pairs with both sales from it come from the recorded
+    sales (`rows` from the switch on).
     """
     end = int(through[:4]) * 12 + int(through[5:7]) - 1
-    by_parcel = defaultdict(list)
-    first_month = None
-    for r in rows:
-        mi = int(r["month"][:4]) * 12 + int(r["month"][5:7]) - 1
-        if mi > end:
-            continue
-        first_month = mi if first_month is None else min(first_month, mi)
-        if r["parcel"] and r["type"] != COOP:
-            by_parcel[r["parcel"]].append((r["date"], mi, r["price"], r["key"], r["address"]))
+    index = lambda m: int(m[:4]) * 12 + int(m[5:7]) - 1      # noqa: E731
+
+    def by_parcel(source):
+        out = defaultdict(list)
+        for r in source:
+            mi = index(r["month"])
+            if mi <= end and r["parcel"] and r["type"] != COOP:
+                out[r["parcel"]].append((r["date"], mi, r["price"], r["key"], r["address"]))
+        return out
+
+    first_month = min((index(r["month"]) for r in rows if index(r["month"]) <= end), default=None)
     if first_month is None:
         return [], 0
     span = end - first_month + 1
     periods = span // 12 + (1 if span % 12 >= 6 else 0)   # keep an oldest part-year only if it has at least six months
+    if switch:
+        cut = index(switch)
+        sources = [(by_parcel(estimates), lambda a: a[1] < cut), (by_parcel(r for r in rows if r["month"] >= switch), None)]
+    else:
+        sources = [(by_parcel(rows), None)]
     pairs = []
-    for sales in by_parcel.values():
-        if len(sales) < 2:
-            continue
-        sales.sort()
-        clean = []
-        for s in sales:     # the same deed recorded twice, or re-recorded at the same price, is one sale
-            if clean and s[2] == clean[-1][2] and s[1] - clean[-1][1] <= 3:
+    for parcels, starts in sources:
+        for sales in parcels.values():
+            if len(sales) < 2:
                 continue
-            clean.append(s)
-        if len(clean) < 2 or len(clean) > RS_MAX_SALES:
-            continue
-        if len({_unit(s[4]) for s in clean}) > 1:
-            continue
-        if any(b[1] - a[1] < 6 for a, b in zip(clean, clean[1:])):
-            continue
-        for a, b in zip(clean, clean[1:]):
-            gap = b[1] - a[1]
-            if gap < RS_MIN_MONTHS:
+            sales.sort()
+            clean = []
+            for s in sales:     # the same deed recorded twice, or re-recorded at the same price, is one sale
+                if clean and s[2] == clean[-1][2] and s[1] - clean[-1][1] <= 3:
+                    continue
+                clean.append(s)
+            if len(clean) < 2 or len(clean) > RS_MAX_SALES:
                 continue
-            y = math.log(b[2] / a[2])
-            if abs(y) / (gap / 12) > RS_MAX_LOG_RATE:
+            if len({_unit(s[4]) for s in clean}) > 1:
                 continue
-            t1, t2 = periods - 1 - (end - a[1]) // 12, periods - 1 - (end - b[1]) // 12
-            if t1 < 0:
+            if any(b[1] - a[1] < 6 for a, b in zip(clean, clean[1:])):
                 continue
-            pairs.append((t1, t2, y, b[3]))
+            for a, b in zip(clean, clean[1:]):
+                gap = b[1] - a[1]
+                if gap < RS_MIN_MONTHS or (starts is not None and not starts(a)):
+                    continue
+                y = math.log(b[2] / a[2])
+                if abs(y) / (gap / 12) > RS_MAX_LOG_RATE:
+                    continue
+                t1, t2 = periods - 1 - (end - a[1]) // 12, periods - 1 - (end - b[1]) // 12
+                if t1 < 0:
+                    continue
+                pairs.append((t1, t2, y, b[3]))
     return pairs, periods
 
 
@@ -440,6 +580,8 @@ def make_catchment(store, city, areas, geo):
     cfg = CITIES[city]
     spec = cfg.get("outlines") or cfg.get("boundaries")
     path = store.boundary_path(city)
+    if cfg.get("places") and os.path.exists(places_path(store, city)):
+        return by_place(store, city, cfg, areas, geo)
     if spec and os.path.exists(path):
         locator = Locator(path, spec["name"])
         keys = [a["key"] for a in areas]
@@ -465,6 +607,56 @@ def make_catchment(store, city, areas, geo):
     return nearest
 
 
+def places_path(store, city):
+    return os.path.join(store.root, "_lookups", f"{city}_places.geojson")
+
+
+def zcta_path(store, city):
+    return os.path.join(store.root, "_lookups", f"{city}_zctas.geojson")
+
+
+def by_place(store, city, cfg, areas, geo):
+    """Catchments for areas that are pieces of several towns (Alameda County): a point counts only in the town whose
+    Census outline holds it, so no resident or incident is counted across a city line (each police department reports
+    its own city only). Within the town it counts in the area of the ZIP code whose outline (Census ZIP code tabulation
+    areas, context.harvest_places) holds it: "Oakland 94611|" covers the ZIP's ground inside Oakland, the same ground its
+    name, rents and listings describe. A point in a ZIP the town has no area for (a campus or industrial ZIP with no
+    sales), or with no ZIP outline held, counts in the town's nearest area. A point in no town's outline
+    (unincorporated land) or in a town with no area of its own (Sunol) counts in the nearest unincorporated area
+    (cfg["unincorporated"]), within reach of where that area's sales are, or nowhere."""
+    locator = Locator(places_path(store, city), cfg["places"]["name"])
+    zpath = zcta_path(store, city)
+    zips = Locator(zpath, cfg["places"].get("zip_name", "ZCTA5")) if os.path.exists(zpath) else None
+    town_of = cfg["area_town"]
+    uninc = set(cfg.get("unincorporated", ()))
+    by_town = defaultdict(list)
+    keys = set()
+    for a in areas:
+        g = geo[a["key"]]
+        keys.add(a["key"])
+        if g["centre"]:
+            by_town[town_of(a["key"])].append((a["key"], g))
+    loose = [x for t in uninc for x in by_town.get(t, [])]
+
+    def nearest(point):
+        place = locator.find(point[0], point[1])
+        if zips is not None and place in by_town and len(by_town[place]) > 1:
+            z = zips.find(point[0], point[1])
+            if z and f"{place} {z}|" in keys:
+                return f"{place} {z}|"
+        pool, capped = (by_town[place], False) if place in by_town else (loose, True)
+        best, best_d = None, 1e9
+        for key, g in pool:
+            d = km(point, g["centre"])
+            if d < best_d:
+                best, best_d = key, d
+        if best and capped and best_d > max(1.0, 1.6 * geo[best]["radius"]):
+            return None
+        return best
+    nearest.kind = "places and ZIP outlines" if zips is not None else "places"
+    return nearest
+
+
 def rent_zip_share(zips, zip_sales):
     """The area's own share of the sales in the ZIP codes its rent comes from, weighted as the rent is (by the area's
     sales per ZIP), in %. A ZIP-wide rent says little about an area that holds a small part of its ZIP."""
@@ -472,6 +664,33 @@ def rent_zip_share(zips, zip_sales):
     if not total:
         return None
     return round(sum(n / total * n / zip_sales[z] for z, n in zips.items() if zip_sales.get(z)) * 100)
+
+
+def town_of_key(city, key):
+    """The town an area lies in, by its key (cities.py "area_town"), or None where areas are not split by town."""
+    fn = CITIES[city].get("area_town")
+    return fn(key) if fn else None
+
+
+def incident_cover(city):
+    """key -> True where the city's incident data covers the area: every area, unless the data covers only some towns
+    (CRIME[city]["covers"]: Alameda County's Oakland, Berkeley and the Sheriff's unincorporated communities)."""
+    towns = CRIME.get(city, {}).get("covers")
+    if not towns:
+        return lambda key: True
+    towns = set(towns)
+    return lambda key: town_of_key(city, key) in towns
+
+
+def price_year(cfg, rows):
+    """The calendar year a yield's rent is taken from where it must match the prices' year (cfg "yield_rent_year":
+    "price"): the year of the 12 months of sales behind the area figures, when they are one calendar year; else None
+    (no yield rather than a mismatched one)."""
+    if cfg.get("yield_rent_year") != "price" or not rows:
+        return None
+    months = {r["month"] for r in rows}
+    years = {m[:4] for m in months}
+    return int(years.pop()) if len(years) == 1 else None
 
 
 def expected_count(residents, rate):
@@ -507,7 +726,7 @@ def add_context(store, city, areas, geo, last12, city_median):
             else:
                 tally[key]["change_cur"] += int(c["violent_cur"]) + int(c["property_cur"])
                 tally[key]["change_prev"] += int(c["violent_prev"]) + int(c["property_prev"])
-    rents = store.read_lookup(f"{city}_rents")
+    rents = thick_rents(city, store.read_lookup(f"{city}_rents"))
 
     def rent_for(zips):
         """Zillow's asking rent for an area, weighted by where its recent sales are, and its change on a year."""
@@ -537,7 +756,23 @@ def add_context(store, city, areas, geo, last12, city_median):
         return {"asking": asking, "yoy": yoy, "paid": paid, "hud": rentpic.hud_rents(zips, safmr) if safmr else None,
                 "pic": rentpic.blend(asking, paid, factor, average=CITIES[city].get("average_rents", True))}
 
-    def put_rent(target, pic, median):
+    cfg = CITIES[city]
+    # rent yield on or off for the city (cities.py "rent_yield"); where the prices are of a past year ("yield_rent_year":
+    # "price", San Francisco) the yield divides that calendar year's rent by that year's prices, never today's rent
+    yield_on = cfg.get("rent_yield", True)
+    yield_year = price_year(cfg, last12) if yield_on else None
+
+    def year_picture(zips, tract_share, year):
+        """The rent picture as it stood in calendar `year`: Zillow's yearly average asking rent, and the Census
+        figure moved to that year by Zillow's own change between the two years."""
+        asking = rentpic.asking_in(zips, rents_zori, year)
+        if asking is None:      # no asking rent for that year: no yield (a tenants' survey alone runs far below market)
+            return None
+        paid = rentpic.paid_rent(tract_share, tracts) if tract_share else None
+        factor = rentpic.year_factor(zips, rents_zori, paid["year"], year) if paid else None
+        return rentpic.blend(asking, paid, factor, average=cfg.get("average_rents", True))
+
+    def put_rent(target, pic, median, then=None):
         b = pic["pic"]
         target["rent"] = b["rent"] if b else None
         target["rentAsking"], target["rentYoY"], target["rentPaid"] = pic["asking"], pic["yoy"], pic["paid"]
@@ -545,8 +780,11 @@ def add_context(store, city, areas, geo, last12, city_median):
         target["rentBasis"] = b["basis"] if b else None
         target["rentLow"], target["rentHigh"] = (b["low"], b["high"]) if b else (None, None)
         target["rentDisagree"] = b["disagree"] if b else None
-        y = (lambda r: round(r * 12 / median * 100, 1) if r and median else None)
-        target["yield"] = y(target["rent"])
+        y = (lambda r: round(r * 12 / median * 100, 1) if r and median and yield_on else None)
+        if yield_year:          # the yield's rent is the prices' year's (then), shown with its year
+            target["yieldRent"], target["yieldYear"] = (then["rent"] if then else None), yield_year
+            b = then
+        target["yield"] = y(b["rent"]) if b else None
         target["yieldLow"], target["yieldHigh"] = (y(b["low"]), y(b["high"])) if b and b["low"] != b["high"] else (None, None)
 
     rents_zori = rents
@@ -554,11 +792,16 @@ def add_context(store, city, areas, geo, last12, city_median):
     attention = store.read_lookup(f"{city}_attention")
     zip_sales = Counter(r["zip"] for r in last12 if r["zip"])
     add_context.nearest = nearest
-    rated = [a for a in areas if crime and tally[a["key"]]["pop"] >= MIN_RESIDENTS]
-    swing = CRIME[city]["swing"]
+    # incident data may cover only some towns (Alameda County: CRIME[city]["covers"]); areas elsewhere get no incident
+    # figure and stay out of every incident total, rate and shrink target (they are not "zero")
+    covered = incident_cover(city)
+    rated = [a for a in areas if crime and covered(a["key"]) and tally[a["key"]]["pop"] >= MIN_RESIDENTS]
+    swing = CRIME.get(city, {}).get("swing")      # None: no incident data held for the city (nothing is rated)
     # Small catchments give noisy rates: shrink each toward the rate across all rated areas (global empirical Bayes)
     shrunk, overall = {}, {}
-    for kind in ("violent", "property"):          # both per resident
+    # a city whose data give no usable violent count (Alameda County: CRIME[city]["violent"] empty) rates property only
+    kinds = ("violent", "property") if CRIME.get(city, {}).get("violent", True) else ("property",)
+    for kind in kinds:                            # both per resident
         counts = [tally[a["key"]][f"{kind}_cur"] for a in rated]
         pops = [tally[a["key"]]["pop"] for a in rated]
         est, overall[kind], _, _ = stats.eb_rates(counts, pops)
@@ -572,7 +815,12 @@ def add_context(store, city, areas, geo, last12, city_median):
         t = tally[a["key"]]
         ok = a["key"] in rated_keys
         a["residents"] = t["pop"] or None
+        if crime and not covered(a["key"]):
+            a["incidentData"] = False      # the town publishes no open incident data (not a count of zero)
         for kind in ("violent", "property"):
+            if kind not in kinds:
+                a[f"{kind}Rate"] = a[f"{kind}Raw"] = a[f"{kind}Count"] = a[f"{kind}Expected"] = None
+                continue
             seen = ok and t[f"{kind}_cur"] > 0      # no incident placed in the area on the year: no rate (N/A), not a shrunk guess
             a[f"{kind}Rate"] = round(shrunk[kind][a["key"]] * 1000, 1) if seen else None
             a[f"{kind}Raw"] = round(t[f"{kind}_cur"] / t["pop"] * 1000, 1) if seen else None
@@ -589,7 +837,8 @@ def add_context(store, city, areas, geo, last12, city_median):
             a["crimeChangeFewest"] = min(t["change_cur"], t["change_prev"])           # the thinner year, for "only N incidents"
         else:
             a["crimeTrend"], a["crimeYoY"], a["crimeChange"], a["crimeChangeFewest"] = None, None, None, None
-        put_rent(a, rent_picture(geo[a["key"]]["zips"], shares.get(a["key"])), a.get("yieldPrice"))
+        put_rent(a, rent_picture(geo[a["key"]]["zips"], shares.get(a["key"])), a.get("yieldPrice"),
+                 year_picture(geo[a["key"]]["zips"], shares.get(a["key"]), yield_year) if yield_year else None)
         a["netYield"] = round(a["yield"] * NET_SHARE, 1) if a["yield"] is not None else None
         crime_areas += ok
         rent_areas += a["rent"] is not None
@@ -616,20 +865,24 @@ def add_context(store, city, areas, geo, last12, city_median):
     city_listings = listing_figures(zip_sales, listings)
     if city_listings:
         city_listings["series"] = listing_series(zip_sales, listings)
-    pop =sum(t["pop"] for t in tally.values())
+    pop = sum(t["pop"] for t in tally.values())
+    # incident totals and the rate across the city: covered areas only (their residents and their incidents)
+    cov = {k: t for k, t in tally.items() if covered(k)}
+    cov_pop = sum(t["pop"] for t in cov.values())
     city_share = Counter()        # every tract, counted with the share of it inside some area's catchment
     for sh in shares.values():
         city_share.update(sh)
     city_pic = {**yield_basis(last12)}
-    put_rent(city_pic, rent_picture(zip_sales, dict(city_share)), city_pic["yieldPrice"])
+    put_rent(city_pic, rent_picture(zip_sales, dict(city_share)), city_pic["yieldPrice"],
+             year_picture(zip_sales, dict(city_share), yield_year) if yield_year else None)
     if not city_pic["rentHud"] and "metro" in safmr:       # no ZIP-level FMRs (New York): the metro-wide one, labelled so
         m = safmr["metro"]
         beds = {str(i): int(m[f"b{i}"]) for i in range(5) if m.get(f"b{i}")}
         city_pic["rentHud"] = {"year": m.get("year") or None, "beds": beds, "metroWide": True} if beds else None
     state = store.read_state().get(city, {})
     # the city as a whole: shown when beyond chance alone (the areas' usual swing is a spread between areas)
-    city_trend, city_yoy = stats.swing_trend(sum(t["change_cur"] for t in tally.values()),
-                                             sum(t["change_prev"] for t in tally.values()), 0.0) if crime else (None, None)
+    city_trend, city_yoy = stats.swing_trend(sum(t["change_cur"] for t in cov.values()),
+                                             sum(t["change_prev"] for t in cov.values()), 0.0) if crime else (None, None)
     return {
         "crimeAreas": crime_areas, "rentAreas": rent_areas, "residents": pop or None,
         "crimeThrough": state.get("crime_through") if crime else None,
@@ -637,11 +890,19 @@ def add_context(store, city, areas, geo, last12, city_median):
         # the latest months are still filling in)
         "crimeChangeThrough": (state.get("crime_change_through") if lagged else state.get("crime_through")) if crime else None,
         "catchments": nearest.kind,
-        "violentRate": round(sum(t["violent_cur"] for t in tally.values()) / pop * 1000, 1) if pop and crime else None,
-        "propertyRate": round(sum(t["property_cur"] for t in tally.values()) / pop * 1000, 1) if pop and crime else None,
+        "violentRate": round(sum(t["violent_cur"] for t in cov.values()) / cov_pop * 1000, 1) if cov_pop and crime and "violent" in kinds else None,
+        # a short label beside every violent figure where the open file leaves some reports out (San Francisco)
+        **({"violentNote": CRIME[city]["violent_note"]} if crime and "violent" in kinds and CRIME.get(city, {}).get("violent_note") else {}),
+        "propertyRate": round(sum(t["property_cur"] for t in cov.values()) / cov_pop * 1000, 1) if cov_pop and crime else None,
         "propertyMin": property_floor if crime else None,
         "crimeYoY": city_yoy, "crimeTrend": city_trend,
-        "crimeChange": stats.raw_change(sum(t["change_cur"] for t in tally.values()), sum(t["change_prev"] for t in tally.values())) if crime else None,
+        "crimeChange": stats.raw_change(sum(t["change_cur"] for t in cov.values()), sum(t["change_prev"] for t in cov.values())) if crime else None,
+        # where incident data covers only some towns: which (the rest show "no open incident data") and their residents
+        **({"incidentTowns": CRIME[city]["covers"], "incidentResidents": cov_pop or None,
+            "incidentNone": sorted({town_of_key(city, a["key"]) for a in areas if not covered(a["key"])})}
+           if crime and CRIME.get(city, {}).get("covers") else {}),
+        **({"yieldOff": True} if not yield_on else {}),
+        **({"yieldYear": yield_year} if yield_year else {}),
         **city_pic, "rentMonth": next(iter(rents_zori.values()))["month"] if rents_zori else None,
         "attentionMonth": next(iter(attention.values()))["month"] if attention else None,
         "attentionAreas": sum(1 for a in areas if a["buyerCompetition"]),
@@ -711,6 +972,19 @@ def window_stats(rows):
     }
 
 
+def hide_provisional(t, months, year):
+    """Blank one home type's price figures (series points and headline levels) for months in a provisional `year`;
+    its sale counts stay."""
+    for i, m in enumerate(months):
+        if m[:4] >= year:
+            for k in ("median", "p25", "p75", "ppsf"):
+                t["series"][k][i] = None
+    if months and months[-1][:4] >= year:
+        for k in ("median", "medianYoY", "ppsf", "ppsfYoY", "median12", "ppsf12", "median12YoY"):
+            t["kpi"][k] = None
+        t["hist"]["counts"] = [0] * len(t["hist"]["counts"])
+
+
 def build_city(store, city, out_dir):
     cfg = CITIES[city]
     rows = load(store, city)
@@ -730,6 +1004,19 @@ def build_city(store, city, out_dir):
     cur3, prev3 = (shift(through, -2), through), (shift(through, -14), shift(through, -12))
     cur12, prev12 = (shift(through, -11), through), (shift(through, -23), shift(through, -12))
     old12 = (shift(through, -71), shift(through, -60))
+    # a city whose counts are not market volume (San Francisco: sales seen in the tax roll) publishes no change in the
+    # number of sales; one whose newest sale year is provisional publishes no area-level counts or multi-family medians
+    # for it (the 12-month window then lies in that year)
+    no_volume = bool(cfg.get("counts_not_volume"))
+    # Alameda County: prices are recorded from this day on and inferred from the tax roll before it
+    recorded_from = min((r["date"] for r in rows if r["source"] != ROLL_PRICE), default=None) if cfg.get("mixed_prices") else None
+    provisional = latest[:4] if cfg.get("provisional_newest_year") else None
+    # Alameda County: the day the county last updated its transfer list, the snapshot the newest sales come from
+    list_as_of = cfg["list_as_of"](store.read_state().get(city, {})) if cfg.get("list_as_of") else None
+    counts_hidden = provisional is not None and cur12[1][:4] >= provisional
+    # every change between two periods compares like with like (PriceBasis): across the day recorded prices begin,
+    # tax-roll estimates at both ends
+    pb = PriceBasis(recorded_from[:7] if recorded_from else None, load.estimates if recorded_from else ())
 
     def within(r, win):
         return win[0] <= r["month"] <= win[1]
@@ -753,9 +1040,15 @@ def build_city(store, city, out_dir):
             series["p25"].append(round(quantile(prices, 0.25)) if ok else None)
             series["p75"].append(round(quantile(prices, 0.75)) if ok else None)
             series["ppsf"].append(round(quantile(ppsf, 0.5)) if len(ppsf) >= MIN_N else None)
-        now3, was3 = window_stats([r for r in subset if within(r, cur3)]), window_stats([r for r in subset if within(r, prev3)])
+        tkey = None if label == ALL else label
+        rows3 = [[r for r in subset if within(r, w)] for w in (cur3, prev3)]
         last12 = [r for r in subset if within(r, cur12)]
-        now12, was12 = window_stats(last12), window_stats([r for r in subset if within(r, prev12)])
+        rows12 = [last12, [r for r in subset if within(r, prev12)]]
+        now3, now12 = window_stats(rows3[0]), window_stats(last12)
+        # the changes: like with like (basis); None where there is none
+        c3, c12 = pb.pair(rows3, (cur3, prev3), type=tkey), pb.pair(rows12, (cur12, prev12), type=tkey)
+        a3, was3 = (window_stats(c3[0]), window_stats(c3[1])) if c3 else ({"n": 0}, {"n": 0})
+        a12, was12 = (window_stats(c12[0]), window_stats(c12[1])) if c12 else ({"n": 0}, {"n": 0})
         prices12 = sorted(r["price"] for r in last12)
         step = nice_step((quantile(prices12, 0.95) or 1) / 14)
         edges = [step * i for i in range(16)]
@@ -766,15 +1059,25 @@ def build_city(store, city, out_dir):
             "series": series,
             "kpi": {
                 # a year-on-year figure needs enough sales on both sides to mean anything
-                "median": now3["median"], "medianYoY": pct_change(now3["median"], was3["median"]) if min(now3["n"], was3["n"]) >= 30 else None,
-                "ppsf": now3["ppsf"], "ppsfYoY": pct_change(now3["ppsf"], was3["ppsf"]) if min(now3["n"], was3["n"]) >= 30 else None,
-                "sales12": now12["n"], "salesYoY": pct_change(now12["n"], was12["n"]),
+                "median": now3["median"], "medianYoY": pct_change(a3["median"], was3["median"]) if min(a3["n"], was3["n"]) >= 30 else None,
+                "ppsf": now3["ppsf"], "ppsfYoY": pct_change(a3["ppsf"], was3["ppsf"]) if min(a3["n"], was3["n"]) >= 30 else None,
+                "sales12": now12["n"], "salesYoY": pct_change(a12["n"], was12["n"]) if pb.counts_comparable(cur12, prev12) else None,
                 "median12": now12["median"], "ppsf12": now12["ppsf"],
                 # the 12-month median against the 12 months before: the figure the Areas and Market area views use
-                "median12YoY": pct_change(now12["median"], was12["median"]) if min(now12["n"], was12["n"]) >= 30 else None,
+                "median12YoY": pct_change(a12["median"], was12["median"]) if min(a12["n"], was12["n"]) >= 30 else None,
             },
             "hist": {"edges": edges, "counts": hist},
         }
+        if no_volume:
+            overview_types[label]["kpi"]["salesYoY"] = None
+        if provisional and label == MULTI:
+            hide_provisional(overview_types[label], months, provisional)
+        if recorded_from and label != ALL and cfg.get("estimated_types") is not None and label not in cfg["estimated_types"]:
+            # Alameda County condos: their estimates ran too low, so their own series starts at recorded prices
+            for i, m in enumerate(months):
+                if m < recorded_from[:7]:
+                    for k in ("median", "p25", "p75", "ppsf"):
+                        overview_types[label]["series"][k][i] = None
 
     # ---- areas ----
     by_area = defaultdict(list)
@@ -785,7 +1088,8 @@ def build_city(store, city, out_dir):
     # only quarters fully inside the complete range
     quarters = [q for q in quarters if shift(f"{q[:4]}-{int(q[-1]) * 3:02d}", 0) <= through]
     # ---- repeat sales: pairs built once for the city, then grouped by area ----
-    pairs, periods = repeat_pairs(rows, through)
+    # (a pair spanning the day recorded prices begin compares two tax-roll estimates: repeat_pairs, PriceBasis)
+    pairs, periods = repeat_pairs(rows, through, pb.switch, pb.est)
     pairs_by_area = defaultdict(list)
     for p in pairs:
         if p[3]:
@@ -806,8 +1110,14 @@ def build_city(store, city, out_dir):
         if len(last12) < AREA_MIN_SALES:
             continue
         prev_rows = [r for r in group if within(r, prev12)]
-        now12, was12 = window_stats(last12), window_stats(prev_rows)
+        now12 = window_stats(last12)
         old_rows = [r for r in group if within(r, old12)]
+        # the changes, like with like (PriceBasis): the area's 1-year and 5-year windows, or None
+        c1 = pb.pair([last12, prev_rows], (cur12, prev12), key=key)
+        c5 = pb.pair([last12, old_rows], (cur12, old12), key=key)
+        n1, b1 = c1 if c1 else ([], [])
+        n5, b5 = c5 if c5 else ([], [])
+        a12, was12 = window_stats(n1), window_stats(b1)
         by_q = defaultdict(list)
         for r in group:
             by_q[quarter(r["month"])].append(r["price"])
@@ -823,12 +1133,14 @@ def build_city(store, city, out_dir):
         geo[key] = {"centre": centre, "radius": max(0.6, quantile(spread, 0.9) or 0), "zips": Counter(r["zip"] for r in last12 if r["zip"])}
         area_index[key] = len(areas)
         low, high = stats.median_ci(sorted(r["price"] for r in last12)) if now12["median"] is not None else (None, None)
-        median_yoy = pct_change(now12["median"], was12["median"]) if min(now12["n"], was12["n"]) >= YOY_MIN_SALES else None
-        g1_noise[key] = growth1_noise([r["price"] for r in last12], [r["price"] for r in prev_rows]) if median_yoy is not None else None
+        median_yoy = pct_change(a12["median"], was12["median"]) if min(a12["n"], was12["n"]) >= YOY_MIN_SALES else None
+        g1_noise[key] = growth1_noise([r["price"] for r in n1], [r["price"] for r in b1]) if median_yoy is not None else None
         yoy_low, yoy_high = growth1_range(g1_noise[key])
-        g1_samples[key] = ([r["price"] for r in last12], [r["price"] for r in prev_rows])
-        g5_samples[key] = ([r["price"] for r in last12], [r["price"] for r in old_rows])
-        g5_fields, g5_noise[key] = growth5([r["price"] for r in last12], [r["price"] for r in old_rows])
+        if c1:
+            g1_samples[key] = ([r["price"] for r in n1], [r["price"] for r in b1])
+        if c5:
+            g5_samples[key] = ([r["price"] for r in n5], [r["price"] for r in b5])
+        g5_fields, g5_noise[key] = growth5([r["price"] for r in n5], [r["price"] for r in b5])
         change5y = g5_fields["change5y"]
         area_pairs = pairs_by_area.get(key, [])
         g1, g5, _, _ = repeat_growth(area_pairs, periods) if len(area_pairs) >= RS_MIN_PAIRS else (None, None, None, None)
@@ -839,14 +1151,15 @@ def build_city(store, city, out_dir):
             "key": key, "name": name, "group": sub,
             "lat": round(median([r["lat"] for r in located]), 4) if located else None,
             "lon": round(median([r["lon"] for r in located]), 4) if located else None,
-            "sales12": now12["n"], "salesYoY": pct_change(now12["n"], was12["n"]) if was12["n"] >= 10 else None,
+            "sales12": now12["n"],
+            "salesYoY": pct_change(a12["n"], was12["n"]) if was12["n"] >= 10 and not no_volume and pb.counts_comparable(cur12, prev12) else None,
             "median12": now12["median"],
             "medianLow": low, "medianHigh": high,
             "medianYoY": median_yoy, "medianYoYLow": yoy_low, "medianYoYHigh": yoy_high,
             # sales in the thinner of the two 12-month windows behind each change (the site's "only N sales" line)
             # sales in the thinner window, also where the change is too thin to publish ("Only N sales")
-            "change1ySales": min(len(last12), len(prev_rows)),
-            "change5ySales": min(len(last12), len(old_rows)),
+            "change1ySales": min(len(n1), len(b1)) if c1 else None,
+            "change5ySales": min(len(n5), len(b5)) if c5 else None,
             "ppsf12": now12["ppsf"],
             **g5_fields,   # change5y, change5yLow, change5yHigh; change5yWeight and change1yWeight are set below, once all areas are in
             # same-home figures, shown beside the median changes where enough homes sold twice (never ranked)
@@ -860,6 +1173,9 @@ def build_city(store, city, out_dir):
             "topTypeSharePrev": round(prev_mix[top_type] / len(prev_rows) * 100) if prev_rows else None,
             **yield_basis(last12),
             "quarterly": [round(median(by_q[q])) if len(by_q.get(q, [])) >= MIN_N else None for q in quarters],
+            # Alameda County: the neighbourhood shares behind a name like "Rockridge · Oakland" (% of the area's residential land)
+            **({"nameParts": cfg["area_name_parts"][key.split("|")[0]]}
+               if key.split("|")[0] in cfg.get("area_name_parts", {}) else {}),
         })
     # both changes weighted one way: each area's bootstrap noise against the real spread from half-samples; the
     # 1-year change is graded and weightable in Find areas, never in the tier or a forecast
@@ -867,14 +1183,18 @@ def build_city(store, city, out_dir):
     growth1_spread = growth5_weights(areas, g1_noise, field="medianYoY", weight_field="change1yWeight", samples=g1_samples)
     context = add_context(store, city, areas, geo, [r for r in rows if within(r, cur12)], overview_types[ALL]["kpi"]["median12"])
     from . import price_why   # imported here: it builds on this module's helpers
-    price_why.describe(city, areas, [r for r in rows if r["key"] and within(r, cur12)], [r for r in rows if r["key"] and within(r, prev12)])
+    why = pb.pair([[r for r in rows if r["key"] and within(r, w)] for w in (cur12, prev12)], (cur12, prev12))
+    if why and pb.kind(cur12, prev12) == "est":
+        why = [[r for r in w if r["key"]] for w in why]
+    price_why.describe(city, areas, *(why or ([], [])))
     areas.sort(key=lambda a: -a["sales12"])
     area_index = {a["key"]: i for i, a in enumerate(areas)}
 
     # ---- recent individual sales ----
     cutoff = (dt.date.fromisoformat(latest) - dt.timedelta(days=RECENT_DAYS)).isoformat()
     recent = [r for r in rows if r["date"] >= cutoff][-RECENT_CAP:][::-1]
-    cols = {k: [] for k in ("date", "price", "type", "address", "zip", "area", "sqft", "yb", "beds", "lat", "lon", "vs", "basis", "ratio")}
+    cols = {k: [] for k in ("date", "price", "type", "address", "zip", "area", "sqft", "yb", "beds", "lat", "lon", "vs", "basis", "ratio",
+                            "inferred")}
     for r in recent:
         ref = area_medians.get((r["key"], r["type"]))
         vs = basis = None
@@ -896,20 +1216,38 @@ def build_city(store, city, out_dir):
         cols["vs"].append(vs)
         cols["basis"].append(basis)
         cols["ratio"].append(round(r["price"] / r["assessed"] * 100) if r["assessed"] and r["assessed"] >= 10000 else None)
+        cols["inferred"].append(1 if r.get("source") == ROLL_PRICE else 0)    # 1: price inferred from the tax roll
+    if not any(cols["inferred"]):
+        del cols["inferred"]
     if not any(v is not None for v in cols["ratio"]):
         del cols["ratio"]
     if not any(v is not None for v in cols["beds"]):
         del cols["beds"]
 
     os.makedirs(os.path.join(out_dir, city), exist_ok=True)
-    meta = {"city": city, "name": cfg["name"], "through": through, "latestSale": latest}
+    meta = {"city": city, "name": cfg["name"], "through": through, "latestSale": latest,
+            **({"priceSource": cfg["price_source"]} if cfg.get("price_source") else {}),
+            # every file of a city with inferred prices says so in words, beside priceSource
+            **({"priceNote": cfg["price_note"]} if cfg.get("price_note") else {}),
+            # the newest sale year, still filling in (San Francisco: late sales come with the next roll)
+            **({"provisionalYear": int(provisional)} if provisional else {}),
+            # prices recorded from this day, inferred from the tax roll (≈) before it; counts are market volume only
+            # from it on
+            **({"recordedFrom": recorded_from} if recorded_from else {}),
+            **({"listAsOf": list_as_of} if list_as_of else {})}
     _dump(os.path.join(out_dir, city, "overview.json"),
           {**meta, "months": months, "typeOrder": [ALL] + present, "types": overview_types, "repeatIndex": repeat_index,
            "listings": context.pop("listings", None)})
     # citywide price growth to set beside each area's, by both methods so an area is compared like with like
-    all12, all_prev12, all_old12 = (window_stats([r for r in rows if within(r, w)]) for w in (cur12, prev12, old12))
+    city_rows = {w: [r for r in rows if within(r, w)] for w in (cur12, prev12, old12)}
+    city_c1 = pb.pair([city_rows[cur12], city_rows[prev12]], (cur12, prev12))
+    city_c5 = pb.pair([city_rows[cur12], city_rows[old12]], (cur12, old12))
+    del city_rows
+
+    def city_change(c):
+        return pct_change(*(window_stats(w)["median"] for w in c)) if c else None
     city_growth = {"repeat1": city_g1, "repeat5": city_g5,
-                   "median1": pct_change(all12["median"], all_prev12["median"]), "median5": pct_change(all12["median"], all_old12["median"]),
+                   "median1": city_change(city_c1), "median5": city_change(city_c5),
                    # real spread of the areas' 5-year changes (sd of the log change, noise taken out): behind change5yWeight
                    "spread5": growth5_spread,
                    # the same for the 1-year change in median (behind change1yWeight)
@@ -918,10 +1256,30 @@ def build_city(store, city, out_dir):
     _dump(os.path.join(out_dir, city, "sales.json"),
           {**meta, "from": recent[-1]["date"] if recent else None, "typeNames": TYPES, "count": len(recent), "columns": cols})
     from . import area_trends   # imported here: it builds on this module's helpers
-    _dump(os.path.join(out_dir, city, "area-series.json"), {**meta, **area_trends.area_series(rows, areas, months, through)})
-    _dump(os.path.join(out_dir, city, "sold.json"), {**meta, **area_trends.sold_summary(rows, areas, through)})
+    _dump(os.path.join(out_dir, city, "area-series.json"),
+          {**meta, **area_trends.area_series(rows, areas, months, through, no_volume=no_volume, counts_hidden=counts_hidden,
+                                             basis=pb)})
+    _dump(os.path.join(out_dir, city, "sold.json"),
+          {**meta, **area_trends.sold_summary(rows, areas, through, no_volume=no_volume, counts_hidden=counts_hidden,
+                                              basis=pb)})
 
-    write_query_files(out_dir, city, cfg, rows, areas, meta)
+    write_query_files(out_dir, city, cfg, rows, areas, meta, counts_hidden=counts_hidden)
+    # San Francisco: homes sold since the newest roll the prices come from (sources/sf_newer_roll.py): counted, and a
+    # few priced one by one; never part of the figures above
+    newer = None
+    if cfg.get("newer_roll"):
+        newer = cfg["newer_roll"](store, store.read_state().get(city, {}), {a["key"].split("|")[0]: a["key"] for a in areas},
+                                  dt.date.today().isoformat())
+        path = os.path.join(out_dir, city, "newer-roll.json")
+        if newer:
+            _dump(path, {**meta, **newer})
+        elif os.path.exists(path):
+            os.remove(path)
+    check = load.price_check     # Alameda County: inferred against recorded prices where both exist (sources/alameda.py)
+    if check:
+        names = area_display_names(cfg, {a["key"][1] for a in check["byArea"]})
+        _dump(os.path.join(out_dir, city, "price-check.json"),
+              {**meta, **check, "byArea": [{**a, "key": [a["key"][0], names.get(a["key"][1], a["key"][1])]} for a in check["byArea"]]})
 
     _dump(os.path.join(out_dir, city, "grid.json"), {**meta, "cell": 0.005, "crimeThrough": context["crimeThrough"],
                                                       "columns": build_grid(store, city, rows, shift(through, -23), add_context.nearest, area_index)})
@@ -939,6 +1297,14 @@ def build_city(store, city, out_dir):
     spark = overview_types[ALL]["series"]["median"][-36:]
     return {
         "city": city, "rows": len(rows), "firstSale": rows[0]["date"], "latestSale": latest, "through": through,
+        **({"provisionalYear": int(provisional)} if provisional else {}),
+        **({"recordedFrom": recorded_from} if recorded_from else {}),
+        **({"listAsOf": list_as_of} if list_as_of else {}),
+        # index.json carries the summary; the per-area table is in <city>/price-check.json
+        **({"priceCheck": {k: v for k, v in check.items() if k != "byArea"}} if check else {}),
+        # San Francisco: the newer roll's counts in brief (the rest in <city>/newer-roll.json)
+        **({"newerRoll": {"lienYear": newer["lienYear"], "pending": newer["pending"]["total"], "pendingSince": newer["pendingSince"],
+                          "datesThrough": newer["datesThrough"], "priced": newer["priced"]["count"]}} if newer else {}),
         "areas": len(areas), "kpi": all_kpi, "spark": spark, "context": context, "byMonth": recent_months,
         "coverage": {
             "zip": round(sum(1 for r in last12 if r["zip"]) / n12 * 100, 1),
@@ -950,7 +1316,9 @@ def build_city(store, city, out_dir):
 
 
 # ---- query files for the in-browser SQL page (Explore) ----
-QUERY_COLUMNS = ["date", "price", "type", "address", "zip", "area", "sqft", "year_built", "beds", "lat", "lon", "assessed", "parcel"]
+# price_source: "recorded" (deeds, sales files) or "tax roll" (inferred from the assessor's roll: San Francisco)
+QUERY_COLUMNS = ["date", "price", "type", "address", "zip", "area", "sqft", "year_built", "beds", "lat", "lon", "assessed", "parcel",
+                 "price_source"]
 AREA_COLUMNS = ["area", "area_group", "sales_12m", "median_12m", "median_12m_low", "median_12m_high", "median_yoy_pct",
                 "median_yoy_low", "median_yoy_high", "ppsf_12m", "median_5y_pct", "same_home_1y_pct", "same_home_5y_pct", "top_type",
                 "rent", "rent_asking", "rent_paid_survey", "rent_paid_today", "gross_yield_pct", "under_50k_pct", "lat", "lon"]
@@ -985,7 +1353,7 @@ def _write_csv_gz(path, columns, rows):
 # column types for both the Parquet export and the browser's read_csv; keep in step with web/src/lib/querySchema.ts
 QUERY_TYPES = {"date": "DATE", "price": "INTEGER", "type": "VARCHAR", "address": "VARCHAR", "zip": "VARCHAR", "area": "VARCHAR",
                "sqft": "INTEGER", "year_built": "INTEGER", "beds": "INTEGER", "lat": "DOUBLE", "lon": "DOUBLE", "assessed": "BIGINT",
-               "parcel": "VARCHAR"}
+               "parcel": "VARCHAR", "price_source": "VARCHAR"}
 PARQUET_ROW_GROUP = 32768
 
 
@@ -1025,7 +1393,7 @@ def write_parquet(csv_path, parquet_path):
     return None
 
 
-def write_query_files(out_dir, city, cfg, rows, areas, meta):
+def write_query_files(out_dir, city, cfg, rows, areas, meta, counts_hidden=False):
     """Every sale the analytics use, as gzipped CSV for DuckDB in the browser, plus a recent slice and the area table.
 
     `sales.csv.gz` is the full history, `sales-recent.csv.gz` the last few years (the default on small screens),
@@ -1036,14 +1404,15 @@ def write_query_files(out_dir, city, cfg, rows, areas, meta):
     names = area_display_names(cfg, {r["key"] for r in rows})
     ordered = sorted(rows, key=lambda r: (r["date"], r["id"]))
     table = [[r["date"], r["price"], r["type"], r["address"], r["zip"], names.get(r["key"], ""), _cell(r["sqft"]), _cell(r["yb"]),
-              _cell(r["beds"]), _cell(r["lat"]), _cell(r["lon"]), _cell(r["assessed"]), r["parcel"]] for r in ordered]
+              _cell(r["beds"]), _cell(r["lat"]), _cell(r["lon"]), _cell(r["assessed"]), r["parcel"], r.get("source") or "recorded"] for r in ordered]
     latest = meta["latestSale"]
     since = f"{int(latest[:4]) - QUERY_RECENT_YEARS}{latest[4:]}"   # compared as text, so a 29 February needs no special case
     recent = [t for t in table if t[0] >= since]
     base = os.path.join(out_dir, city)
     full_bytes, full_raw = _write_csv_gz(os.path.join(base, "sales.csv.gz"), QUERY_COLUMNS, table)
     recent_bytes, recent_raw = _write_csv_gz(os.path.join(base, "sales-recent.csv.gz"), QUERY_COLUMNS, recent)
-    area_rows = [[names.get(a["key"], a["name"]), a["group"], a["sales12"], a["median12"], a.get("medianLow"), a.get("medianHigh"),
+    # counts_hidden: the 12 months lie in a provisional sale year, so no area-level count is published
+    area_rows = [[names.get(a["key"], a["name"]), a["group"], None if counts_hidden else a["sales12"], a["median12"], a.get("medianLow"), a.get("medianHigh"),
                   a.get("medianYoY"), a.get("medianYoYLow"), a.get("medianYoYHigh"), a["ppsf12"], a.get("change5y"), a.get("repeat1"),
                   a.get("repeat5"), a["topType"],
                   a.get("rent"), a.get("rentAsking"), (a.get("rentPaid") or {}).get("value"), (a.get("rentPaid") or {}).get("today"),
@@ -1068,15 +1437,35 @@ def _dump(path, obj):
 
 def build_index(out_dir, facts, runs, generated_at):
     """index.json drives the city switcher and home page; status.json drives the pipeline page."""
+    from .listing_cards import CITY_IDS as LISTING_CITIES   # imported here: listing_cards builds on this module
     cities = []
     for city, cfg in CITIES.items():
         f = facts.get(city)
         if not f:
             continue
         cities.append({
-            "id": city, "name": cfg["name"], "state": cfg["state"], "center": cfg["center"], "zoom": cfg["zoom"],
+            "id": city, "name": cfg["name"], **({"shortName": cfg["short_name"]} if cfg.get("short_name") else {}),
+            "state": cfg["state"], "center": cfg["center"], "zoom": cfg["zoom"],
             "areaNoun": cfg["area_noun"], "notes": cfg["notes"],
-            "sources": cfg["sources"], "crimeSource": CRIME[city]["publisher"], "crimeLink": CRIME[city]["link"],
+            "sources": cfg["sources"], "crimeSource": CRIME.get(city, {}).get("publisher"), "crimeLink": CRIME.get(city, {}).get("link"),
+            # several police departments (Alameda County): each named and linked
+            **({"crimeSources": [{"name": a["name"], "url": a["link"], "licence": a.get("licence")} for a in CRIME[city]["agencies"]]}
+               if CRIME.get(city, {}).get("agencies") else {}),
+            "timeZone": cfg["timezone"],
+            # False where no listing reader covers the city yet: New listings says so instead of failing to load
+            "hasListings": city in LISTING_CITIES,
+            # "tax roll" where every price is inferred from the assessor's roll (San Francisco); absent where recorded
+            **({"priceSource": cfg["price_source"]} if cfg.get("price_source") else {}),
+            **({"priceNote": cfg["price_note"]} if cfg.get("price_note") else {}),
+            # the newest sale year, still filling in: shown as provisional, its area-level counts withheld
+            **({"provisionalYear": f["provisionalYear"]} if f.get("provisionalYear") else {}),
+            # the counts are sales seen in records that are not market volume: no change in them is published
+            **({"countsNotVolume": True} if cfg.get("counts_not_volume") else {}),
+            # Alameda County: prices recorded from this day, inferred (≈) before it, and the two compared where both exist
+            **({k: f[k] for k in ("recordedFrom", "priceCheck", "listAsOf") if f.get(k)}),
+            **({"estimatedTypes": sorted(cfg["estimated_types"])} if cfg.get("estimated_types") else {}),
+            # San Francisco: homes sold since the newest priced roll, counted from the newer roll on sf.gov
+            **({"newerRoll": f["newerRoll"]} if f.get("newerRoll") else {}),
             **{k: f[k] for k in ("rows", "firstSale", "latestSale", "through", "areas", "kpi", "spark", "coverage", "context", "byMonth")},
         })
     _dump(os.path.join(out_dir, "index.json"), {"generatedAt": generated_at, "cities": cities})

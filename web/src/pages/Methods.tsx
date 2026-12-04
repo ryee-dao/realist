@@ -4,7 +4,9 @@ import { Areas, CondoSection, Index, PhotoEffects, PriceModel, useData } from '.
 import { dateLabel, monthLabel, num } from '../lib/format'
 import { site } from '../site'
 import { propertyGraded, violentGraded } from '../lib/grades'
-import { BLIND, BLIND_FRAGILE, CONTEXT, DRIVERS, EXCLUSION, GROWTH, GROWTH5, LEAVEOUT, LISTINGS, LISTING_POWER, LISTING_SITE_ERROR, BUYERS, PHOTO_EST, PHOTOS, SCORECARD, SWING, TESTED, TIER } from '../lib/methodsFacts'
+import RollNote from '../components/RollNote'
+import { RANK_MAX_MONTHS, RELATIVE_MAX_MONTHS } from '../lib/period'
+import { BLIND, BLIND_FRAGILE, CONTEXT, DRIVERS, EXCLUSION, GROWTH, GROWTH5, LEAVEOUT, LISTINGS, LISTING_POWER, LISTING_SITE_ERROR, BUYERS, PHOTO_EST, PHOTOS, SCORECARD, SF_ROLL, SWING, TESTED, TIER } from '../lib/methodsFacts'
 
 /** How each figure on the site is made and tested, in plain words first; the workings sit behind each card's Details.
  *  Audit-only numbers come from lib/methodsFacts.ts; everything the engine publishes (errors, ranges, counts) is read
@@ -104,7 +106,15 @@ export default function Methods() {
   const withRent = areas?.filter((a) => a.rentZipShare != null).length
   const fewViolent = areas?.filter((a) => a.violentRate != null && !violentGraded(a)).length
   const rated = areas?.filter((a) => a.violentRate != null).length
-  const floors = cities.map((c) => `${c.name} ${c.context?.propertyMin ?? '–'}`).join(', ')
+  const floors = cities.filter((c) => c.crimeSource).map((c) => `${c.name} ${c.context?.propertyMin ?? '–'}`).join(', ')
+  const sf = cities.find((c) => c.priceSource === 'tax roll')   // San Francisco: prices inferred from the tax roll
+  // Alameda County: recorded prices from recordedFrom, tax-roll estimates before it, compared where both exist
+  const ac = cities.find((c) => c.recordedFrom)
+  const pc = ac?.priceCheck
+  const acGap = (type: string) => pc?.byYear.filter((y) => y.key[0] === type && y.gap != null).map((y) => `${y.gap! > 0 ? '+' : ''}${y.gap}% (${y.key[1]})`).join(', ') || '–'
+  const acHome = (type: string) => pc?.homes[type]
+  const acLag = ac ? Math.floor((Date.parse(index!.generatedAt) - Date.parse(ac.latestSale)) / (30.44 * 86400000)) : null
+  const acCondos = !ac?.estimatedTypes || ac.estimatedTypes.includes('Condo')
   const fewProperty = areas?.filter((a) => a.propertyRate != null && !propertyGraded(a)).length
   const same5 = areas?.filter((a) => a.repeat5 != null).length
   const attentionMonth = cities.map((c) => c.context?.attentionMonth).find(Boolean)
@@ -131,6 +141,8 @@ export default function Methods() {
     ['tier', 'Tiers: chance on medians, a small edge on resales', 'partly'],
     ['oneyear', 'Last year’s rise didn’t predict the next', 'fail'],
     ['records', 'Sale figures rebuilt separately: all matched', 'holds'],
+    ['sfroll', `San Francisco prices: ${SF_ROLL.within2[1]}–${SF_ROLL.within2[0]}% within 2% in tests elsewhere`, 'partly'],
+    ...(ac ? [['alameda', `${ac.name}: recorded prices from ${monthOf(ac.recordedFrom)}, estimates before`, 'partly'] as [string, string, Mark]] : []),
   ]
 
   return (
@@ -312,7 +324,7 @@ export default function Methods() {
         checked="Listed rents and tenants’ own figures put areas in a similar order, more loosely in New York."
         tech={[
           <>Result: gross yield, a year's typical rent over the typical price (sales $50k+). Asking rents and rents tenants report, averaged where they agree. Both sources and a federal rent compared by area. Rank alike: {CONTEXT.rentRank.philadelphia} Philadelphia, {CONTEXT.rentRank.chicago} Chicago, {CONTEXT.rentRank.nyc} New York; federal {span(CONTEXT.hudRank)}.</>,
-          'Asking (ZIP index): Zillow Observed Rent Index by ZIP, weighted by where the area’s sales are. Tenant (Census): American Community Survey 5-year median gross rent (B25064) by tract, weighted by renter homes, brought to today by the asking-rent change.',
+          'Asking (ZIP index): Zillow Observed Rent Index by ZIP, weighted by where the area’s sales are; in San Francisco and Alameda County a ZIP needs 12 months of index history first (a new series is a handful of listings), else the tenant figure stands alone. Tenant (Census): American Community Survey 5-year median gross rent (B25064) by tract, weighted by renter homes, brought to today by the asking-rent change.',
           'A tenant figure is dropped when its margin of error exceeds 25%, fewer than 300 renter homes or 60% coverage stand behind it, or a quarter of the weight is in top-coded tracts. Sources over 25% apart: shown as a range, never averaged.',
           <>Areas with over 20% of sales under $50k: yield flagged and not graded. Areas holding under a quarter of their ZIPs' sales: rent shown muted ({num(thinZip)} of {num(withRent)}).</>,
           'Federal: HUD Small Area Fair Market Rents (40th percentile of recent movers), a cross-check only; New York has a metro-wide figure. Net yield: half the gross (the “50% rule”); mortgage costs not included.',
@@ -331,7 +343,9 @@ export default function Methods() {
           'Property incidents (burglary, theft, vehicle theft, arson) are counted where they happen and divided by residents, so busy shopping and business districts rate high. Weightable, never in the tier. Cities classify offences differently. New York’s change ends three months early (late reports).',
           'Dividing by residents plus workers was tested and dropped: it made office districts rank lowest.',
           <>Set counts for a filled letter: property {floors}; violent 50. A grade is hollow only where the area is small and had few incidents: both its own count and residents × the city rate fall short of the set count. Its letter could be a step or two off, so it is drawn hollow, a rough grade kept away from the extremes: property {num(fewProperty)} of {num(rated)} areas. A large area with few incidents, or a small one with many, keeps a filled letter.</>,
-          'Incidents are placed by where they happened, counted on a grid of about 100 m in Philadelphia and 500 m in New York and Chicago. An area with 0 incidents in a year shows N/A, not a rate.',
+          'San Francisco: each incident counted once (one per incident number, under its most serious offence on the first report, or on a later supplement where only that names a counted offence). The open file holds published reports only: SFPD withholds confidential ones (most homicides and rapes, domestic-violence assaults), so its violent count runs about 15% under the state’s; the violent figure says so wherever it shows.',
+          'Alameda County: property incidents for Oakland and Berkeley only; their open data match the state’s counts within about 10%. Oakland’s violent counts come to about two thirds of the state’s, so no violent figures are shown. The Sheriff’s file lists arrests, not reports. Other towns publish none: their areas show “No open data” and are ranked without incidents.',
+          'Incidents are placed by where they happened, counted on a grid of about 100 m in Philadelphia, San Francisco and Alameda County and 500 m in New York and Chicago. In Alameda County residents and incidents count in the ZIP code outline (Census) they fall in, within their own town. An area with 0 incidents in a year shows N/A, not a rate.',
           'Scripts: tools/context_stress.py, tools/incident_swing.py. Code: engine/context.py, engine/stats.py.',
         ]} />
 
@@ -364,8 +378,43 @@ export default function Methods() {
           'Median range: distribution-free 95% interval from order statistics. An area is listed with 12+ sales in 12 months; a change needs 20+ in each year; a monthly or quarterly median needs 5+.',
           'A recent month is used once it holds 90% of the same month a year earlier. Sold prices: “selling more / less” shows only when the change in the number sold is beyond chance.',
           'Every rejected record is counted by reason on the Data Engine page.',
+          `Old data: where a city’s newest complete month is over ${RELATIVE_MAX_MONTHS} months old, periods are named (“2024”, “2019 to 2024”) instead of “last 12 months”; over ${RANK_MAX_MONTHS} months, Find areas compares areas for those years and gives no tiers or scores.`,
           'Code: engine/analytics.py, engine/stats.py. Audit: tools/area_stress.py.',
         ]} />
+
+      <Card id="sfroll" q="Where do San Francisco prices come from?" mark="partly"
+        answer={<p>San Francisco doesn’t publish sale prices. In California a home’s tax value is reset to its price when it sells, and otherwise rises by a set amount each year (at most 2%). So a home whose value jumped, with a sale recorded that year, sold, and its new value is close to the price.</p>}
+        checked={<>Tested in two neighbouring counties that publish real prices: about {SF_ROLL.within2[0]}% and {SF_ROLL.within2[1]}% came within 2% when the sale date was known. Yearly citywide medians land within about {SF_ROLL.benchmark}% of published market reports. Not checkable home by home in San Francisco.</>}
+        keep={<>{sf ? <RollNote city={sf} /> : null} One home can be off by several percent, and some sales are missed. Counts are sales seen in tax records, so we show no sales change or pace. {sf?.provisionalYear ? <>{sf.provisionalYear} is provisional until next year’s roll.</> : null}</>}
+        tech={[
+          <>Roll year Y holds values on 1 January Y. A home sold in Y−1 if its value (land + buildings) moved from roll Y−1 by something other than that year’s uniform increase (beyond ±{SF_ROLL.tolerance}%), and its recorded sale date falls in Y−1. Without the date check, {SF_ROLL.notSales[0]}–{SF_ROLL.notSales[1]}% of value changes in the test were not sales (temporary cuts and their reversal, new buildings).</>,
+          'Price = value on roll Y, less one year’s increase for a January–June sale (it has been applied once by 1 January); as it stands for July–December. Each year’s increase is read from the data: the most common ratio between the two rolls.',
+          <>Late sales: some sales of Y−1 reach roll Y+1 instead (the value, or the date and the value, a roll late; {SF_ROLL.lateMin} to {SF_ROLL.lateMax} a year in 2019–2023). They are kept and flagged; price = roll Y+1 value less roll Y+1’s increase, and roll Y’s too for a January–June sale. A sale already found on roll Y is not counted again. So the newest year is provisional, and its multi-family medians and neighborhood counts are held back.</>,
+          'Part-ownership is kept: the roll’s ownership share says how the parcel is held, not what share changed hands, and those homes sold at the same price per square foot as the rest.',
+          'Left out: a home sold twice in the year; a sale date later than the roll (the 2024 roll was refreshed after it closed, so those dates are not used for that year); parcels new on the roll (new buildings and new condos); price-restricted (BMR) homes, co-ops, shared-ownership (TIC) buildings, buildings of 5+ units, and non-homes.',
+          <>In the test counties prices appeared {SF_ROLL.testLagMonths[0]} to {SF_ROLL.testLagMonths[1]} months after the sale; San Francisco’s rolls reach the city’s open-data site about 18 months after 1 January.</>,
+          <>Sold, price pending: the Assessor posts each new roll on sf.gov months before the open-data site has it. A home with a sale dated since {sf?.newerRoll ? monthOf(sf.newerRoll.pendingSince.slice(0, 7)) : 'the last roll'} whose value is still last year’s plus the yearly increase is counted, with no price. Dates after the roll’s own 1 January are refreshed later, so they count only with the old value. The few sales already given a new value are listed one by one as provisional, never in a median, trend or tier: they lean to January–February sales and dearer homes, so they are not a fair sample.</>,
+          'Neighborhoods: the city’s 41 analysis neighborhoods, as named on each roll row.',
+          'Code: engine/sources/san_francisco.py. Tests: engine/tests/test_san_francisco.py, engine/tests/test_sf_outputs.py.',
+        ]} />
+
+      {ac && pc && <Card id="alameda" q={`Where do ${ac.name} prices come from?`} mark="partly"
+        answer={<p>From {monthOf(ac.recordedFrom)} on: the county’s recorded sale prices. Before that: estimated from the yearly tax roll, the same way as San Francisco, and marked ≈.{acCondos ? '' : ` The condo price line starts in ${monthOf(ac.recordedFrom)}: condo estimates ran too low.`}</p>}
+        checked={<>Where both exist ({monthOf(pc.from)} to {monthOf(pc.to)}), an estimate that matched a real sale was within 2% of it {acHome('Single family')?.within2 ?? '–'}% of the time for houses and {acHome('Condo')?.within2 ?? '–'}% for condos. Yearly median of the estimates against recorded prices: houses {acGap('Single family')}; condos {acGap('Condo')}; 2–4 units {acGap('Multi-family')}.</>}
+        keep={<>About {acHome('Single family')?.matchedPct != null ? Math.round(100 - acHome('Single family')!.matchedPct!) : '–'}% of house estimates and {acHome('Condo')?.matchedPct != null ? Math.round(100 - acHome('Condo')!.matchedPct!) : '–'}% of condo estimates are not sales (mostly inheritances), so older medians run a little low (all homes {acGap('All homes')}). Growth that spans {monthOf(ac.recordedFrom)} is measured on tax-roll estimates at both ends, so the two methods are never mixed. The county publishes sales {acLag ?? '–'} months late; the newest months still fill in. No floor area, beds or baths are published, so no price per sq ft.</>}
+        tech={[
+          'Recorded: the Assessor’s ownership transfer list (a rolling two years). One row per document and parcel; a sale is a transfer with a price (from the transfer tax) on one parcel. Sales that roll out of the list stay in our store; one the county withdraws while it is still in the list’s window is removed.',
+          'Estimated: roll year Y holds values on 1 January Y. A home sold in Y−1 if its value (land + buildings) moved from roll Y−1 by something other than that year’s uniform increase (beyond ±0.2%), and the roll’s latest document is dated in Y−1 and covers no other parcel. Price = roll Y value, less one year’s increase for a January–June sale.',
+          'Recorded prices replace estimates from the list’s first day; an estimate of the same home and month as a recorded sale is dropped.',
+          <>Growth and other changes: both periods before {monthOf(ac.recordedFrom)}, or both from it, use the prices shown for them. A change that spans it (5-year growth, a 1-year change from a year that straddles it, a home bought before and resold after) compares tax-roll estimates at both ends; the estimates of later sales stay in our store for this and are never shown or counted as sales. Where no estimate exists yet at the later end, the change is not shown. By area, estimates ran from 13% below to 3% above recorded prices, lower in dearer areas, so no single correction would do. No change in the number of sales is shown across {monthOf(ac.recordedFrom)}: estimated counts include revaluations that were not sales.</>,
+          'Known limit: since a 2021 law (Proposition 19) more inheritances trigger a new value, so recent years’ estimates may include more non-sales than 2019–20’s. Not yet measured.',
+          'Each roll is a snapshot taken a few months after its 1 January date, so a small share of estimated sales carry the wrong month.',
+          'Houses include townhouses and half-duplexes on their own lot, as in our other cities. Reports on detached houses alone run higher: without them the 2025 house median is about 4% higher.',
+          ...(ac.listAsOf ? [`The newest sales are the county’s list as of ${monthOf(ac.listAsOf)}: a snapshot, so later sales are not on it yet.`] : []),
+          'Areas: ZIP codes, named without the ZIP (shown beside the name). Where the city publishes neighborhood outlines (Oakland, Berkeley, Fremont, Hayward, San Leandro): the main neighborhood(s) by share of homes’ land, else the two largest not already used (no name used twice). Elsewhere: the town, or North/South-style if the town has several. A ZIP shared by two towns is split.',
+          'Left out: co-ops, buildings of 5+ units, live/work and mixed-use units, vacant land, special assessor categories, and documents covering several parcels.',
+          'Code: engine/sources/alameda.py. Tests: engine/tests/test_alameda.py. Every figure here is recomputed from the stored sales on each build (index.json priceCheck).',
+        ]} />}
 
       <section className="card mt-card" id="m-live" aria-labelledby="m-live-h">
         <header className="mt-card-head"><h2 id="m-live-h">Is this being tested going forward?</h2><MarkTag m={SCORECARD.status} /></header>

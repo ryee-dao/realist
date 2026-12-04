@@ -5,31 +5,38 @@
     python -m engine.source_status check listing-sources.json
     python -m engine.source_status down listing-sources.json|https://site/data/listing-sources.json [--kind rent] [--any]
 
-`build` reads the for-sale harvester's <listings>/<city>/harvest-state.json (for sale, sold and rentals) and, when
-given, the rental watcher's public health summary (engine/listing_watch.py `health`), and writes one entry per source
-per kind:
+`build` reads the for-sale harvester's <listings>/<city>/harvest-state.json (for sale, sold and rentals; each city
+keeps its own record per source) and, when given, the rental watcher's public health summary (engine/listing_watch.py
+`health`, one entry per source, city and mode), and writes one entry per source per kind per city:
 
-  {"code", "kind": "for_sale"|"sold"|"rent", "status": "up"|"down"|"paused",
+  {"code", "kind": "for_sale"|"sold"|"rent", "city": "<city id>", "status": "up"|"down"|"paused",
    "reason": null|"refused"|"failing"|"no recent read", "since", "lastGood", "retryAfter", "new": true|false}
 
-`new` is true for a down entry whose code and kind were not down in the previous status (`--previous`: the file the
-live site served before this build, or, for the rental watch, the health file as it stood before the run; a health
-file is turned into a status as of its own generatedAt). With no readable previous status (first deploy, a failed
-fetch) every down entry is new: it flags once, or once more after a failed fetch, which is acceptable. A source that
-recovers and goes down again is new again. Entries that are not down always have `new: false`.
+`new` is true for a down entry whose code, kind and city were not down in the previous status (`--previous`: the file
+the live site served before this build, or, for the rental watch, the health file as it stood before the run; a health
+file is turned into a status as of its own generatedAt). A previous file in the older format (no `city`: one entry per
+source and kind, down if down in any city) carries over to every city: a source and kind down there is not new in any
+city now, so the first build after the format change re-flags nothing. With no readable previous status (first
+deploy, a failed fetch) every down entry is new: it flags once, or once more after a failed fetch, which is
+acceptable. A source that recovers and goes down again is new again. Entries that are not down always have
+`new: false`.
 
 Sources are named only by their opaque code (listing_watch.keyed_code: a keyed hash with REALIST_CACHE_KEY, the same
-code the watcher's health files use, so one source has one code everywhere; without the key, local runs only, the
-harvest's sources get lower-case letters and are not matched with the health file's upper-case ones). The file is
-refused if it would name a source or hold a link (`check`).
+code the watcher's health files use, so one source has one code everywhere, in every city; without the key, local
+runs only, the harvest's sources get lower-case letters and are not matched with the health file's upper-case ones).
+One code across cities hides nothing less than per-city codes would (the watcher's public health file already pairs
+each code with its cities) and shows at a glance that one site is down in two places. The file is refused if it would
+name a source or hold a link (`check`).
 
-A source is DOWN (conservatively, so one bad read is not an outage) when, in any city:
+A source is DOWN in a city (conservatively, so one bad read is not an outage) when, in that city:
   * harvest: it is cooling down after a refusal, or it was refused and has not read well since ("refused"); or it
     failed ATTENTION_FAILURES (3) times in a row ("failing"; live_listings.attention uses the same threshold);
   * rental watcher: it is cooling down, or its latest read was refused ("refused") or failed outright ("failing"; a
     plain-read failure has already been retried with the browser by then); or it has had no clean read for
     NO_CLEAN_READ_DAYS ("no recent read").
-A deliberately paused source (live_listings.PAUSED) is "paused", never down. Sources never tried are left out.
+A deliberately paused source (live_listings.PAUSED) is "paused", never down. Sources never tried are left out, and so
+are sources tried in a city that have never returned a listing there nor failed (yielded_or_failed): they read fine
+but hold nothing for that place, so they are not that place's source.
 
 `down` prints one GitHub `::error::` annotation per NEWLY down source (code, kind, since when, why) and exits 1 when
 there is one; a source that was already down gets a `::warning::` line (coded, with since when) and does not fail
@@ -53,8 +60,9 @@ REASONS = ("refused", "failing", "no recent read")
 # that whole window is an outage, not churn: it spans both weekly full sweeps (SWEEP_WEEKDAYS, Monday and Thursday)
 # and at least five daily incremental reads, and a sweep that does not count is retried the next day.
 NO_CLEAN_READ_DAYS = 7
-FIELDS = ("code", "kind", "status", "reason", "since", "lastGood", "retryAfter", "new")
+FIELDS = ("code", "kind", "city", "status", "reason", "since", "lastGood", "retryAfter", "new")
 CODE = re.compile(r"^[A-Za-z0-9]{1,8}$")
+CITY = re.compile(r"^[a-z][a-z-]{1,30}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$")
 ATTEMPTS, WAIT_SECONDS = 4, 20
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -94,6 +102,13 @@ def harvest_verdict(record, now):
     return "up", None, None, good, None
 
 
+def yielded_or_failed(record):
+    """False for a source that has been tried in a city but has never returned a listing there and never failed (it
+    reads fine, but holds nothing for that place): it is not that place's source, so it is left out of the city's
+    list instead of showing "up" with no listing ever read. Once it returns a listing, or fails, it counts."""
+    return bool(record.get("lastSuccessAt") or record.get("failures") or record.get("blocks") or record.get("coolUntil"))
+
+
 def health_verdict(entry, now):
     """The same for one entry of the rental watcher's public health file."""
     cool = _when(entry.get("coolUntil")) if entry.get("coolUntil") else None
@@ -111,7 +126,7 @@ def health_verdict(entry, now):
 
 
 def _combine(verdicts):
-    """One source in one kind, seen in several cities or by several readers: down if any reader says down."""
+    """One source in one kind and city, seen by several readers (harvest and watcher): down if any says down."""
     down = [v for v in verdicts if v[0] == "down"]
     goods = [v[3] for v in verdicts if v[3]]
     good = max(goods) if goods else None
@@ -139,7 +154,8 @@ def build(listings=None, health_docs=(), now=None, previous=None):
     def code(key):
         return keyed_code(key) or code_name(order.index(key)).lower()
 
-    seen = {}   # (code, kind) -> [verdict, ...]
+    seen = {}   # (code, kind, city) -> [verdict, ...]
+    known = _city_ids()
     paused = paused_publishers()
     if listings is not None:
         for city in CITIES:
@@ -151,34 +167,44 @@ def build(listings=None, health_docs=(), now=None, previous=None):
             for mode in MODES:
                 for key in eligible(city, mode):
                     record = publisher_record(publishers, key, mode)
-                    if isinstance(record, dict) and record:   # never tried: left out
-                        seen.setdefault((code(key), mode), []).append(harvest_verdict(record, now))
+                    if isinstance(record, dict) and record and yielded_or_failed(record):   # never tried: left out
+                        seen.setdefault((code(key), mode, city), []).append(harvest_verdict(record, now))
             for key in paused:
                 source = PROVIDERS.get(key)
                 if source is not None and city in getattr(source, "PATHS", CITIES):
                     for mode in source_modes(source):
                         record = publisher_record(publishers, key, mode)
                         good = _norm(record.get("lastSuccessAt")) if isinstance(record, dict) else None
-                        seen.setdefault((code(key), mode), []).append(("paused", None, None, good, None))
+                        seen.setdefault((code(key), mode, city), []).append(("paused", None, None, good, None))
     for doc in health_docs:
         for entry in (doc or {}).get("sources") or []:
-            if isinstance(entry, dict) and entry.get("mode") in KINDS and CODE.match(str(entry.get("source") or "")):
-                seen.setdefault((entry["source"], entry["mode"]), []).append(health_verdict(entry, now))
+            if isinstance(entry, dict) and entry.get("mode") in KINDS and CODE.match(str(entry.get("source") or "")) \
+                    and entry.get("city") in known:
+                seen.setdefault((entry["source"], entry["mode"], entry["city"]), []).append(health_verdict(entry, now))
     was_down = down_set(previous)
+    order_of = {c: i for i, c in enumerate(CITIES)}
     rows = []
-    for (code_, kind), verdicts in sorted(seen.items(), key=lambda kv: (KINDS.index(kv[0][1]), kv[0][0])):
+    for (code_, kind, city), verdicts in sorted(seen.items(), key=lambda kv: (
+            order_of.get(kv[0][2], len(order_of)), kv[0][2], KINDS.index(kv[0][1]), kv[0][0])):
         status, reason, since, good, retry = _combine(verdicts)
-        rows.append({"code": code_, "kind": kind, "status": status, "reason": reason, "since": since,
+        rows.append({"code": code_, "kind": kind, "city": city, "status": status, "reason": reason, "since": since,
                      "lastGood": good, "retryAfter": retry,
-                     "new": status == "down" and (was_down is None or (code_, kind) not in was_down)})
+                     "new": status == "down" and not was_down_before(was_down, code_, kind, city)})
     return {"generatedAt": _iso(now), "noCleanReadDays": NO_CLEAN_READ_DAYS, "sources": rows}
 
 
 def down_set(previous):
-    """{(code, kind)} down in a previous status doc; None when there is no usable previous status."""
+    """{(code, kind, city)} down in a previous status doc, city None for an older-format entry (one per source and
+    kind, all cities together); None when there is no usable previous status."""
     if not isinstance(previous, dict) or not isinstance(previous.get("sources"), list):
         return None
-    return {(r.get("code"), r.get("kind")) for r in previous["sources"] if isinstance(r, dict) and r.get("status") == "down"}
+    return {(r.get("code"), r.get("kind"), r.get("city")) for r in previous["sources"]
+            if isinstance(r, dict) and r.get("status") == "down"}
+
+
+def was_down_before(was_down, code, kind, city):
+    """Down in the previous status, in this city or (older format) in any city. No previous status: not known."""
+    return was_down is not None and ((code, kind, city) in was_down or (code, kind, None) in was_down)
 
 
 def previous_status(doc):
@@ -216,6 +242,7 @@ def problems(text):
     or any field or value outside the fixed shape above."""
     from .listing_watch import check_public
     found = list(check_public(text))
+    cities = _city_ids()
     try:
         doc = json.loads(text)
     except ValueError:
@@ -229,6 +256,8 @@ def problems(text):
             continue
         if not CODE.match(str(row["code"])):
             found.append("a code that is not a short code")
+        if not CITY.match(str(row["city"])) or row["city"] not in cities:
+            found.append("a city that is not a known city id")
         if row["kind"] not in KINDS or row["status"] not in STATUSES or row["reason"] not in REASONS + (None,):
             found.append("unexpected kind, status or reason")
         if not isinstance(row["new"], bool) or (row["new"] and row["status"] != "down"):
@@ -240,6 +269,19 @@ def problems(text):
 
 
 # ---- down ------------------------------------------------------------------------------------------------------
+
+def _city_ids():
+    from .cities import CITIES as SITE
+    from .listing_sources.pages import CITIES as READERS
+    return set(SITE) | set(READERS)
+
+
+def city_name(city):
+    """The city's display name for an annotation; anything not shaped like a city id is not printed."""
+    if not CITY.match(str(city or "")):
+        return None
+    from .cities import CITIES as SITE
+    return str((SITE.get(city) or {}).get("name") or city)
 
 def _day(text):
     when = _when(text) if text else None
@@ -263,7 +305,9 @@ def down_lines(doc, kinds=None):
         since = _day(row.get("since"))
         new = row.get("new") is not False
         state = "went down" if new else "is still down"
-        head = f"Listing source {code} ({KIND_WORDS[row['kind']]}) {state}" + (f", since {since}" if since else "")
+        where = city_name(row.get("city"))
+        what = KIND_WORDS[row["kind"]] + (f", {where}" if where else "")
+        head = f"Listing source {code} ({what}) {state}" + (f", since {since}" if since else "")
         reason = row.get("reason")
         if reason == "refused":
             retry = _day(row.get("retryAfter"))
@@ -309,10 +353,16 @@ def down(target, kinds=None, fetch=_fetch, any_down=False):
         else:
             print(f"::warning title=Listing source still down::{line}", flush=True)
     rows = [r for r in doc.get("sources") or [] if isinstance(r, dict) and (not kinds or r.get("kind") in kinds)]
-    up = sum(r.get("status") == "up" for r in rows)
-    paused = sum(r.get("status") == "paused" for r in rows)
-    newly = sum(new for new, _ in lines)
-    print(f"Listing sources: {up} of {len(rows)} running, {len(lines)} down ({newly} new), {paused} paused.", flush=True)
+
+    def tally(rows):
+        down_rows = [r for r in rows if r.get("status") == "down" and r.get("kind") in KINDS]
+        return (f"{sum(r.get('status') == 'up' for r in rows)} of {len(rows)} running, {len(down_rows)} down "
+                f"({sum(r.get('new') is not False for r in down_rows)} new), "
+                f"{sum(r.get('status') == 'paused' for r in rows)} paused")
+    print(f"Listing sources: {tally(rows)}.", flush=True)
+    cities = list(dict.fromkeys(r.get("city") for r in rows if "city" in r))
+    for city in cities:
+        print(f"  {city_name(city) or '?'}: {tally([r for r in rows if r.get('city') == city])}.", flush=True)
     return 1 if failing else 0
 
 

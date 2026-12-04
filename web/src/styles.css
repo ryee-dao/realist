@@ -67,6 +67,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .page-head h1 { font-size: 23px; font-weight: 700; letter-spacing: -0.01em; }
 .page-head p { margin: 4px 0 0; max-width: 70ch; }
+/* San Francisco: the estimated-price caution under the page head, and the "≈" on one home's price (lib/roll.ts) */
+.page-head .roll-note { font-size: 12.5px; }
+.est { cursor: help; }
 .footer { margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 24px; justify-content: space-between; color: var(--muted); font-size: 12.5px; }
 /* The main column is at least a screen tall and the footer sits at its foot, so at first paint the footer starts below
    the fold and is not pushed down as the page arrives. Its rule is drawn 12px into it, keeping the same space above
@@ -202,10 +205,14 @@ code { font: 500 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; bac
   .side a.item, .ghost, .segmented > * { transition: background-color 0.12s, color 0.12s, border-color 0.12s; }
 }
 
-/* ---- city ticker: the three markets side by side, and the city switcher ---- */
-.ticker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+/* ---- city ticker: the markets side by side (--cities columns, set by App), and the city switcher ---- */
+.ticker { display: grid; grid-template-columns: repeat(var(--cities, 3), minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 .ticker a { padding: 11px 16px; border-left: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
 .ticker a:first-child { border-left: 0; }
+.ticker .t-short { display: none; }
+/* four or more cities: names stay on one line, and the sparkline goes where the columns get narrow */
+.ticker.many small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1400px) { .ticker.many .spark { display: none; } }
 .ticker a:hover { background: var(--surface-2); }
 .ticker a.on { background: var(--surface-2); box-shadow: inset 0 2px 0 var(--brand); }
 /* line-height 1.32 = JetBrains Mono's own, fixed so the ticker keeps its height while the web font loads (no layout shift) */
@@ -213,6 +220,33 @@ code { font: 500 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; bac
 .ticker b { font: 600 17px/1.32 var(--mono); letter-spacing: -0.02em; grid-column: 1; }
 .ticker b em { font: 500 12px var(--mono); font-style: normal; color: var(--accent); margin-left: 8px; }
 .ticker .spark { grid-column: 2; grid-row: 1 / 3; }
+/* the menu sits outside the bar's box, so the bar does not clip (its end tiles round their own corners) */
+.ticker { overflow: visible; }
+.ticker > :first-child { border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px); }
+.ticker > :last-child { border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0; }
+/* the year of a dated city's prices, beside its change (lib/period.ts) */
+.ticker em .t-when { color: var(--muted); }
+.ticker em .t-chg + .t-when { margin-left: 7px; }
+/* the last tile: a menu of the other cities (components/CityBar.tsx); dressed like the tiles beside it */
+.ticker .t-more { position: relative; border-left: 1px solid var(--line); min-width: 0; }
+.ticker .t-more-btn { all: unset; box-sizing: border-box; width: 100%; height: 100%; cursor: pointer; padding: 11px 30px 11px 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; border-radius: inherit; color: var(--text); }
+.ticker .t-more-btn:hover { background: var(--surface-2); }
+.ticker .t-more-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.ticker .t-more.on .t-more-btn, .ticker .t-more.open .t-more-btn { background: var(--surface-2); }
+.ticker .t-more.on .t-more-btn { box-shadow: inset 0 2px 0 var(--brand); }
+.ticker .t-more-n { color: var(--text-2); }
+.ticker .t-caret { position: absolute; right: 10px; top: 50%; margin-top: -6px; color: var(--muted); transition: transform 0.15s; }
+.ticker .t-more.open .t-caret { transform: rotate(180deg); }
+.t-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1100; min-width: 230px; display: grid; gap: 2px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); }
+.ticker .t-menu a, .main .ticker .t-menu a { border: 0; }
+.t-menu a, .main .ticker .t-menu a { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 9px 11px; border-radius: 8px; color: var(--text); }
+.t-menu a:hover, .t-menu a:focus-visible { background: var(--surface-2); outline: none; }
+.t-menu a.on, .ticker .t-menu a.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: none; }
+.t-menu-name { font: 600 13.5px var(--font); white-space: nowrap; }
+.t-menu-price { font: 600 13px var(--mono); white-space: nowrap; }
+.t-menu-price small, .main .ticker .t-menu-price small { display: inline; font: 500 11px var(--mono); letter-spacing: 0; color: var(--muted); }
 @media (max-width: 900px) { .ticker { grid-template-columns: 1fr; } .ticker a { border-left: 0; border-top: 1px solid var(--line); } .ticker a:first-child { border-top: 0; } }
 
 .leaflet-tile-pane { filter: var(--map-filter); }

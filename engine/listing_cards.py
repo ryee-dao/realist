@@ -61,7 +61,11 @@ SHOW_PHOTO_ESTIMATE = False
 from .listing_analysis import _SIGNAL_RE, AreaIndex, infer_type, normalize_address, redact, text_of
 from .schema import MULTI, SINGLE
 
-CITY_IDS = ("philadelphia", "nyc", "chicago")
+CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
+# Places with no per-home city records yet (no price model): their listings are placed and pinned from the recorded
+# sales in the store (StorePlaces), and San Francisco's by its official neighbourhood outlines as well.
+STORE_PLACED = ("san-francisco", "alameda")
+OUTLINE_LOCATED = ("san-francisco",)
 PARTS_SHOWN = 8               # model contributions kept per card; the rest are summed into "Other features"
 CONDO_TYPES = {"Condo", "Co-op"}   # the house model is fitted without them; condos have their own rule (condos.py)
 CONDO = "Condo"
@@ -170,10 +174,17 @@ def _float(v):
     return v if math.isfinite(v) else None
 
 
-def publisher_position(row):
-    """(lat, lon) the publisher gave, or (None, None)."""
+PIN_REACH = 1.0   # degrees from the place's centre; every real pin sits within about 0.4 (Alameda County's corners)
+
+
+def publisher_position(row, city=None):
+    """(lat, lon) the publisher gave, or (None, None). With `city`, a point more than PIN_REACH degrees from the
+    place's centre (a publisher once geocoded a San Francisco street to Australia) is treated as not given."""
     lat, lon = _num(row.get("lat")), _num(row.get("lon"))
     if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return None, None
+    center = (CITY_CFG.get(city) or {}).get("center") if city else None
+    if center and (abs(lat - center[0]) > PIN_REACH or abs(lon - center[1]) > PIN_REACH):
         return None, None
     return lat, lon
 
@@ -956,7 +967,7 @@ def card_for(row, ctx):
                                                     if u in ctx["tags"]), None)
     sqft = _num(row.get("sqft")) or _num(((tag or {}).get("compare") or {}).get("sqft"))
     home_type = infer_type(row, city) or ((tag or {}).get("compare") or {}).get("type")
-    lat, lon = publisher_position(row)
+    lat, lon = publisher_position(row, city)
     point = (lat, lon) if lat is not None else None     # the publisher's own coordinates: a matched parcel must be near
     links = []
     for s in row.get("sources") or [{"source": row.get("source"), "url": row.get("url")}]:
@@ -972,6 +983,10 @@ def card_for(row, ctx):
     pin_from = None      # absent: the publisher's own coordinates; "sale" / "parcel": from the city's records
     if lat is None:
         lat, lon, pin_from = fallback_position(row, sale, ctx)
+    if lat is None and ctx.get("places") is not None:
+        pos = ctx["places"].position(row)
+        if pos:
+            lat, lon, pin_from = pos[0], pos[1], "parcel"
     if lat is not None and lon is not None:
         card.update(lat=round(lat, 6), lon=round(lon, 6))
         if pin_from:
@@ -988,6 +1003,12 @@ def card_for(row, ctx):
         name = ctx["locator"].find(lat, lon)
         area = ctx["areas_by_key"].get(f"{name}|") if name else None
         mapping = "boundary" if area else mapping
+    if area is None and ctx.get("places") is not None and not ctx["index"].by_zip:
+        # a place whose areas are not ZIP codes and whose recorded sales carry no ZIP (San Francisco): the address's
+        # recorded area, or the nearest recorded house number's on the same street
+        key, how = ctx["places"].area(row)
+        if key in ctx["areas_by_key"]:
+            area, mapping = ctx["areas_by_key"][key], how
     if area is None:
         found, how, _, _ = ctx["index"].locate(row)
         area, mapping = (found, how) if found else (None, "none")
@@ -1271,11 +1292,67 @@ def remove_description(root, entry, path=None, log=print):
 
 def _locator(store, city):
     cfg = CITY_CFG.get(city) or {}
-    path = store.boundary_path(city) if store and cfg.get("boundaries") else None
+    spec = cfg.get("boundaries") or (cfg.get("outlines") if city in OUTLINE_LOCATED else None)
+    path = store.boundary_path(city) if store and spec else None
     if not path or not os.path.exists(path):
         return None
     from .geo import Locator
-    return Locator(path, cfg["boundaries"]["name"])
+    return Locator(path, spec["name"])
+
+
+class StorePlaces:
+    """Where a listing is, from the recorded sales in the store, for a place with no per-home city records (STORE_PLACED).
+
+    position(row): the recorded position of the same street address (house number and street; the ZIP code too when
+    both have one), when its recorded sales agree within PIN_SPREAD_KM. area(row): that address's recorded area, else
+    the nearest recorded house number on the same street (and ZIP) within STREET_SPAN numbers."""
+
+    STREET_SPAN = 200
+
+    def __init__(self, store, city):
+        self.city, self.homes, self.streets = city, {}, {}
+        for r in store.iter_rows(city):
+            key = normalize_address(r.get("address"), city)
+            lat, lon = _float(r.get("lat")), _float(r.get("lon"))
+            if not key or not key[0].isdigit():
+                continue
+            zip_code = (r.get("zip") or "")[:5]
+            area = f"{r.get('area') or ''}|{r.get('group') or ''}" if r.get("area") else None
+            self.homes.setdefault((key[0], key[1], zip_code), []).append((lat, lon, area))
+            if area:
+                self.streets.setdefault((key[1], zip_code), {})[int(re.match(r"\d+", key[0])[0])] = area
+
+    def _key(self, row):
+        key = normalize_address(row.get("address"), self.city)
+        if not key or not key[0].isdigit():
+            return None, None
+        return key, (str(row.get("zip") or "")[:5] or key[3] or "")
+
+    def _homes(self, key, zip_code):
+        return self.homes.get((key[0], key[1], zip_code)) or self.homes.get((key[0], key[1], ""))
+
+    def position(self, row):
+        key, zip_code = self._key(row)
+        points = [(a, b) for a, b, _ in (self._homes(key, zip_code) or []) if a is not None and b is not None] if key else []
+        if not points:
+            return None
+        lat, lon = sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)
+        if any(_km(lat, lon, a, b) > PIN_SPREAD_KM for a, b in points):
+            return None
+        return lat, lon
+
+    def area(self, row):
+        """(area key, how) or (None, None)."""
+        key, zip_code = self._key(row)
+        if not key:
+            return None, None
+        named = {a for _, _, a in self._homes(key, zip_code) or [] if a}
+        if len(named) == 1:
+            return named.pop(), "address-match"
+        numbers = self.streets.get((key[1], zip_code)) or self.streets.get((key[1], "")) or {}
+        n = int(re.match(r"\d+", key[0])[0])
+        near = sorted((abs(m - n), a) for m, a in numbers.items() if abs(m - n) <= self.STREET_SPAN)
+        return (near[0][1], "street-match") if near else (None, None)
 
 
 def sales_doc_overview(root, city):
@@ -1320,10 +1397,20 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
     listings = read_json(Path(listings_root or root) / city / "listings.json")
     if not listings or not isinstance(listings.get("rows"), list):
         return None
+    from .live_listings import public_view
+    listings = public_view(listings, city)    # a public build leaves out sources the publish switch withholds here
     areas_doc = read_json(root / city / "areas.json") or {}
     areas = [a for a in areas_doc.get("areas") or [] if isinstance(a, dict) and a.get("key")]
     tags_doc = read_json(root / city / "listing-tags.json") or {}
     tags = {}
+    from .listing_sources import publishing
+    if publishing.withheld_sources(city):
+        # tags read from a withheld source's listing or photos are not used (listing_analysis drops them too)
+        tags_doc = dict(tags_doc, listings=[t for t in tags_doc.get("listings") or []
+                                            if not publishing.row_withheld(t, city)
+                                            and not publishing.row_withheld(
+                                                {"url": (t.get("photo") or {}).get("creditUrl"),
+                                                 "source": (t.get("photo") or {}).get("credit")}, city)])
     for t in tags_doc.get("listings") or []:
         for u in [t.get("url")] + list(t.get("urls") or []):
             if u:
@@ -1345,7 +1432,8 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
            "removals": read_removals(),
            "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None,
            # condo units, values and sales (engine/condos.py); None without them: condos then get no estimate
-           "condo": _condos(store, city, log) if parcels is not None else None}
+           "condo": _condos(store, city, log) if parcels is not None else None,
+           "places": StorePlaces(store, city) if store is not None and city in STORE_PLACED and parcels is None else None}
     rows = [r for r in listings["rows"] if isinstance(r, dict) and r.get("url")]
     seen = {u for r in rows for u in [r["url"]] + [s.get("url") for s in r.get("sources") or []]}
     # homes kept by the tag store past the 7-day snapshot (photo findings live 30 days) still get a card
@@ -1356,11 +1444,11 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
     if parcels is not None and (parcels.cfg or {}).get("by_address"):
         asked = []    # no recorded sale to price from (condos only with the condo data), or no pin from the
         for r in rows:  # publisher or a recorded sale
-            lat, lon = publisher_position(r)
+            lat, lon = publisher_position(r, city)
             sale, record = parcels.match(r.get("address"), r.get("zip"), (lat, lon) if lat is not None else None)
             kind = infer_type(r, city)
             if ((record is None and (kind not in CONDO_TYPES or (kind == CONDO and ctx["condo"] is not None)))
-                    or (publisher_position(r)[0] is None and not sale_position(sale, _listing_zip(r), ctx["bounds"]))):
+                    or (lat is None and not sale_position(sale, _listing_zip(r), ctx["bounds"]))):
                 asked.append((r.get("address"), r.get("zip")))
         ctx["addresses"] = AddressRecords(store, city, client, ctx["today"], log).prepare(asked)
     cards = [card_for(r, ctx) for r in rows]

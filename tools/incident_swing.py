@@ -36,7 +36,7 @@ from engine import analytics as A  # noqa: E402
 from engine import stats as S  # noqa: E402
 from tools import context_stress as CS  # noqa: E402
 
-CITIES = ("philadelphia", "nyc", "chicago")
+CITIES = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
 PAIRS = ((1, 2), (2, 3), (3, 4))       # (later, earlier) window indexes; never the latest change (0, 1)
 MEDIAN_ABS_Z = 0.6744897501960817      # median |z| of a standard normal
 

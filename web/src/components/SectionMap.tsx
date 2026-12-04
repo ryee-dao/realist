@@ -51,7 +51,12 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     const pts: L.LatLngTuple[] = []
     for (let i = 0; i < g.lat.length; i++) if (g.area[i] >= 0) pts.push([g.lat[i], g.lon[i]])
     if (pts.length) m.fitBounds(L.latLngBounds(pts), { padding: [8, 8] })
-    return () => { m.remove(); map.current = null }
+    return () => {
+      // a recolour queued for the next frame must not draw on the removed canvas (React's dev double mount does this)
+      const queued = (renderer.current as unknown as { _redrawRequest?: number } | null)?._redrawRequest
+      if (queued) L.Util.cancelAnimFrame(queued)
+      m.remove(); map.current = null
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

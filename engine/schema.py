@@ -6,8 +6,13 @@ from collections import Counter
 
 COLUMNS = [
     "id", "date", "price", "type", "address", "zip", "area", "group",
-    "sqft", "year_built", "beds", "lat", "lon", "assessed", "parcel",
+    "sqft", "year_built", "beds", "lat", "lon", "assessed", "parcel", "price_source", "valued_late",
 ]
+# price_source: blank for a recorded sale price; ROLL_PRICE where the price is inferred from the assessor's tax roll
+# (San Francisco publishes no sale prices; see engine/sources/san_francisco.py)
+ROLL_PRICE = "tax roll"
+# valued_late: blank, or for a tax-roll price, how the sale reached the roll a year late (its value, or its date and
+# value, first appeared on the roll after the one that should have shown it); see engine/sources/san_francisco.py
 
 SINGLE = "Single family"
 CONDO = "Condo"
@@ -104,7 +109,8 @@ class Normalizer:
         return None
 
     def sale(self, *, id, date, price, type, address="", zip="", area="", group="",
-             sqft=None, year_built=None, beds=None, lat=None, lon=None, assessed=None, parcel=""):
+             sqft=None, year_built=None, beds=None, lat=None, lon=None, assessed=None, parcel="", price_source="",
+             valued_late=""):
         self.seen += 1
         peeked = self._row or {}
         row = {"date": str(date or "")[:10], "price": to_int(price),
@@ -147,4 +153,6 @@ class Normalizer:
             "lon": round(lon, 5) if lon is not None else None,
             "assessed": assessed if assessed and assessed > 0 else None,
             "parcel": clean_text(parcel),
+            "price_source": clean_text(price_source),
+            "valued_late": clean_text(valued_late),
         }

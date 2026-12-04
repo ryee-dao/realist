@@ -1,11 +1,15 @@
+import { isDated, periods } from '../lib/period'
+import { monthLabel } from '../lib/format'
 import '../styles/explore.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { City, useData } from '../lib/data'
 import type { Loaded, Progress, QueryManifest, Result, Scope } from '../lib/duck'
 import { dateLabel, num, usd, usdCompact } from '../lib/format'
 import { AREA_TYPES, SALES_TYPES } from '../lib/querySchema'
+import { Est } from '../components/bits'
 
 type Duck = typeof import('../lib/duck')
+const monthName = (d: string) => new Date(`${d.slice(0, 7)}-15`).toLocaleString('en-US', { month: 'short', year: 'numeric' })
 const PAGE = 25
 
 // ---------- shareable state: everything after '?' in the hash ----------
@@ -86,8 +90,9 @@ const ORDER_SQL: Record<Order, string> = {
   new: 'date DESC, price DESC', old: 'date ASC, price ASC', priceDown: 'price DESC', priceUp: 'price ASC',
   ppsfUp: 'ppsf ASC NULLS LAST', big: 'sqft DESC NULLS LAST',
 }
-const listSql = (where: string, order: Order) => `SELECT date, address, area, zip, type, beds, sqft, price,
-  CASE WHEN ${PPSF_OK} THEN round(price / sqft) END AS ppsf, year_built
+// withSource: the city mixes recorded and estimated prices (Alameda County), so each row says which it has
+const listSql = (where: string, order: Order, withSource = false) => `SELECT date, address, area, zip, type, beds, sqft, price,
+  CASE WHEN ${PPSF_OK} THEN round(price / sqft) END AS ppsf, year_built${withSource ? ', price_source' : ''}
 FROM sales
 ${where}
 ORDER BY ${ORDER_SQL[order]}`
@@ -164,7 +169,7 @@ const ASKS: Ask[] = [
     id: 'flips', q: 'Homes sold twice within 2 years: how much did the price change?', note: 'Same property, 3 to 24 months apart, often bought cheap and resold after work. Co-ops left out.',
     sql: () => `WITH s AS (
   SELECT parcel, address, area, type, date, price,
-    lag(date) OVER w AS first_date, lag(price) OVER w AS first_price
+    lag(date) OVER w AS first_date, lag(price) OVER w AS first_price, lag(price_source) OVER w AS first_source
   FROM sales
   WHERE parcel IS NOT NULL AND type <> 'Co-op'
   WINDOW w AS (PARTITION BY parcel ORDER BY date, price)
@@ -176,6 +181,7 @@ FROM s
 WHERE first_date IS NOT NULL
   AND date_diff('day', first_date, date) BETWEEN 90 AND 730
   AND first_price >= 10000 AND price >= 10000 AND price <> first_price
+  AND first_source IS NOT DISTINCT FROM price_source
 ORDER BY second_date DESC`,
     stats: {
       sql: (inner) => `SELECT count(*) AS homes, median(change_pct) AS typical_change, round(avg((change_pct > 0)::INT) * 100) AS rose_pct,
@@ -381,6 +387,29 @@ export default function Explore({ city }: { city: City }) {
   const conn = ready?.loaded.conn ?? null
   const latest = ready?.latest ?? ''
   const where = useMemo(() => (latest ? whereSql(filters, latest) : ''), [filters, latest])
+  // quick questions whose preset filters match no sale in this city (San Francisco: nothing near $400K) are not offered
+  const [emptyAsks, setEmptyAsks] = useState<Set<string>>(new Set())
+  useEffect(() => {
+    if (!conn || !latest || !duck.current) return
+    let live = true
+    ;(async () => {
+      const out = new Set<string>()
+      for (const a of ASKS) {
+        if (!a.preset) continue
+        try {
+          const r = await duck.current!.run(conn, `SELECT count(*) FROM sales ${whereSql({ ...NO_FILTERS, ...a.preset.filters }, latest)}`)
+          if (Number(r.rows[0]?.[0] ?? 0) === 0) out.add(a.id)
+        } catch { /* a failed count keeps the question */ }
+      }
+      if (live) setEmptyAsks(out)
+    })()
+    return () => { live = false }
+  }, [conn, latest])
+  // old data (lib/period.ts): "last 12 months" names its end month instead
+  const P = periods(city)
+  const toMonth = latest ? monthLabel(latest.slice(0, 7)) : monthLabel(city.latestSale.slice(0, 7))
+  const noteOf = (a: Ask) => (P.dated ? a.note.replace(/^Last (\d+) months/, `$1 months to ${toMonth}`) : a.note)
+  const askOf = (a: Ask | null) => (a ? { ...a, note: noteOf(a) } : null)
 
   // keep the link in step with what is on screen
   useEffect(() => { writeHash(stateToHash(filters, view, shared && mode === 'search' ? 'sql' : mode, sql, scope, preset)) }, [filters, view, mode, sql, scope, preset, shared])
@@ -431,7 +460,7 @@ export default function Explore({ city }: { city: City }) {
         if (my !== token.current) return
         setGroups(g.rows.map((x) => ({ k: String(x[0]), sales: Number(x[1]), price: x[2] as number | null, ppsf: x[3] as number | null })))
       } else setGroups(null)
-      const l = await d.run(c, `${listSql(where, view.order)}\nLIMIT ${PAGE} OFFSET ${page * PAGE}`, PAGE)
+      const l = await d.run(c, `${listSql(where, view.order, !!city.recordedFrom)}\nLIMIT ${PAGE} OFFSET ${page * PAGE}`, PAGE)
       if (my !== token.current) return
       setList(l)
     }), 120)
@@ -531,7 +560,7 @@ export default function Explore({ city }: { city: City }) {
       <section className="ex-asks" aria-label="Quick questions">
         <h3>Quick questions</h3>
         <div className="ex-ask-list">
-          {ASKS.filter((a) => !ready || (a.needs === 'beds' ? options.beds >= 0.2 : a.needs === 'sqft' ? options.sqft >= 0.2 : true)).map((a) => {
+          {ASKS.filter((a) => !emptyAsks.has(a.id) && (!ready || (a.needs === 'beds' ? options.beds >= 0.2 : a.needs === 'sqft' ? options.sqft >= 0.2 : true))).map((a) => {
             const on = activeAsk?.id === a.id
             return (
               <button key={a.id} className={`ex-ask ${on ? 'on' : ''}`} aria-pressed={on} disabled={!ready} onClick={() => ask(a)}>
@@ -571,14 +600,14 @@ export default function Explore({ city }: { city: City }) {
             <SearchResults
               city={city} noun={noun} nounPlural={nounPlural} filters={filters} view={view} patchView={patchView} patch={patch}
               summary={summary} groups={groups} list={list} page={page} setPage={setPage} busy={!!busy}
-              ask={activeAsk ?? null} wantsMore={wantsMore} loadFull={loadFull} recentYears={manifest.recent.years}
+              ask={askOf(activeAsk ?? null)} wantsMore={wantsMore} loadFull={loadFull} recentYears={manifest.recent.years}
               full={manifest.full.bytes} sizeShare={options.sqft} bedShare={options.beds}
             />
           )}
 
           {ready && mode !== 'search' && (
             <AnswerView
-              answer={answer} busy={!!busy} ask={activeAsk ?? null} isSql={mode === 'sql'} noun={noun}
+              answer={answer} busy={!!busy} ask={askOf(activeAsk ?? null)} isSql={mode === 'sql'} noun={noun} est={!!city.priceSource}
               back={() => setMode('search')} recentOnly={recentOnly} recentYears={manifest.recent.years} loadFull={loadFull}
             />
           )}
@@ -601,7 +630,8 @@ export default function Explore({ city }: { city: City }) {
         </div>
       </details>
 
-      <p className="footnote">Recorded sales only · “typical” = median · not adjusted for inflation · runs on your device, nothing is sent</p>
+      <p className="footnote">{city.priceSource ? '≈ Prices estimated from the tax roll (price_source); counts are sales seen in tax records'
+        : city.recordedFrom ? `Recorded sales from ${monthName(city.recordedFrom)} · ≈ earlier prices estimated from the tax roll (price_source)` : 'Recorded sales only'} · “typical” = median · not adjusted for inflation · runs on your device, nothing is sent</p>
     </div>
   )
 }
@@ -711,7 +741,7 @@ function FilterPanel({ city, filters: f, options, patch, disabled, recentYears, 
       </div>
 
       <div className="ex-f">
-        <span className="ex-f-label">Sold in the last</span>
+        <span className="ex-f-label">{isDated(city) ? `Sold in the … to ${monthLabel(city.latestSale.slice(0, 7))}` : 'Sold in the last'}</span>
         <div className="segmented ex-seg" role="group" aria-label="Sold within">
           {WITHIN.map((w) => (
             <button key={w.m} className={f.within === w.m ? 'on' : ''} aria-pressed={f.within === w.m} onClick={() => patch({ within: w.m })}
@@ -831,13 +861,14 @@ function PlaceSearch({ noun, options, value, onChange }: { noun: string; options
 }
 
 // ---------- search results ----------
-function describe(f: Filters, nounPlural: string): string {
+function describe(f: Filters, nounPlural: string, toMonth: string | null): string {
   const parts: string[] = []
   if (f.places.length === 1) parts.push(`in ${isZip(f.places[0]) ? `ZIP ${f.places[0]}` : f.places[0]}`)
   else if (f.places.length > 1) parts.push(`in ${f.places.length} places`)
   else parts.push(`across all ${nounPlural}`)
   const w = WITHIN.find((x) => x.m === f.within)
-  parts.push(f.within === 0 ? 'in every year loaded' : `in the last ${w?.label.replace('mo', 'months').replace('yr', f.within === 12 ? 'year' : 'years').replace(/^1 year/, 'year')}`)
+  const span = w?.label.replace('mo', 'months').replace('yr', f.within === 12 ? 'year' : 'years').replace(/^1 year/, 'year')
+  parts.push(f.within === 0 ? 'in every year loaded' : toMonth ? `in the ${span} to ${toMonth}` : `in the last ${span}`)
   return parts.join(' ')
 }
 
@@ -855,14 +886,14 @@ function SearchResults({ city, noun, nounPlural, filters, view, patchView, patch
         <div className="notice ex-more">Only the last {recentYears} years are loaded. <button className="ghost small" onClick={loadFull}>Load full history ({mb(full)})</button></div>
       )}
       <div className="ex-headline">
-        {s ? <><b>{num(s.n)}</b> home{s.n === 1 ? '' : 's'} sold {describe(filters, nounPlural)}</> : 'Searching…'}
+        {s ? <><b>{num(s.n)}</b> {city.priceSource ? `sale${s.n === 1 ? '' : 's'} seen in tax records` : `home${s.n === 1 ? '' : 's'} sold`} {describe(filters, nounPlural, isDated(city) ? monthLabel(city.latestSale.slice(0, 7)) : null)}</> : 'Searching…'}
       </div>
       <div className="ex-tiles">
         <Tile label="Typical price" value={s?.med != null ? usdCompact(s.med) : '–'} foot="median sold price" />
         <Tile label="Most sold between" small value={s?.p25 != null ? `${usdCompact(s.p25)}–${usdCompact(s.p75)}` : '–'} foot="middle half of sales" />
         <Tile label="Typical $/sq ft" value={s?.ppsf != null ? usd(s.ppsf) : '–'}
-          foot={s && s.n ? (s.sized < s.n * 0.9 ? `${Math.round((s.sized / s.n) * 100)}% have a size on record` : 'where size is known') : ''} />
-        <Tile label="Homes sold" value={s ? num(s.n) : '–'} foot={s?.first ? `${short(s.first)} to ${short(s.last!)}` : ''} />
+          foot={sizeShare === 0 ? 'No floor area on record' : s && s.n ? (s.sized < s.n * 0.9 ? `${Math.round((s.sized / s.n) * 100)}% have a size on record` : 'where size is known') : ''} />
+        <Tile label={city.priceSource ? 'Sales seen' : 'Homes sold'} value={s ? num(s.n) : '–'} foot={s?.first ? `${short(s.first)} to ${short(s.last!)}` : ''} />
       </div>
       {s && s.n === 0 && <div className="notice">No sales match. Try a wider price range or a longer period.</div>}
 
@@ -877,7 +908,7 @@ function SearchResults({ city, noun, nounPlural, filters, view, patchView, patch
       </div>
 
       {view.group !== 'none' && groups && s && s.n > 0 && (
-        <GroupTable rows={groups} group={view.group} view={view} patchView={patchView} noun={noun} nounPlural={nounPlural}
+        <GroupTable est={!!city.priceSource} rows={groups} group={view.group} view={view} patchView={patchView} noun={noun} nounPlural={nounPlural}
           pick={view.group === 'area' ? (k) => patch({ places: [k] }) : view.group === 'type' ? (k) => patch({ types: [k] }) : null}
           sizeShare={sizeShare} />
       )}
@@ -892,7 +923,7 @@ function SearchResults({ city, noun, nounPlural, filters, view, patchView, patch
               </select>
             </label>
           </header>
-          <SalesList result={list} showBeds={bedShare > 0.2} cityId={city.id} />
+          <SalesList result={list} showBeds={bedShare > 0.2} showSize={sizeShare > 0} cityId={city.id} est={!!city.priceSource} />
           <div className="ex-pager">
             <button className="ghost small" disabled={page === 0} onClick={() => setPage(page - 1)}>← Prev</button>
             <span className="muted">{num(page * PAGE + 1)}–{num(Math.min(s.n, (page + 1) * PAGE))} of {num(s.n)}</span>
@@ -910,7 +941,8 @@ function Tile({ label, value, foot, small }: { label: string; value: string; foo
 
 const METRICS: { id: Metric; label: string }[] = [{ id: 'sales', label: 'Homes sold' }, { id: 'price', label: 'Typical price' }, { id: 'ppsf', label: '$/sq ft' }]
 
-function GroupTable({ rows, group, view, patchView, noun, nounPlural, pick, sizeShare }: {
+function GroupTable({ est, rows, group, view, patchView, noun, nounPlural, pick, sizeShare }: {
+  est?: boolean      // San Francisco: counts are sales seen in tax records, not market volume
   rows: GroupRow[]; group: Exclude<Group, 'none'>; view: View; patchView: (p: Partial<View>) => void
   noun: string; nounPlural: string; pick: ((k: string) => void) | null; sizeShare: number
 }) {
@@ -933,14 +965,14 @@ function GroupTable({ rows, group, view, patchView, noun, nounPlural, pick, size
       <header className="ex-list-head">
         <div className="segmented" role="group" aria-label="Rank by">
           {METRICS.filter((x) => x.id !== 'ppsf' || sizeShare > 0.2).map((x) => (
-            <button key={x.id} className={m === x.id ? 'on' : ''} aria-pressed={m === x.id} onClick={() => patchView({ metric: x.id })}>{x.label}</button>
+            <button key={x.id} className={m === x.id ? 'on' : ''} aria-pressed={m === x.id} onClick={() => patchView({ metric: x.id })}>{est && x.id === 'sales' ? 'Sales seen' : x.label}</button>
           ))}
         </div>
         <button className="ghost small" onClick={() => patchView({ asc: !view.asc })}>
           {group === 'year' ? (view.asc ? 'Oldest first' : 'Newest first') : view.asc ? 'Lowest first' : 'Highest first'} ⇅</button>
       </header>
       <div className="ex-grow ex-grow-head" aria-hidden="true">
-        <span>{label}</span><span>{METRICS.find((x) => x.id === m)!.label}</span><span className="n">Sold</span><span className="n">Typical</span><span className="n">$/sq ft</span>
+        <span>{label}</span><span>{est && m === 'sales' ? 'Sales seen' : METRICS.find((x) => x.id === m)!.label}</span><span className="n">{est ? 'Seen' : 'Sold'}</span><span className="n">Typical</span><span className="n">$/sq ft</span>
       </div>
       <ul className={`ex-glist dup-${m}`}>
         {shown.map((r) => {
@@ -963,27 +995,31 @@ function GroupTable({ rows, group, view, patchView, noun, nounPlural, pick, size
         {sorted.length > LIMIT && <button className="ghost small" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${num(sorted.length)}`}</button>}
         {left > 0 && <span className="muted">{num(left)} {group === 'area' ? nounPlural : 'groups'} with under {MIN_RANKED} sales not ranked.</span>}
         {pick && <span className="muted">Tap a name to filter to it.</span>}
+        {est && group === 'year' && <span className="muted">Counts are sales seen in tax records, not every sale; the newest year is provisional.</span>}
       </div>
     </div>
   )
 }
 
-function SalesList({ result, showBeds }: { result: Result; showBeds: boolean; cityId: string }) {
+function SalesList({ result, showBeds, showSize = true, est }: { result: Result; showBeds: boolean; showSize?: boolean; cityId: string; est?: boolean }) {
   const ix = Object.fromEntries(result.columns.map((c, i) => [c.name, i]))
+  // est: every price is estimated (San Francisco); a price_source column: each row says (Alameda County, ≈ before April 2024)
+  const estimated = (r: Result['rows'][number]) => est || (ix.price_source != null && r[ix.price_source] === 'tax roll')
+  const cls = `${showBeds ? '' : 'nobeds'} ${showSize ? '' : 'nosize'}`   // no floor area on record (Alameda County): no size columns
   return (
     <div className="ex-sales">
-      <div className={`ex-srow ex-srow-head ${showBeds ? '' : 'nobeds'}`} aria-hidden="true">
-        <span>Sold</span><span>Address</span>{showBeds && <span className="n">Beds</span>}<span className="n">Sq ft</span><span className="n">$/sq ft</span><span className="n">Price</span>
+      <div className={`ex-srow ex-srow-head ${cls}`} aria-hidden="true">
+        <span>Sold</span><span>Address</span>{showBeds && <span className="n">Beds</span>}{showSize && <><span className="n">Sq ft</span><span className="n">$/sq ft</span></>}<span className="n">Price</span>
       </div>
       <ul>
         {result.rows.map((r, i) => (
-          <li key={i} className={`ex-srow ${showBeds ? '' : 'nobeds'}`}>
+          <li key={i} className={`ex-srow ${cls}`}>
             <span className="ex-sdate">{fmt(r[ix.date], 'date')}</span>
             <span className="ex-saddr"><b>{String(r[ix.address] ?? '–')}</b><em>{[r[ix.area], r[ix.type]].filter(Boolean).join(' · ')}</em></span>
             {showBeds && <span className={`n ex-sbeds ${r[ix.beds] == null ? 'nil' : ''}`}>{r[ix.beds] == null ? '–' : `${r[ix.beds]} bd`}</span>}
-            <span className={`n ex-ssize ${r[ix.sqft] == null ? 'nil' : ''}`}>{r[ix.sqft] == null ? '–' : `${num(r[ix.sqft] as number)} sq ft`}</span>
-            <span className={`n ex-sppsf ${r[ix.ppsf] == null ? 'nil' : ''}`}>{r[ix.ppsf] == null ? '–' : `${usd(r[ix.ppsf] as number)}/sq ft`}</span>
-            <span className="n ex-sprice">{usd(r[ix.price] as number)}</span>
+            {showSize && <span className={`n ex-ssize ${r[ix.sqft] == null ? 'nil' : ''}`}>{r[ix.sqft] == null ? '–' : `${num(r[ix.sqft] as number)} sq ft`}</span>}
+            {showSize && <span className={`n ex-sppsf ${r[ix.ppsf] == null ? 'nil' : ''}`}>{r[ix.ppsf] == null ? '–' : `${usd(r[ix.ppsf] as number)}/sq ft`}</span>}
+            <span className="n ex-sprice"><Est on={estimated(r)}>{usd(r[ix.price] as number)}</Est></span>
           </li>
         ))}
       </ul>
@@ -992,8 +1028,9 @@ function SalesList({ result, showBeds }: { result: Result; showBeds: boolean; ci
 }
 
 // ---------- answers to questions and SQL ----------
-function AnswerView({ answer, busy, ask, isSql, noun, back, recentOnly, recentYears, loadFull }: {
+function AnswerView({ answer, busy, ask, isSql, noun, back, recentOnly, recentYears, loadFull, est }: {
   answer: Answer | null; busy: boolean; ask: Ask | null; isSql: boolean; noun: string; back: () => void
+  est?: boolean      // San Francisco: a price beside an address is estimated from the tax roll (≈)
   recentOnly: boolean; recentYears: number; loadFull: () => void
 }) {
   const [limit, setLimit] = useState(50)
@@ -1006,6 +1043,7 @@ function AnswerView({ answer, busy, ask, isSql, noun, back, recentOnly, recentYe
       : r.columns.map((c, i) => ({ key: c.name, label: c.name, fmt: guessFmt(c.name, c.kind), i }))
   ) : []
   const bars = cols.filter((c) => c.bar)
+  const hasAddress = cols.some((c) => c.key === 'address')   // one home's price: marked ≈ where estimated
   const bar = bars.find((c) => c.key === barKey) ?? bars[0]
   const top = bar && r ? Math.max(1e-9, ...r.rows.map((x) => Math.abs(Number(x[bar.i] ?? 0)))) : 1
   return (
@@ -1054,7 +1092,7 @@ function AnswerView({ answer, busy, ask, isSql, noun, back, recentOnly, recentYe
                                 <span className="ex-gtrack"><span className={`ex-gfill ${n < 0 ? 'neg' : ''}`} style={{ width: `${v == null ? 0 : Math.max(1.5, (Math.abs(n) / top) * 100)}%` }} /></span>
                                 {fmt(v, c.fmt)}
                               </span>
-                            ) : fmt(v, c.fmt)}
+                            ) : est && c.fmt === 'usd' && hasAddress ? <Est on>{fmt(v, c.fmt)}</Est> : fmt(v, c.fmt)}
                           </td>
                         )
                       })}

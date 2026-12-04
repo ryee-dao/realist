@@ -78,8 +78,10 @@ def quality_checks(facts, harvested, previous, today):
             ok = f["rows"] >= before * 0.98
             add(city, "No records lost", "pass" if ok else "fail", f"{before:,} before, {f['rows']:,} now")
         age = (today - dt.date.fromisoformat(f["latestSale"])).days
-        add(city, "Data is fresh", "pass" if age <= 150 else "warn" if age <= 240 else "fail",
-            f"latest sale {f['latestSale']} ({age} days ago; public records lag by weeks)")
+        fresh, stale = CITIES[city].get("fresh_days", (150, 240))   # a yearly source (San Francisco's roll) allows more
+        add(city, "Data is fresh", "pass" if age <= fresh else "warn" if age <= stale else "fail",
+            f"latest sale {f['latestSale']} ({age} days ago; "
+            f"{CITIES[city].get('fresh_note') or ('a yearly tax roll, published about 18 months after it closes' if 'fresh_days' in CITIES[city] else 'public records lag by weeks')})")
         yoy = f["kpi"]["medianYoY"]
         sane = yoy is not None and -40 <= yoy <= 60
         add(city, "Median price is plausible", "pass" if sane else "fail",
@@ -91,6 +93,17 @@ def quality_checks(facts, harvested, previous, today):
         if city not in facts:
             add(city, "Harvest completed", "fail", h["error"] or "no usable records")
     return checks
+
+
+def wipe_for_rebuild(root, cities):
+    """--rebuild: delete the chosen cities' stored sales so the harvest pulls them again from scratch. A city whose
+    source covers only recent years (keeps_history: Alameda County's transfer list rolls) keeps its store: it holds the
+    only copy of the older recorded sales, and the full re-pull lands on top of them."""
+    for city in cities:
+        if CITIES[city].get("keeps_history"):
+            log(f"[{city}] --rebuild keeps the stored sales (the source no longer holds the older ones)")
+            continue
+        shutil.rmtree(os.path.join(root, city), ignore_errors=True)
 
 
 def main(argv=None):
@@ -110,8 +123,7 @@ def main(argv=None):
     harvested, state = ({}, None)
     if args.command == "run":
         if args.rebuild:
-            for city in args.city or list(CITIES):
-                shutil.rmtree(os.path.join(args.store, city), ignore_errors=True)
+            wipe_for_rebuild(args.store, args.city or list(CITIES))
         harvested, state = harvest(store, args.city or list(CITIES), args.full or args.rebuild, today, client,
                                    started.strftime("%Y%m%dT%H%M%SZ"))
 

@@ -185,3 +185,18 @@ export const LISTING_SITE_ERROR = { onMarket: 1.8, offMarket: 7.2 }
  *  `gap` with its 95% year-block range, `beyondMomentum` the gap left after recent price momentum. Shown as a neutral
  *  attribute only (owner decision): never graded, weighted or in the tier. */
 export const BUYERS = { gap: 3.8, gapRange: [1.8, 6.3], beyondMomentum: 2.7, from: 2022, to: 2025 }
+
+/** San Francisco publishes no sale prices: they are inferred from the assessor's yearly roll (engine/sources/
+ *  san_francisco.py). The rule was set on a test the owner ran on two nearby counties that publish both rolls and real
+ *  prices (2026-12): with a known sale date, `within2` % of inferred prices fell within 2% of the real price there
+ *  (one county, the other); the rest were mostly remodels, partial interests and family transfers. `notSales`: share of
+ *  value changes that were not sales when the sale-date condition was dropped. It cannot be checked in San Francisco.
+ *  `lagMonths`: in those counties prices appeared 6-22 months after the sale; DataSF loads each San Francisco roll
+ *  about 18 months after its 1 January lien date (data_as_of: 2024 roll 2025-06-09, 2025 roll 2026-06-26), so there a
+ *  sale shows 17-30 months later. */
+export const SF_ROLL = { within2: [96, 89], notSales: [21, 39], testLagMonths: [6, 22], lagMonths: [17, 30], tolerance: 0.2,
+  /** independent audit (2026-12): yearly citywide medians against published market reports, within about this % */
+  benchmark: 5,
+  /** the same audit: sales of a year that reach the roll a year late (2019-2023), and partial-ownership homes priced
+   *  like the rest (price per sq ft ratio 0.996-1.009), so neither is left out any more */
+  lateMin: 14, lateMax: 731 }

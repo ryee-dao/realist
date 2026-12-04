@@ -73,7 +73,7 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
         {city
           ? <LiveTerminal key={city.id} index={index} city={city.id} lag={[city]} checked={run.finished} />
           : <LiveTerminal key="all" index={index} city={index.cities[0].id} note={`${index.cities[0].name} records · pick a city`} lag={index.cities} checked={run.finished} />}
-        <ControlSide index={index} run={run} city={city} />
+        <ControlSide index={index} run={run} city={city} onCity={setCityId} />
       </div>
 
       {city ? <>
@@ -93,8 +93,10 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
           <header className="card-head"><div><h3>Public records</h3><p>The datasets behind every number</p></div></header>
           <div className="verify">
             {(city ? [city] : index.cities).flatMap((c) => [
-              ...c.sources.map((s) => <a key={c.id + s.url} href={s.url} target="_blank" rel="noopener noreferrer"><b>{city ? s.name : `${c.name} · ${s.name}`}</b><span>{s.publisher}</span></a>),
-              <a key={c.id + 'crime'} href={c.crimeLink} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name} · reported crime incidents`}</b><span>{c.crimeSource}</span></a>,
+              ...c.sources.map((s, i) => <a key={c.id + i + s.url} href={s.url} target="_blank" rel="noopener noreferrer"><b>{city ? s.name : `${c.name} · ${s.name}`}</b><span>{s.publisher}{licenceShort(s.licence)}</span></a>),
+              ...(c.crimeSources?.length
+                ? c.crimeSources.map((d, i) => <a key={c.id + 'crime' + i} href={d.url} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name} · reported crime incidents`}</b><span>{d.name}{licenceShort(d.licence)}</span></a>)
+                : c.crimeLink ? [<a key={c.id + 'crime'} href={c.crimeLink} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name} · reported crime incidents`}</b><span>{c.crimeSource}</span></a>] : []),
             ])}
           </div>
           <p className="footnote pipe-range">{city
@@ -105,8 +107,15 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
   )
 }
 
+/** A dataset's licence, short, after its publisher: " · PDDL" for "Public domain (PDDL)", " · no licence stated". */
+function licenceShort(l: string | undefined) {
+  if (!l) return ''
+  if (/^none/i.test(l.trim())) return ' · no licence stated'
+  return ` · ${l.match(/\(([^)]+)\)/)?.[1] ?? l}`
+}
+
 /* Beside the terminal: the countdown to the next run and a light per source. */
-function ControlSide({ index, run, city }: { index: Index; run: Run; city: City | null }) {
+function ControlSide({ index, run, city, onCity }: { index: Index; run: Run; city: City | null; onCity: (id: string) => void }) {
   const clock = useCountdown()
   const rows = city ? [city] : index.cities
   return (
@@ -126,52 +135,126 @@ function ControlSide({ index, run, city }: { index: Index; run: Run; city: City 
           <div className="lights-key"><span><i className="light src-pulled" />pulled</span><span><i className="light src-unchanged" />unchanged</span><span><i className="light src-failed" />failed</span></div>
         </div>
       </section>
-      <ListingSourcesCard />
+      <ListingSourcesCard index={index} city={city} onCity={onCity} />
       {city && <ThrownOut city={city} run={run} />}
     </div>
   )
 }
 
-/* Beside the terminal: a light per listing source (by code, never by name), grouped by kind. One source being down
-   never stops the rest; it is shown here and flagged on the run. Older deploys have no file: nothing is shown. */
+/* Beside the terminal: a light per listing source (by code, never by name), grouped by city, then kind. One source
+   being down never stops the rest; it is shown here and flagged on the run. Older deploys have no file: nothing is
+   shown; a file from before cities (no `city`) gets the one card it had. */
 const SRC_LIGHT: Record<ListingSource['status'], string> = { up: 'src-pulled', down: 'fail', paused: 'src-unchanged' }
 const SRC_WORD: Record<ListingSource['status'], string> = { up: 'running', down: 'down', paused: 'paused' }
 const KINDS: SourceKind[] = ['for_sale', 'sold', 'rent']
 
-function ListingSourcesCard() {
-  const { data } = useData<ListingSources>('listing-sources.json')
-  const all = Array.isArray(data?.sources) ? data.sources.filter((s) => KINDS.includes(s.kind)) : []
-  if (!all.length) return null
-  const up = all.filter((s) => s.status === 'up').length
-  const paused = all.filter((s) => s.status === 'paused').length
-  const down = all.filter((s) => s.status === 'down')
-  const tip = (s: ListingSource) => [`Source ${s.code}: ${SRC_WORD[s.status]}`,
+const srcTally = (rows: ListingSource[]) => {
+  const up = rows.filter((s) => s.status === 'up').length
+  const paused = rows.filter((s) => s.status === 'paused').length
+  return { down: rows.filter((s) => s.status === 'down').length, text: `${up} of ${rows.length} running${paused ? ` · ${paused} paused` : ''}` }
+}
+const srcChip = (down: number) => <span className={`chip ${down ? 'fail' : 'pass'}`}>{down ? `✕ ${down} down` : '✓ All up'}</span>
+const SrcKey = () => (
+  <div className="lights"><div className="lights-key"><span><i className="light src-pulled" />running</span><span><i className="light fail" />down</span><span><i className="light src-unchanged" />paused</span></div></div>
+)
+
+/** One group of sources: a row of lights per kind, then a line per down source. */
+function SourceLights({ rows, days, where }: { rows: ListingSource[]; days?: number; where?: string }) {
+  const down = rows.filter((s) => s.status === 'down')
+  const tip = (s: ListingSource) => [`Source ${s.code}${where ? ` · ${where}` : ''}: ${SRC_WORD[s.status]}`,
     s.status === 'down' && s.since ? `since ${dateTime(s.since)}` : '',
     s.retryAfter ? `next try after ${dateTime(s.retryAfter)}` : '',
     s.lastGood ? `last good read ${dateTime(s.lastGood)}` : ''].filter(Boolean).join(' · ')
   return (
-    <section className="card src-card">
-      <header className="card-head">
-        <div><h3>Listing sources</h3><p>{up} of {all.length} running{paused ? ` · ${paused} paused` : ''}</p></div>
-        <span className={`chip ${down.length ? 'fail' : 'pass'}`}>{down.length ? `✕ ${down.length} down` : '✓ All up'}</span>
-      </header>
-      <div className="lights">
-        {KINDS.filter((k) => all.some((s) => s.kind === k)).map((k) => (
-          <div key={k}><span>{KIND_LABEL[k]}</span>
-            <div>{all.filter((s) => s.kind === k).map((s) => <i key={s.code} className={`light ${SRC_LIGHT[s.status]}`} title={tip(s)} />)}</div>
+    <div className="lights">
+      {KINDS.filter((k) => rows.some((s) => s.kind === k)).map((k) => (
+        <div key={k}><span>{KIND_LABEL[k]}</span>
+          <div>{rows.filter((s) => s.kind === k).map((s) => <i key={s.code} className={`light ${SRC_LIGHT[s.status]}`} title={tip(s)} />)}</div>
+        </div>
+      ))}
+      {down.length > 0 && (
+        <ul className="src-down">
+          {down.map((s) => (
+            <li key={s.kind + s.code} title={tip(s)}><i className="light fail" />
+              <span>Source <b>{s.code}</b> · {KIND_LABEL[s.kind].toLowerCase()} · down{s.since ? ` since ${day(s.since)}` : ''} · {downWhy(s, days)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function ListingSourcesCard({ index, city, onCity }: { index: Index; city: City | null; onCity: (id: string) => void }) {
+  const { data } = useData<ListingSources>('listing-sources.json')
+  const all = Array.isArray(data?.sources) ? data.sources.filter((s) => KINDS.includes(s.kind)) : []
+  if (!all.length) return null
+  const days = data?.noCleanReadDays
+
+  if (!all.some((s) => s.city)) {   // the older format: one card for every city together
+    const t = srcTally(all)
+    return (
+      <section className="card src-card">
+        <header className="card-head"><div><h3>Listing sources</h3><p>{t.text}</p></div>{srcChip(t.down)}</header>
+        <SourceLights rows={all} days={days} />
+        <SrcKey />
+      </section>
+    )
+  }
+
+  const name = (id: string) => index.cities.find((c) => c.id === id)?.name ?? id
+  const readers = [...index.cities.map((c) => c.id), ...all.map((s) => s.city ?? '')]
+    .filter((id, i, a) => id && a.indexOf(id) === i && all.some((s) => s.city === id))
+  const of = (id: string) => all.filter((s) => s.city === id)
+  const none = index.cities.filter((c) => !readers.includes(c.id))
+
+  if (city) {   // one city: its group, and a chip per other city so a problem elsewhere still shows
+    const mine = of(city.id)
+    const t = srcTally(mine)
+    const others = readers.filter((id) => id !== city.id)
+    return (
+      <section className="card src-card">
+        <header className="card-head">
+          <div><h3>Listing sources</h3><p>{mine.length ? `${city.name} · ${t.text}` : city.name}</p></div>
+          {mine.length > 0 && srcChip(t.down)}
+        </header>
+        {mine.length ? <SourceLights rows={mine} days={days} where={city.name} /> : <p className="muted src-none">No listing readers yet</p>}
+        {others.length > 0 && (
+          <div className="src-others">
+            {others.map((id) => {
+              const d = srcTally(of(id)).down
+              return <button key={id} className={`chip ${d ? 'fail' : 'pass'}`} onClick={() => onCity(id)}
+                title={d ? `${name(id)}: ${d} down` : `${name(id)}: all up`}>{d ? `✕ ${name(id)} · ${d} down` : `✓ ${name(id)}`}</button>
+            })}
           </div>
-        ))}
-        {down.length > 0 && (
-          <ul className="src-down">
-            {down.map((s) => (
-              <li key={s.kind + s.code} title={tip(s)}><i className="light fail" />
-                <span>Source <b>{s.code}</b> · {KIND_LABEL[s.kind].toLowerCase()} · down{s.since ? ` since ${day(s.since)}` : ''} · {downWhy(s, data?.noCleanReadDays)}</span>
-              </li>
-            ))}
-          </ul>
         )}
-        <div className="lights-key"><span><i className="light src-pulled" />running</span><span><i className="light fail" />down</span><span><i className="light src-unchanged" />paused</span></div>
+        {mine.length > 0 && <SrcKey />}
+      </section>
+    )
+  }
+
+  const t = srcTally(all)
+  return (
+    <section className="card src-card">
+      <header className="card-head"><div><h3>Listing sources</h3><p>{t.text}</p></div>{srcChip(t.down)}</header>
+      <div className="src-cities">
+        {readers.map((id) => {
+          const rows = of(id)
+          const c = srcTally(rows)
+          return (
+            <div key={id} className={`src-city ${c.down ? 'is-down' : ''}`}>
+              <div className="src-city-head">
+                <button className="pipe-link" onClick={() => onCity(id)}><b>{name(id)} ›</b></button>
+                <span className="src-city-n">{c.text}</span>
+                {c.down > 0 && <span className="chip fail">✕ {c.down} down</span>}
+              </div>
+              <SourceLights rows={rows} days={days} where={name(id)} />
+            </div>
+          )
+        })}
+        {none.length > 0 && <p className="muted src-none">{none.map((c) => c.name).join(', ')} · no listing readers yet</p>}
       </div>
+      <SrcKey />
     </section>
   )
 }

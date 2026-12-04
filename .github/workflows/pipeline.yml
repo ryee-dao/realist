@@ -33,7 +33,9 @@ jobs:
     # a harvest or tagging run that failed has nothing new to publish
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # 120: room for a first Alameda County backfill (about 550 requests, 17 minutes) should the seeded store be missing,
+    # on top of the usual run; an ordinary day adds a few minutes for the two Bay Area places
+    timeout-minutes: 120
     permissions:
       contents: write   # push the harvest store to the data branch
       pages: read       # configure-pages and the listing source status step read the Pages settings
@@ -130,8 +132,16 @@ jobs:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
         run: |
+          # Homes carried on the data branch (listing-seed/, facts only) fill a place the listings cache does not hold
+          # yet, so a new place shows its homes on its first deploy. Only homes missing here are added.
+          if [ -d store/listing-seed ]; then
+            python -m engine.live_listings --import-seed store/listing-seed --output harvested-listings \
+              || echo "::warning::Could not import the listing seed"
+          fi
           browser_installed=false
-          for city in philadelphia nyc chicago; do
+          # San Francisco and Alameda County are read only by plain-HTTP local sites (no browser is started for them),
+          # and in this public build never by a source the publish switch withholds (engine/listing_sources/publishing.py)
+          for city in philadelphia nyc chicago san-francisco alameda; do
             snapshot="harvested-listings/$city/new-listings.json"
             if [ ! -s "$snapshot" ]; then
               if [ "$browser_installed" = false ]; then
@@ -155,7 +165,7 @@ jobs:
           python -m engine.listing_cards --output web/public/data --listings harvested-listings --store store || echo "::warning::Could not build listing cards"
           # These were only inputs to the two steps above; no page reads them, so they are not published.
           # Philadelphia's sales.json stays: the Photo tags workflow fetches it from the deployed site.
-          for city in philadelphia nyc chicago; do
+          for city in philadelphia nyc chicago san-francisco alameda; do
             rm -f "web/public/data/$city/listing-tags.json" "web/public/data/$city/model-residuals.json" \
                   "web/public/data/$city/model-predictor.json"
             if [ "$city" != philadelphia ]; then rm -f "web/public/data/$city/sales.json"; fi
@@ -261,6 +271,13 @@ jobs:
       # analysis store must never reach the site or the data branch.
       - name: Check that no held photo is published
         run: python -m engine.photo_hold --check web/public/data --check-store store/listing-analysis
+
+      # Publish switch (engine/listing_sources/publishing.py): a listing source switched to "local" for a place must
+      # leave no trace in the site or on the data branch (cards, detail files, crops, seed, counts, status).
+      - name: Check that no withheld listing source is published
+        run: |
+          python -m engine.listing_sources.publishing --check web/public/data store/listing-seed store/listing-analysis
+          python -m engine.listing_sources.publishing --all --check web/public/data/listing-sources.json
 
       - name: Build the site
         working-directory: web

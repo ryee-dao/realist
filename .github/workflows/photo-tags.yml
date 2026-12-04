@@ -2,6 +2,7 @@ name: Photo tags
 
 # Tags Philadelphia listing photos with Claude Code (the owner's plan, via CLAUDE_CODE_OAUTH_TOKEN), every 2 hours, with no
 # listing cap: a run stops at 75 minutes or when plan usage crosses the slow-down marks (60% 5-hour, 75% weekly).
+# San Francisco and Alameda County (listing_analysis.CAPPED_CITIES) are tagged too, under tight caps (steps below).
 # engine/listing_analysis.py then tags only 5 listings a run and
 # stops cleanly at a usage limit; the next run resumes from the store. The analysis store, defect crops, usage
 # ledger and tag history live under listing-analysis/ on the `data` branch, next to the harvest store; the daily
@@ -68,7 +69,11 @@ jobs:
     needs: check
     if: needs.check.outputs.claude == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    # 150: Philadelphia's tagging stops starting listings at 75 minutes; the two capped places add at most about
+    # 2 x 7 minutes of photo fetching (8 listings of up to 24 photos, so at most 192 photos a place, 1-1.5 s apart,
+    # one request at a time, one place after the other) and 2 x 15 minutes of tagging. Only a backlog fills the 192;
+    # an ordinary run fetches a few listings in a minute or two.
+    timeout-minutes: 150
     permissions:
       contents: write     # push listing-analysis/ to the data branch
       pages: read         # find the deployed site, to read its area figures and listing cards
@@ -136,14 +141,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p photo-data/philadelphia
           base=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
-          for f in areas.json overview.json sales.json listing-cards.json; do
-            if [ -z "$base" ] || ! curl -fsSL "${base%/}/data/philadelphia/$f" -o "photo-data/philadelphia/$f"; then
-              echo "::warning::Could not fetch $f from the deployed site"; rm -f "photo-data/philadelphia/$f"
-            fi
+          # the tagger skips a place without a folder here, so each is made even when nothing can be fetched
+          for city in philadelphia san-francisco alameda; do
+            mkdir -p "photo-data/$city"
+            files="areas.json overview.json listing-cards.json"
+            if [ "$city" = philadelphia ]; then files="$files sales.json"; fi   # the pipeline publishes it only there
+            for f in $files; do
+              if [ -z "$base" ] || ! curl -fsSL "${base%/}/data/$city/$f" -o "photo-data/$city/$f"; then
+                echo "::warning::Could not fetch $city/$f from the deployed site"; rm -f "photo-data/$city/$f"
+              fi
+            done
+            test -s "harvested-listings/$city/listings.json" || echo "::warning::No merged $city listings in the cache"
           done
-          test -s harvested-listings/philadelphia/listings.json || echo "::warning::No merged Philadelphia listings in the cache"
 
       # Seed the ChatGPT-plan login into a private CODEX_HOME (only if the file is absent), without echoing it.
       - name: Prepare the Codex login
@@ -186,6 +196,20 @@ jobs:
             --photo-fetch-limit 40 --photo-fetch-mb 300 --photo-hold-max-gb 0.6 \
             || echo "::warning::Photo fetch failed; tagging falls back to the publishers"
 
+      # San Francisco and Alameda County (listing_analysis.CAPPED_CITIES, engine/photo_hold.py strict_robots): newest
+      # listings first, the same photos a listing as Philadelphia (up to 24, spread over the gallery), at most 8
+      # listings and 192 photos per image host a run, 1-1.5 s apart, one request at a time. robots.txt: no file
+      # (404/410) = no rules; a file is obeyed (Crawl-delay too); any other answer (400, 401, 403, 429, 5xx, a
+      # bot-check page) = the host is not read, asked again after 7 days. Any failure on a
+      # photo but 404/410 stops that host and starts a 1, 3, then 7 day cool-down. Never re-fetched once held.
+      - name: Fetch photos for San Francisco and Alameda County (capped)
+        run: |
+          for city in san-francisco alameda; do
+            python -m engine.listing_analysis --city "$city" --output photo-data --listings harvested-listings \
+              --cache-dir store/listing-analysis --mode "$RUN_MODE" --fetch-photos --photo-hold-max-gb 0.6 \
+              || echo "::warning::Photo fetch failed for $city"
+          done
+
       - name: Tag photos
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -198,6 +222,14 @@ jobs:
           python -m engine.listing_analysis --city philadelphia --output photo-data --listings harvested-listings \
             --cache-dir store/listing-analysis --limit "$RUN_LIMIT" --max-calls 100000 --max-minutes 75 --mode "$RUN_MODE" \
             --codex-share "$share" --photo-hold-max-gb 0.6
+          # the capped places: only listings whose photos are already held (up to 24 each: two calls of 12), each
+          # tagged once (records made under the removed 6-photo cap: once more, at the full count); Claude only
+          # (Codex has no locate pass)
+          for city in san-francisco alameda; do
+            python -m engine.listing_analysis --city "$city" --output photo-data --listings harvested-listings \
+              --cache-dir store/listing-analysis --limit 8 --max-calls 60 --max-minutes 15 --mode "$RUN_MODE" \
+              --codex-share 0 --photo-hold-max-gb 0.6 || echo "::warning::Photo tagging failed for $city"
+          done
 
       # Codex can refresh its tokens in any run; the refreshed file must replace the secret or the next run breaks.
       - name: Save a refreshed Codex login back to its secret
@@ -245,7 +277,9 @@ jobs:
 
       - name: Check that no held photo reaches the data branch
         if: always()
-        run: python -m engine.photo_hold --check photo-data --check-store store/listing-analysis
+        run: |
+          python -m engine.photo_hold --check photo-data --check-store store/listing-analysis
+          python -m engine.listing_sources.publishing --check store/listing-analysis
 
       - name: Save the analysis store
         if: always()

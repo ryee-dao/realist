@@ -2,7 +2,7 @@
  *  Kept apart from lib/duck.ts so the page can list them before DuckDB has loaded. */
 export const SALES_TYPES: Record<string, string> = {
   date: 'DATE', price: 'INTEGER', type: 'VARCHAR', address: 'VARCHAR', zip: 'VARCHAR', area: 'VARCHAR', sqft: 'INTEGER',
-  year_built: 'INTEGER', beds: 'INTEGER', lat: 'DOUBLE', lon: 'DOUBLE', assessed: 'BIGINT', parcel: 'VARCHAR',
+  year_built: 'INTEGER', beds: 'INTEGER', lat: 'DOUBLE', lon: 'DOUBLE', assessed: 'BIGINT', parcel: 'VARCHAR', price_source: 'VARCHAR',
 }
 export const AREA_TYPES: Record<string, string> = {
   area: 'VARCHAR', area_group: 'VARCHAR', sales_12m: 'INTEGER', median_12m: 'INTEGER', median_12m_low: 'INTEGER',

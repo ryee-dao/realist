@@ -23,7 +23,18 @@ What is held, and for how long
 
 How it fetches
   The tagger's own downloader (honest User-Agent, 1 s pacing, 5 MB cap, image types checked by magic bytes), after
-  the image host's robots.txt allows it. A 403 or 429 stops fetching from that host for the run and starts a
+  the image host's robots.txt allows it. Places with capped photo reads (listing_analysis.CAPPED_CITIES: San
+  Francisco, Alameda County) fetch with ``strict_robots``, the owner's rule of 2026-12-03 ("no robots = no rules"):
+    - no robots file (404 or 410) means no rules, exactly as for every other place (RFC 9309);
+    - a file that can be read is obeyed, Crawl-delay included (one over robots.MAX_CRAWL_DELAY: the host is not read);
+    - any other answer to robots.txt (400, 401, 403, 429, 5xx, no answer, a web page such as a bot check instead of
+      a text file) means the host is not read; that verdict is kept ROBOTS_RECHECK_DAYS before robots.txt is asked
+      again. This is stricter than the other places, which ask again every run and read a bot-check page as rules;
+    - at least ``host_gap`` seconds plus up to ``host_jitter`` between requests to one host (or its Crawl-delay when
+      longer), one host at a time, at most ``host_cap`` photos per host per run (None: no cap);
+    - any failure on a photo itself but "gone" (404/410) stops that host: a refusal (401, 403, 429), a bot-check or
+      other non-image answer, a server error or no answer. It starts the cool-down below at once; no retries.
+  Elsewhere a 403 or 429 stops fetching from that host for the run. Either way a refusal starts a
   cool-down of 1, 3, then 7 days for consecutive refusals (the same steps as engine.live_listings); there are no
   retries around a refusal. Each listing keeps a manifest (photo URL -> file, bytes, fetched time, failures), so a
   run fetches only what is still missing, and a listing is ready when every wanted photo is held.
@@ -39,6 +50,7 @@ import re
 import shutil
 import sys
 import tempfile
+import random
 import time
 import urllib.error
 import urllib.request
@@ -47,7 +59,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .netguard import urlopen_public
-from .robots import RobotsFile
+from .robots import MAX_CRAWL_DELAY, RobotsFile
 
 HOLD_DIR = Path("photo-hold")
 MAX_BYTES = 2_000_000_000
@@ -60,6 +72,7 @@ ROBOTS_AGENT = "Realist"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 HELD_NAME = re.compile(r"p\d{2,4}\.(?:jpg|jpeg|png|gif|webp)")
 CROP_MAX_BYTES = 200_000          # a published crop is a <= 320 px JPEG; anything bigger is not a crop
+ROBOTS_RECHECK_DAYS = 7           # strict mode: a host that would not serve robots.txt is asked again after this
 
 
 class HostBlocked(Exception):
@@ -89,9 +102,35 @@ class Robots:
     """robots.txt per host, read once per run and applied as RFC 9309 specifies (engine/robots.py). A missing file
     (404/410) allows; an unreadable one disallows. `crawl_delay(url)` is the host's Crawl-delay for our agent."""
 
-    def __init__(self, read=None):
-        self.read = read or self._read
+    def __init__(self, read=None, strict=False):
+        """Both modes: no robots file (404/410) means no rules (RFC 9309), and any other HTTP error or no answer means
+        the host is not read. ``strict`` (the capped places' image hosts) adds: an answer that is a web page rather
+        than a text file (a bot check, a login or error page served with 200) also means the host is not read, and
+        ``reasons`` keeps why, so the hold can remember the verdict."""
+        self.read = read or (self._read_strict if strict else self._read)
+        self.strict = strict
         self.parsers = {}
+        self.asked = []          # robots.txt URLs requested this run (for the request count)
+        self.unreadable = set()  # hosts whose robots.txt could not be read this run
+        self.reasons = {}        # host -> why its robots.txt was not usable ("HTTP 400", "a web page", ...)
+
+    @staticmethod
+    def _read_strict(url):
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urlopen_public(request, timeout=12) as resp:
+                status = getattr(resp, "status", 200)
+                media = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                body = resp.read(500_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code in (404, 410):
+                return ""            # no robots file: no rules
+            raise                    # 400, 401, 403, 429, 5xx: not read
+        if status != 200:
+            raise ValueError(f"robots.txt answered HTTP {status}")
+        if not robots_text(body, media):
+            raise ValueError("robots.txt answered with a web page (a bot check or error page), not a text file")
+        return body
 
     @staticmethod
     def _read(url):
@@ -108,10 +147,22 @@ class Robots:
         parts = urlsplit(url)
         host = f"{parts.scheme}://{parts.netloc}"
         if host not in self.parsers:
+            self.asked.append(host + "/robots.txt")
             try:
-                parser = RobotsFile(self.read(host + "/robots.txt") or "")
-            except (OSError, ValueError):
+                try:
+                    text = self.read(host + "/robots.txt")
+                except urllib.error.HTTPError as exc:
+                    if exc.code not in (404, 410):
+                        raise
+                    text = ""            # no robots file: no rules (RFC 9309), in every place
+                if self.strict and (text is None or not robots_text(text)):
+                    raise ValueError("robots.txt answered with a web page, not a text file")
+                parser = RobotsFile(text or "")
+            except (OSError, ValueError) as exc:
                 parser = None
+                self.unreadable.add(parts.netloc)
+                code = getattr(exc, "code", None)
+                self.reasons[parts.netloc] = f"HTTP {code}" if code else (str(exc)[:120] or type(exc).__name__)
             self.parsers[host] = parser
         return self.parsers[host]
 
@@ -123,6 +174,25 @@ class Robots:
         """Seconds the host asks between requests (None when it says nothing or its robots.txt is unreadable)."""
         parser = self._parser(url)
         return parser.crawl_delay(ROBOTS_AGENT) if parser is not None else None
+
+
+_WEB_PAGE = re.compile(r"^\s*(?:<!doctype|<html|<head|<body|<\?xml|<script|<meta|<title|<div)", re.I)
+_CHALLENGE = re.compile(r"captcha|just a moment|attention required|access denied|are you a robot|verify you are human"
+                        r"|pardon our interruption|connection verification|cf-chl|challenge-platform", re.I)
+
+
+def robots_text(body, media=None):
+    """True when an answer to /robots.txt is a text file, not a web page (a bot check, a login or error page)."""
+    if media and media not in ("text/plain", "application/octet-stream", "text/x-robots", "application/text"):
+        if media.startswith("text/html") or "xml" in media or "json" in media:
+            return False
+    head = (body or "")[:4096]
+    return not (_WEB_PAGE.search(head) or (_CHALLENGE.search(head) and "user-agent" not in head.lower()))
+
+
+def _no_rules(robots, url):
+    parser = robots.parsers.get("{0.scheme}://{0.netloc}".format(urlsplit(url))) if hasattr(robots, "parsers") else None
+    return parser is not None and not parser.groups
 
 
 class PhotoHold:
@@ -168,6 +238,13 @@ class PhotoHold:
     def ready(self, city, listing_url, photo_urls):
         return all(self.held(city, listing_url, u) for u in photo_urls)
 
+    def settled(self, city, listing_url, photo_urls):
+        """How many of ``photo_urls`` are held, and whether every other one is gone at its host (404/410, never asked
+        again): nothing more can come for this listing."""
+        photos = self.manifest(city, listing_url)["photos"]
+        held = sum(1 for u in photo_urls if self.held(city, listing_url, u))
+        return held, all(self.held(city, listing_url, u) or (photos.get(u) or {}).get("gone") for u in photo_urls)
+
     def loader(self, city, listing_url, fallback):
         """A tagger loader: the held file when there is one, else ``fallback`` (the publisher)."""
         def load(photo_url):
@@ -179,24 +256,84 @@ class PhotoHold:
 
     # ---- fetching ------------------------------------------------------------------------------------------
     def fetch(self, city, items, *, loader, shrink=None, robots=None, listing_limit=40, byte_budget=300_000_000,
-              now=None, log=print):
+              now=None, log=print, strict_robots=False, host_gap=None, host_jitter=0.0, host_cap=None,
+              sleep=time.sleep, clock=time.monotonic):
         """Fetch the missing photos of ``items`` (tagger queue order): dicts with url, photoUrls, source, date.
 
         ``loader(url) -> (bytes, ext)`` is the tagger's downloader; ``shrink(path) -> jpeg bytes`` is optional.
-        Returns a report: listings, photos and bytes fetched, ready listings, hosts stopped, failures.
+        ``strict_robots``, ``host_gap``/``host_jitter`` (seconds) and ``host_cap`` (photos per host this run) are the
+        capped places' rules (module docstring). Returns a report: listings, photos and bytes fetched, ready
+        listings, hosts stopped, failures, and per host the photo requests made (``hostRequests``), robots.txt
+        requests (``robotsRequests``) and hosts left alone for their robots.txt (``robotsRefused``).
         """
         from .listing_analysis import photos_disabled, sniff_image   # late import: listing_analysis imports this module
 
         now = now or datetime.now(timezone.utc)
-        robots = robots or Robots()
+        robots = robots or Robots(strict=strict_robots)
         hosts = _read_json(self._hosts_path()) or {}
         stopped, spent = set(), 0
+        last, made = {}, {}
         report = {"listings": 0, "photos": 0, "bytes": 0, "ready": 0, "stoppedHosts": [], "failures": 0,
-                  "skipped": 0, "budgetReached": False}
-        for item in items[:listing_limit]:
+                  "skipped": 0, "budgetReached": False, "hostRequests": made, "robotsRefused": [], "capReached": []}
+
+        def robots_ok(host, photo_url, record):
+            """Strict mode: the host's robots.txt verdict, remembered ROBOTS_RECHECK_DAYS when it was unreadable."""
+            if not strict_robots:
+                return robots.allowed(photo_url)
+            if (record.get("robotsUnreadableUntil") or "") > now.isoformat():
+                return False
+            ok = robots.allowed(photo_url)
+            if host in robots.unreadable:
+                why = (getattr(robots, "reasons", None) or {}).get(host) or "not served"
+                record.update(robotsUnreadableUntil=(now + timedelta(days=ROBOTS_RECHECK_DAYS)).isoformat(),
+                              lastError=f"robots.txt not usable: {why}")
+                log(f"{city}: {host} robots.txt not usable ({why}); host not read for {ROBOTS_RECHECK_DAYS} days")
+            else:
+                record.pop("robotsUnreadableUntil", None)
+                record["robots"] = "no rules (no file, or none for us)" if _no_rules(robots, photo_url) else "obeyed"
+            return ok
+
+        def wait_for(host, photo_url):
+            """Sleep until this host may be asked again; False when its Crawl-delay is too long to honour."""
+            if host_gap is None:
+                return True
+            delay = robots.crawl_delay(photo_url)
+            if delay is not None and not delay <= MAX_CRAWL_DELAY:
+                return False
+            gap = max(host_gap + random.uniform(0, host_jitter or 0), delay or 0)
+            since = clock() - last.get(host, -1e18)
+            if since < gap:
+                sleep(gap - since)
+            return True
+
+        def unreachable(item):
+            """Every photo still missing is on a host that is stopped, cooling down or (strict mode) remembered as
+            having refused robots.txt: nothing to ask for, so the listing does not take a place in the run."""
+            photos = self.manifest(city, item["url"])["photos"]
+            missing = [u for u in item["photoUrls"] if not self.held(city, item["url"], u)
+                       and not (strict_robots and (photos.get(u) or {}).get("gone"))]
+            if not missing and any(not self.held(city, item["url"], u) for u in item["photoUrls"]):
+                return True   # only gone photos are missing: nothing to ask for
+            if not missing:
+                return False
+            for u in missing:
+                record = hosts.get(urlsplit(u).netloc) or {}
+                if not (urlsplit(u).netloc in stopped or (record.get("coolUntil") or "") > now.isoformat()
+                        or (strict_robots and (record.get("robotsUnreadableUntil") or "") > now.isoformat())):
+                    return False
+            return True
+
+        taken = 0
+        for item in items:
+            if taken >= listing_limit:
+                break
             if photos_disabled(item.get("source")):
                 report["skipped"] += 1
                 continue
+            if unreachable(item):
+                report["unreachable"] = report.get("unreachable", 0) + 1
+                continue
+            taken += 1
             m = self.manifest(city, item["url"])
             m.update(url=item["url"], source=item.get("source"), date=item.get("date"), address=item.get("address"))
             m["createdAt"] = m.get("createdAt") or now.isoformat()
@@ -209,24 +346,45 @@ class PhotoHold:
                 record = hosts.setdefault(host, {})
                 if host in stopped or (record.get("coolUntil") or "") > now.isoformat():
                     continue
-                entry = m["photos"].setdefault(photo_url, {"failures": 0})
-                if not robots.allowed(photo_url):
-                    entry.update(lastError="robots.txt disallows", failures=entry["failures"] + 1)
-                    report["failures"] += 1
+                if host_cap is not None and made.get(host, 0) >= host_cap:
+                    if host not in report["capReached"]:
+                        report["capReached"].append(host)
                     continue
+                entry = m["photos"].setdefault(photo_url, {"failures": 0})
+                if strict_robots and entry.get("gone"):
+                    continue   # the host said this photo is gone (404/410): never asked again
+                if not robots_ok(host, photo_url, record):
+                    entry.update(lastError="robots.txt disallows or is not served", failures=entry["failures"] + 1)
+                    report["failures"] += 1
+                    if host not in report["robotsRefused"]:
+                        report["robotsRefused"].append(host)
+                    continue
+                if not wait_for(host, photo_url):
+                    stopped.add(host)
+                    log(f"{city}: {host} asks for a Crawl-delay over {MAX_CRAWL_DELAY} s; not read")
+                    continue
+                made[host] = made.get(host, 0) + 1
+                last[host] = clock()
+                def refuse(why):
+                    record["blocks"] = record.get("blocks", 0) + 1
+                    days = COOL_DOWN_DAYS[min(record["blocks"], len(COOL_DOWN_DAYS)) - 1]
+                    record.update(coolUntil=(now + timedelta(days=days)).isoformat(), lastError=why)
+                    stopped.add(host)
+                    report.setdefault("refusals", {})[host] = why
+                    log(f"{city}: {host} answered {why}; no more photos from it for {days} day(s)")
                 try:
                     body, ext = loader(photo_url)
                 except urllib.error.HTTPError as exc:
-                    if exc.code in (403, 429):
-                        record["blocks"] = record.get("blocks", 0) + 1
-                        days = COOL_DOWN_DAYS[min(record["blocks"], len(COOL_DOWN_DAYS)) - 1]
-                        record.update(coolUntil=(now + timedelta(days=days)).isoformat(), lastError=f"HTTP {exc.code}")
-                        stopped.add(host)
-                        log(f"{city}: {host} answered HTTP {exc.code}; no more photos from it for {days} day(s)")
+                    if exc.code in (403, 429) or (strict_robots and exc.code not in (404, 410)):
+                        refuse(f"HTTP {exc.code}")
+                    elif exc.code in (404, 410):
+                        entry["gone"] = True
                     entry.update(lastError=f"HTTP {exc.code}", failures=entry["failures"] + 1)
                     report["failures"] += 1
                     continue
                 except (OSError, ValueError) as exc:
+                    if strict_robots:   # a bot check or other non-image answer, a server fault, no answer: stop
+                        refuse(str(exc)[:200] or type(exc).__name__)
                     entry.update(lastError=str(exc)[:200], failures=entry["failures"] + 1)
                     report["failures"] += 1
                     continue
@@ -248,7 +406,13 @@ class PhotoHold:
                     break
                 d = self._dir(city, item["url"])
                 d.mkdir(parents=True, exist_ok=True)
-                name = f"p{n:02d}.{suffix}"
+                # numbered by position in this run's wanted list, never over a file another held photo still uses
+                # (a listing's wanted list can change, e.g. more photos a listing, while earlier photos stay held)
+                used = {Path(e["file"]).stem for u, e in m["photos"].items() if u != photo_url and e.get("file")}
+                i = n
+                while f"p{i:02d}" in used:
+                    i += 1
+                name = f"p{i:02d}.{suffix}"
                 (d / name).write_bytes(data)
                 entry.update(file=name, bytes=len(data), fetchedAt=now.isoformat(), lastError=None)
                 spent += len(data)
@@ -260,6 +424,7 @@ class PhotoHold:
                 break
         report["bytes"] = spent
         report["stoppedHosts"] = sorted(stopped)
+        report["robotsRequests"] = len(robots.asked) if hasattr(robots, "asked") else None
         _write_json(self._hosts_path(), hosts)
         self.enforce_cap(log=log)
         return report

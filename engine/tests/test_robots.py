@@ -4,7 +4,8 @@ import unittest
 import urllib.robotparser
 
 from engine.photo_hold import Robots
-from engine.robots import RobotsFile
+from engine.http import FetchError
+from engine.robots import GOVERNMENT_DATA_HOSTS, RobotsFile, obey_robots
 
 AGENT = "Realist"
 
@@ -117,6 +118,93 @@ class RfcRobotsTests(unittest.TestCase):
         self.assertTrue(robots.allowed(AGENT, "/" + "a" * 28 + "b"))
         self.assertFalse(robots.allowed(AGENT, "/" + "a" * 40))
         self.assertLess(time.monotonic() - start, 0.5)
+
+
+class HostStub:
+    """robots.txt answers per host: text, or an HTTP status the fetch fails with."""
+
+    def __init__(self, answers):
+        self.answers, self.slowed = answers, {}
+
+    def get_bytes(self, url):
+        host = url.split("/")[2]
+        answer = self.answers[host]
+        if isinstance(answer, int):
+            raise FetchError(f"{host} returned {answer}: refused")
+        return answer.encode()
+
+    def slow_host(self, host, seconds):
+        self.slowed[host] = seconds
+
+
+class GovernmentDataExceptionTests(unittest.TestCase):
+    GOV = "services5.arcgis.com"
+    ALAMEDA = "/ROBnTHSNjoZ2Wm1P/arcgis/rest/services/Parcels/FeatureServer/0/query"
+    OTHER_ORG = "/SomeOtherOrg12345/arcgis/rest/services/Parcels/FeatureServer/0/query"
+
+    def test_the_exception_list_is_explicit_and_small(self):
+        self.assertEqual({h: set(p) for h, p in GOVERNMENT_DATA_HOSTS.items()}, {
+            "services5.arcgis.com": {"/ROBnTHSNjoZ2Wm1P/"},
+            "services7.arcgis.com": {"/vIHhVXjE1ToSg0Fz/"},
+            "media.api.sf.gov": {"/documents/"}})
+
+    def test_an_unserved_robots_file_on_a_listed_government_folder_lets_the_data_be_read(self):
+        for status in (401, 403, 404):
+            stub = HostStub({self.GOV: status})
+            self.assertIsNone(obey_robots(stub, self.GOV, [self.ALAMEDA], AGENT, 1.0))
+            self.assertEqual(stub.slowed[self.GOV], 1.0)
+        stub = HostStub({"services7.arcgis.com": 403, "media.api.sf.gov": 403})
+        obey_robots(stub, "services7.arcgis.com", ["/vIHhVXjE1ToSg0Fz/arcgis/rest/services/"], AGENT, 1.0)
+        obey_robots(stub, "media.api.sf.gov", ["https://media.api.sf.gov/documents/Secured_Roll_Data_2025-2026.xlsx"],
+                    AGENT, 1.0)
+
+    def test_another_organisation_on_a_listed_host_is_refused(self):
+        for path in (self.OTHER_ORG, "/", "/ROBnTHSNjoZ2Wm1P", "/ROBnTHSNjoZ2Wm1Px/arcgis/",
+                     "/ROBnTHSNjoZ2Wm1P/../SomeOtherOrg12345/arcgis/", "https://evil.test/ROBnTHSNjoZ2Wm1P/arcgis/"):
+            stub = HostStub({self.GOV: 403})
+            with self.assertRaises(FetchError, msg=path):
+                obey_robots(stub, self.GOV, [path], AGENT, 1.0)
+            self.assertNotIn(self.GOV, stub.slowed)
+        with self.assertRaises(FetchError):     # a listed prefix on the wrong host
+            obey_robots(HostStub({"services7.arcgis.com": 403}), "services7.arcgis.com", [self.ALAMEDA], AGENT, 1.0)
+        with self.assertRaises(FetchError):     # no paths: nothing to vouch for
+            obey_robots(HostStub({self.GOV: 403}), self.GOV, [], AGENT, 1.0)
+
+    def test_one_unlisted_path_among_listed_ones_is_refused(self):
+        with self.assertRaises(FetchError):
+            obey_robots(HostStub({self.GOV: 403}), self.GOV, [self.ALAMEDA, self.OTHER_ORG], AGENT, 1.0)
+
+    def test_the_naming_tools_list_is_its_own(self):
+        from tools.alameda_area_names import NAMING_DATA_HOSTS
+        self.assertEqual(set(NAMING_DATA_HOSTS), {"services1.arcgis.com", "services2.arcgis.com",
+                                                  "services3.arcgis.com", "services.arcgis.com"})
+        self.assertFalse(set(NAMING_DATA_HOSTS) & set(GOVERNMENT_DATA_HOSTS))
+        berkeley = "/IYiCpZoSIq9lAxi8/arcgis/rest/services/Neighborhoods/FeatureServer/8/query"
+        with self.assertRaises(FetchError):     # the engine's default list does not cover it
+            obey_robots(HostStub({"services1.arcgis.com": 403}), "services1.arcgis.com", [berkeley], AGENT, 1.0)
+        self.assertIsNone(obey_robots(HostStub({"services1.arcgis.com": 403}), "services1.arcgis.com", [berkeley],
+                                      AGENT, 1.0, exceptions=NAMING_DATA_HOSTS))
+
+    def test_an_unserved_robots_file_anywhere_else_stops(self):
+        for host in ("www.example-listings.test", "arcgis.com", "services6.arcgis.com", "api.sf.gov",
+                     "services1.arcgis.com", "services.arcgis.com"):
+            with self.assertRaises(FetchError, msg=host):
+                obey_robots(HostStub({host: 403}), host, ["/"], AGENT, 1.0)
+
+    def test_busy_or_unreachable_stops_even_a_listed_host(self):
+        for status in (429, 500, 503):
+            with self.assertRaises(FetchError):
+                obey_robots(HostStub({self.GOV: status}), self.GOV, [self.ALAMEDA], AGENT, 1.0)
+
+    def test_a_readable_file_is_always_obeyed(self):
+        with self.assertRaises(FetchError):
+            obey_robots(HostStub({self.GOV: "User-agent: *\nDisallow: /ROBnTHSNjoZ2Wm1P/\n"}), self.GOV,
+                        [self.ALAMEDA], AGENT, 1.0)
+        with self.assertRaises(FetchError):
+            obey_robots(HostStub({self.GOV: "User-agent: *\nCrawl-delay: 61\n"}), self.GOV, [self.ALAMEDA], AGENT, 1.0)
+        stub = HostStub({self.GOV: "User-agent: *\nCrawl-delay: 7\nDisallow: /b/\n"})
+        obey_robots(stub, self.GOV, [self.ALAMEDA], AGENT, 1.0)
+        self.assertEqual(stub.slowed[self.GOV], 7)
 
 
 if __name__ == "__main__":

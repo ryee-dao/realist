@@ -2,7 +2,7 @@ import { ReactNode, useState } from 'react'
 
 interface Props {
   title: ReactNode
-  subtitle?: string
+  subtitle?: ReactNode
   children: ReactNode
   /** Rows for the "view as table" toggle: the same numbers the chart draws. */
   table?: { head: string[]; rows: (string | number)[][] }

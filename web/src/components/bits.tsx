@@ -1,6 +1,7 @@
 import { ReactNode } from 'react'
 import { pct } from '../lib/format'
 import { InfoTip } from './InfoTip'
+import { EST_TIP } from '../lib/roll'
 
 /** Phones stack the detail panel away from the map and table that select it: bring it into view after a pick.
  *  'nearest' leaves it alone when it is already on screen. */
@@ -13,6 +14,11 @@ export function revealOnPhone(el: Element | null | undefined) {
   if (!el || window.innerWidth >= 900) return
   const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   requestAnimationFrame(() => el.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' }))
+}
+
+/** One home's price where it is estimated from the tax roll (San Francisco): "≈" and a hover label (lib/roll.ts). */
+export function Est({ on, children }: { on: boolean | undefined; children: ReactNode }) {
+  return on ? <span className="est" title={EST_TIP}>≈{children}</span> : <>{children}</>
 }
 
 /** A change figure. Rising prices are not "good" or "bad", so direction is shown by arrow, not colour. */

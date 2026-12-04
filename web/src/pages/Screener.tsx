@@ -1,14 +1,16 @@
 import '../styles/finder.css'
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
-import { monthLabel, num, pct, usd, usdCompact } from '../lib/format'
-import { rentLines, yieldRange } from '../lib/rent'
-import { activityPercentiles, change5Range, gradeHollow, hollowStyle, hollowTip, shrunkGrowth, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradedYield, gradeOf, weightLink, gradeStyle, percentiles, rankPool, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
+import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
+import { rentLines, yieldOn, yieldRange } from '../lib/rent'
+import { activityPercentiles, change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, shrunkGrowth, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradedYield, gradeOf, weightLink, gradeStyle, percentiles, rankPool, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
 import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
 import { listingsHref, useWatchlist } from '../lib/areaPick'
+import { noRanking, periods, Periods, spanNote } from '../lib/period'
+import DatedAreas from '../components/DatedAreas'
 
 // The 1-year change is a weightable data point, off (0) in every goal: much of an area's one-year change in median is
 // the luck of which homes sold (tools/area_stress.py), so it is shrunk toward the middle by its engine weight
@@ -34,6 +36,12 @@ const PRESETS: { id: string; label: string; w: Weights }[] = [
   { id: 'home', label: 'Homebuyer', w: { yield: 0, growth5: 2, growth1: 0, price: 2, activity: 1, crime: 3, property: 2 } },
   { id: 'balanced', label: 'Balanced', w: { yield: 2, growth5: 2, growth1: 0, price: 2, activity: 2, crime: 2, property: 1 } },
 ]
+// Where no incident weight is offered (Alameda County's all-areas view), the lead factor of Rental income and Buy and
+// hold would take 56% and 57% of the weight; one point less keeps it near its share with incidents (45%, 44%): 43%, 50%.
+/** Shown where a county's areas carry property incidents only (Alameda County). */
+const VIOLENT_NONE = 'No violent incident figures: the published files don’t match official counts.'
+const PRESETS_NO_INC = PRESETS.map((p) => (p.id === 'rental' ? { ...p, w: { ...p.w, yield: 3 } }
+  : p.id === 'hold' ? { ...p, w: { ...p.w, growth5: 3 } } : p))
 
 // one method for every area: the change in the median sale price
 const g5 = (a: Area) => a.change5y
@@ -74,8 +82,13 @@ const THIN: Partial<Record<Factor, Thin>> = { growth1: 'change1y', growth5: 'cha
 
 interface Scored { area: Area; score: number; pctl: Partial<Record<Factor, number>>; missing: Factor[]; rank: number; tier: Tier; demoted: boolean }
 const IDS = FACTORS.map((f) => f.id)
-const HOW = [
-  'Each area is ranked against the city on each factor, today.',
+const INC: Factor[] = ['crime', 'property']
+/** The factors as one city's period names them: growth by its years where the data is old (lib/period.ts). */
+const factorsFor = (P: Periods) => (!P.dated ? FACTORS : FACTORS.map((f) => f.id === 'growth5' ? { ...f, label: P.growth5, short: P.span5, hint: `Change in the median sale price, ${P.span5}` }
+  : f.id === 'growth1' ? { ...f, label: P.growth1, short: P.span1, hint: `Change in the median sale price, ${P.span1}` }
+  : f.id === 'activity' ? { ...f, hint: `Homes sold ${P.in12} (3 parts) and homes listed now (1 part)` } : f))
+const howFor = (P: Periods) => [
+  P.dated ? `Each area is ranked against the city on each factor, on ${P.tag12} figures.` : 'Each area is ranked against the city on each factor, today.',
   'A weak result on a heavily weighted factor pulls hard.',
   'Tiers S to D: closest to your weights first.',
 ]
@@ -89,17 +102,25 @@ function parseWeights(text: string): Weights | null {
   const nums = weightLink(text)
   return nums ? Object.fromEntries(LINK_ORDER.map((id, i) => [id, nums[i]])) as Weights : null
 }
-function seed(): { w: Weights | null; must: Factor[] } {
+function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   const q = new URLSearchParams(window.location.search)
+  const h = new URLSearchParams(window.location.hash.split('?')[1] ?? '')   // ?inc=1 also works after the hash route
   const w = parseWeights(q.get('w') ?? '')
   const must = (q.get('must') ?? '').split(',').filter((x): x is Factor => (IDS as string[]).includes(x))
-  return { w, must }
+  return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-const presetFor = (w: Weights) => PRESETS.find((p) => IDS.every((id) => p.w[id] === w[id]))?.id ?? 'custom'
+const presetFor = (w: Weights, list = PRESETS) => list.find((p) => IDS.every((id) => p.w[id] === w[id]))?.id ?? 'custom'
 
+/** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
 export default function ScreenerPage({ city, theme }: { city: City; theme: Theme }) {
+  return noRanking(city) ? <DatedAreas city={city} theme={theme} /> : <Ranker city={city} theme={theme} />
+}
+
+function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const { data } = useData<Areas>(`${city.id}/areas.json`)
+  const P = periods(city, data?.through ?? city.through)
+  const FACTORS_HERE = factorsFor(P)
   const [w, setW] = useState<Weights>(SEED.w ?? PRESETS[0].w)
   const [preset, setPreset] = useState(() => presetFor(SEED.w ?? PRESETS[0].w))
   const [must, setMust] = useState<Factor[]>(SEED.must)
@@ -113,18 +134,38 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
   // the watchlist: starred areas, kept in this browser, carried to New listings (lib/areaPick.ts)
   const [watchlist, toggleWatch, clearWatch] = useWatchlist(city.id)
   const [watchOnly, setWatchOnly] = useState(false)
+  // Partial incident coverage (Alameda County: only some towns publish incidents). An area with no incident data is
+  // never scored at the middle on incidents: either every area is ranked with incidents left out (incident weights not
+  // offered, 0 for all), or only the areas with incident data are ranked, incidents offered (?inc=1 opens this).
+  const partial = (city.context.incidentTowns?.length ?? 0) > 0
+  const [incOnly, setIncOnly] = useState(SEED.inc)
+  const incPool = partial && incOnly
   // The controls answer at once; the scoring, tier list, map and table follow from these deferred copies, so a slider
   // drag or typing a price skips the in-between results instead of queueing a full re-render for each.
   const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
-  // property incidents are offered where the city publishes them; elsewhere their weight counts as 0
-  const offered = (f: Factor) => f !== 'property' || city.context.propertyRate != null
-  const shown = FACTORS.filter((f) => offered(f.id))
-  const ew = useMemo(() => (offered('property') ? dw : { ...dw, property: 0 }), [dw, city])   // eslint-disable-line react-hooks/exhaustive-deps
+  // incidents and rent yield are offered where the city has them; elsewhere their weight counts as 0. With partial
+  // incident coverage, incidents are offered only when the pool is the areas with incident data.
+  // activity is not offered where counts are sales seen in tax records, not market volume (San Francisco)
+  const hasYield = useMemo(() => (data?.areas ?? []).some((a) => a.yield != null), [data])
+  const offered = (f: Factor) => f === 'property' ? city.context.propertyRate != null && (!partial || incPool)
+    : f === 'crime' ? city.context.violentRate != null && (!partial || incPool) : f === 'yield' ? yieldOn(city.context) && hasYield
+    : f === 'activity' ? !city.countsNotVolume : true
+  const shown = FACTORS_HERE.filter((f) => offered(f.id))
+  // the goal presets for this view: rebalanced where no incident weight is offered (PRESETS_NO_INC)
+  const noInc = !offered('crime') && !offered('property')
+  const presets = noInc ? PRESETS_NO_INC : PRESETS
+  useEffect(() => {
+    const p = presets.find((x) => x.id === preset)
+    if (p && !IDS.every((id) => p.w[id] === w[id])) setW(p.w)
+  }, [noInc])   // eslint-disable-line react-hooks/exhaustive-deps
+  // tiers in the incident-data view rank only the covered towns' areas: said so wherever the tier shows
+  const amongTowns = incPool && city.context.incidentTowns?.length ? `among ${city.context.incidentTowns.join(' and ')}` : null
+  const ew = useMemo(() => Object.fromEntries(IDS.map((id) => [id, offered(id) ? dw[id] : 0])) as Weights, [dw, city, incPool, hasYield])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // percentile of each area within the pool, per factor (mid-rank, ties share a percentile)
   const pool = useMemo(() => {
     const max = parseFloat(dbudget) || Infinity
-    const list = (data?.areas ?? []).filter((a) => a.median12 != null && a.median12 <= max && a.sales12 >= dmin)
+    const list = (data?.areas ?? []).filter((a) => a.median12 != null && a.median12 <= max && a.sales12 >= dmin && !(incPool && noIncidentData(a)))
     const pc = FACTORS.map((f) => f.id === 'activity'
       ? activityPercentiles(list, (a) => a.key, (a) => a.sales12, [(a) => a.listings?.active ?? null, (a) => a.listings?.newListings ?? null])
       : percentiles(list, (a) => a.key, (a) => raw(a, f.id)))
@@ -138,7 +179,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
       if (p1 != null) pc[g1i].set(a.key, shrunkGrowth(p1, a.change1yWeight))
     }
     return list.map((a) => ({ area: a, key: a.key, pctl: Object.fromEntries(IDS.flatMap((id, i) => (pc[i].has(a.key) ? [[id, pc[i].get(a.key)]] : []))) as Partial<Record<Factor, number>> }))
-  }, [data, dbudget, dmin])
+  }, [data, dbudget, dmin, incPool])
 
   const { scored, hidden } = useMemo(() => {
     const byKey = new Map(pool.map((r) => [r.key, r]))
@@ -147,7 +188,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
       scored: r.ranked.map((x): Scored => ({ area: byKey.get(x.key)!.area, pctl: byKey.get(x.key)!.pctl, score: x.score, rank: x.rank, tier: x.tier, missing: x.incomplete, demoted: x.demoted })),
       hidden: r.hidden.map((h) => ({ area: byKey.get(h.key)!.area, reasons: h.reasons })),
     }
-  }, [pool, ew, dmust])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pool, ew, dmust, incPool])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // the map: every area as a filled section, coloured by tier; areas left out by the filters or must-haves are muted
   const { data: grid } = useData<Grid>(`${city.id}/grid.json`)
@@ -169,10 +210,10 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
         const s = byKey.get(a.key)
         const name = `<b>${escapeHtml(a.name)}</b>`
         if (s) return `${name}<br>${s.tier} tier · #${s.rank} of ${scored.length} · score ${s.score}`
-        return `${name}<br>${hiddenKeys.has(a.key) ? 'Hidden by a must-have' : 'Left out by max price or min sales'}`
+        return `${name}<br>${incPool && noIncidentData(a) ? 'No open incident data' : hiddenKeys.has(a.key) ? 'Hidden by a must-have' : 'Left out by max price or min sales'}`
       },
     }
-  }, [data, scored, hidden, ramp, theme])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, scored, hidden, ramp, theme, incPool])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const markedIdx = useMemo(() => (data?.areas ?? []).flatMap((a, i) => (watchlist.includes(a.key) ? [i] : [])), [data, watchlist])
   const rows = useMemo(() => {
@@ -192,9 +233,9 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
   if (!data) return <div className="loading">Loading areas…</div>
 
   const active = shown.filter((f) => ew[f.id] > 0)
-  const apply = (id: string) => { setPreset(id); setW(PRESETS.find((p) => p.id === id)!.w); setMust([]) }
+  const apply = (id: string) => { setPreset(id); setW(presets.find((p) => p.id === id)!.w); setMust([]) }
   const toggleMust = (f: Factor) => setMust((m) => (m.includes(f) ? m.filter((x) => x !== f) : [...m, f]))
-  const short = (f: Factor) => FACTORS.find((x) => x.id === f)!.short.toLowerCase()
+  const short = (f: Factor) => FACTORS_HERE.find((x) => x.id === f)!.short.toLowerCase()
   const missingWord = (a: Area, f: Factor) => (f === 'yield' && a.yield != null ? 'yield grade' : `${short(f)} data`)
   const hiddenTip = hidden.slice(0, 40).map((h) => `${h.area.name}: ${h.reasons.map((f) => (h.area && raw(h.area, f) == null ? `no ${short(f)} data` : `${short(f)} ${gradeOf(pool.find((r) => r.key === h.area.key)?.pctl[f])}`)).join(', ')}`).join('\n') + (hidden.length > 40 ? `\n…and ${hidden.length - 40} more` : '')
   const sel = scored.find((s) => s.area.key === picked) ?? scored[0]
@@ -214,7 +255,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
     void more   // hover is one line; the detail panel has the rest
     const g = gradeOf(s.pctl[f])
     if (g == null) return <span className="f-nodata">{f === 'yield' && s.area.yield != null ? 'not graded' : THIN[f] ? '' : 'no data'}</span>
-    const label = FACTORS.find((x) => x.id === f)!.label
+    const label = FACTORS_HERE.find((x) => x.id === f)!.label
     const id = GRADED_OF[f]
     const hollow = id != null && gradeHollow(s.area, id)      // few sales, or a small area with few incidents (lib/grades.ts gradeHollow)
     const head = hollow ? hollowTip(s.area, id!, g, f === 'growth1' && flat1)
@@ -243,7 +284,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
             <div className="weight" key={f.id}>
               <label className="weight-top" htmlFor={`w-${f.id}`} title={f.hint}><b><span className="f-lg">{f.label}</span><span className="f-sm">{f.short}</span></b><span>{w[f.id] === 0 ? 'ignored' : `weight ${w[f.id]}`}</span></label>
               <div className="f-slide">
-                <input id={`w-${f.id}`} type="range" min={0} max={5} step={1} value={w[f.id]} onChange={(e) => { const nw = { ...w, [f.id]: +e.target.value }; setW(nw); setPreset(presetFor(nw)) }} />
+                <input id={`w-${f.id}`} type="range" min={0} max={5} step={1} value={w[f.id]} onChange={(e) => { const nw = { ...w, [f.id]: +e.target.value }; setW(nw); setPreset(presetFor(nw, presets)) }} />
                 <button className={`f-must ${must.includes(f.id) ? 'on' : ''}`} aria-pressed={must.includes(f.id)} onClick={() => toggleMust(f.id)}
                   title={`Must: hide areas graded D or E on ${f.label.toLowerCase()} (bottom ${WEAK_BELOW}%)`}>must</button>
               </div>
@@ -251,16 +292,24 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
           ))}
         </div>
         <p className="f-goal">0 ignores a factor · must hides its bottom {WEAK_BELOW}%</p>
-        <p className="f-how">
-          <details><summary>How scoring works</summary><span className="f-how-body">{HOW.map((l) => <span key={l}>{l}</span>)}</span></details>
+        {partial && <div className="f-ranked">
+          <span className="f-ranked-label">Ranked:</span>
+          <Segmented label="Ranked" value={incPool ? 'inc' : 'all'} onChange={(v) => { setIncOnly(v === 'inc'); setPicked(null) }}
+            options={[{ id: 'all', label: `All ${data.areas.length} areas` }, { id: 'inc', label: `${data.areas.filter((a) => !noIncidentData(a)).length} with incident data` }]} />
+          {incidentNoneLine(city.context) && <p className="muted f-ranked-none">{incidentNoneLine(city.context)}</p>}
+          {city.context.violentRate == null && <p className="muted f-ranked-none">{VIOLENT_NONE}</p>}
+        </div>}
+        <div className="f-how">
+          <details><summary>How scoring works</summary><span className="f-how-body">{howFor(P).map((l) => <span key={l}>{l}</span>)}</span></details>
           {hidden.length > 0 && <span className="f-hidden" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
-        </p>
+        </div>
       </section>
 
       {scored.length > 0 && (
         <section className="card f-tierlist">
           <header className="card-head">
-            <div><h3>By tier</h3></div>
+            <div><h3>By tier{amongTowns && <span className="f-among"> {amongTowns}</span>}</h3>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
+              {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}</div>
             {watchlist.length === 0 && <span className="f-watch-hint">☆ Watch areas to see their listings</span>}
             {scored.length > 60 && <button className="ghost small" aria-expanded={allTiers} onClick={() => setAllTiers(!allTiers)}>{allTiers ? 'Show less' : 'Show all'}</button>}
           </header>
@@ -309,10 +358,10 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                 <h2>{sel.area.name}</h2>
                 <div className="muted f-sub">
                   {sel.area.group && <span>{sel.area.group}</span>}
-                  {sel.area.zips.length > 0 && <span className="f-zips">{sel.area.zips.join(' ')}</span>}
+                  {zipsBeside(sel.area.name, sel.area.zips).length > 0 && <span className="f-zips">{zipsBeside(sel.area.name, sel.area.zips).join(' ')}</span>}
                 </div>
               </div>
-              <div className="f-detail-score"><b>{sel.score}</b><span>#{sel.rank} of {scored.length}</span></div>
+              <div className="f-detail-score"><b>{sel.score}</b><span>#{sel.rank} of {scored.length}</span>{amongTowns && <span className="f-among">{amongTowns}</span>}</div>
             </header>
             {(sel.demoted || sel.missing.length > 0) && (
               <div className="f-why">
@@ -327,7 +376,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                 return (
                   <div className={`f-fact ${on ? '' : 'off'}`} key={f.id}>
                     <span className="f-fact-label">{f.label}{!on && <em>not weighted</em>}</span>
-                    <span className="f-fact-val">{v ?? (THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
+                    <span className="f-fact-val">{v ?? (INC.includes(f.id) && noIncidentData(sel.area) ? <span className="muted">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
                     {v == null ? <span /> : gradeBox(sel, f.id, detailOf(sel.area, f.id))}
                     {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 mo</span>}
                     {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 mo</span>}
@@ -363,7 +412,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
               </tr></thead>
               <tbody>
                 {listed.map((s) => {
-                  const sub = [s.area.group, s.area.zips.join(' ')].filter(Boolean).join(' · ')
+                  const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(' · ')
                   return (
                     <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => { setPicked(s.area.key); revealOnPhone(detailRef.current) }}>
                       <td className="f-star-c">{starButton(s.area)}</td>
@@ -374,7 +423,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
                         const v = value(s.area, f.id)
                         return (
                           <td key={f.id} className="num">
-                            {v == null ? (THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id, f.id === 'growth5' || f.id === 'growth1' ? detailOf(s.area, f.id) : null)}</span>}
+                            {v == null ? (INC.includes(f.id) && noIncidentData(s.area) ? <span className="f-nodata">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id, f.id === 'growth5' || f.id === 'growth1' ? detailOf(s.area, f.id) : null)}</span>}
                           </td>
                         )
                       })}

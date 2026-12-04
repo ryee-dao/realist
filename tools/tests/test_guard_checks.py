@@ -230,6 +230,31 @@ class Growth5(unittest.TestCase):
         for name, f in zip(("Out", "Heavy", "Bare", "Ghost"), fails):
             self.assertIn(name, f)
 
+    @staticmethod
+    def _pairs(now, before):
+        return {k: (now[k], before[k]) for k in now}
+
+    def test_growth_rebuild_skips_an_area_with_no_like_for_like_basis(self):
+        areas, cg, now, old = self._published()
+        pairs = self._pairs(now, old)
+        pairs["F|"] = None                  # F publishes no change: nothing to rebuild, no half-samples either
+        self.assertEqual(g.check_growth5_rebuild(areas, cg, pairs), [])
+
+    def test_change_prices_compares_like_with_like_across_the_switch(self):
+        def row(month, price, source="", key="A|"):
+            return {"key": key, "month": month, "date": month + "-15", "price": price, "source": source, "type": "single"}
+        est = g.A.ROLL_PRICE
+        rows = [row("2020-06", 100, est), row("2024-02", 200), row("2025-06", 300)]   # recorded from 2024-02
+        estimates = [row("2020-06", 90, est), row("2025-06", 250, est), row("2025-06", 260, est, key="B|")]
+        city = next(c for c, cfg in g.A.CITIES.items() if cfg.get("mixed_prices"))
+        mixed = g.change_prices(rows, city, "2025-06", 60, estimates)
+        self.assertEqual(mixed["A|"], ([250], [90]))           # estimates at both ends, the area's own only
+        plain_city = next(c for c, cfg in g.A.CITIES.items() if not cfg.get("mixed_prices"))
+        self.assertEqual(g.change_prices(rows, plain_city, "2025-06", 60, estimates)["A|"], ([300], [100]))
+        late = g.change_prices(rows, city, "2026-12", 12, estimates)   # past the newest estimate: no basis
+        self.assertEqual(late["A|"], ([], [300]))                       # both windows recorded: shown prices
+        self.assertIsNone(g.change_prices(rows, city, "2026-12", 60, estimates)["A|"])
+
     def _published(self):
         import random
         rnd = random.Random(5)
@@ -246,7 +271,7 @@ class Growth5(unittest.TestCase):
     def test_rebuild_matches_engine(self):
         areas, cg, now, old = self._published()
         notes = []
-        self.assertEqual(g.check_growth5_rebuild(areas, cg, now, old, notes=notes), [])
+        self.assertEqual(g.check_growth5_rebuild(areas, cg, self._pairs(now, old), notes=notes), [])
         self.assertIn("6 areas rebuilt", notes[0])
         self.assertEqual(g.check_growth5_ranges(areas), [])
 
@@ -254,11 +279,11 @@ class Growth5(unittest.TestCase):
         areas, cg, now, old = self._published()
         areas[0]["change5yLow"] = round(areas[0]["change5yLow"] - 0.2, 1)
         areas[1]["change5yWeight"] = round(areas[1]["change5yWeight"] + 0.01, 3)
-        fails = g.check_growth5_rebuild(areas, {"spread5": cg["spread5"] + 0.01}, now, old)
+        fails = g.check_growth5_rebuild(areas, {"spread5": cg["spread5"] + 0.01}, self._pairs(now, old))
         self.assertEqual(len(fails), 3)
         self.assertTrue(any("spread5" in f for f in fails))
         with self.assertRaises(g.Missing):
-            g.check_growth5_rebuild(areas, {}, now, old)
+            g.check_growth5_rebuild(areas, {}, self._pairs(now, old))
 
     def _published1(self):
         import random
@@ -279,16 +304,16 @@ class Growth5(unittest.TestCase):
 
     def test_growth1_rebuild_matches_and_catches_drift(self):
         areas, cg, now, prev, old = self._published1()
-        self.assertEqual(g.check_growth1(areas, cg, now, prev, old), [])
+        self.assertEqual(g.check_growth1(areas, cg, self._pairs(now, prev), self._pairs(now, old)), [])
         areas[0]["change1yWeight"] = 1.2
         areas[1]["change1ySales"] += 1
         areas[2]["medianYoYLow"] = round(areas[2]["medianYoYLow"] - 0.3, 1)
-        fails = g.check_growth1(areas, cg, now, prev, old)
+        fails = g.check_growth1(areas, cg, self._pairs(now, prev), self._pairs(now, old))
         self.assertTrue(any("not from 0 to 1" in f for f in fails))
         self.assertTrue(any("change1ySales" in f for f in fails))
         self.assertTrue(any("medianYoYLow" in f for f in fails))
         with self.assertRaises(g.Missing):
-            g.check_growth1(areas, {}, now, prev, old)
+            g.check_growth1(areas, {}, self._pairs(now, prev), self._pairs(now, old))
 
 
 class NoiseCalibrationTests(unittest.TestCase):

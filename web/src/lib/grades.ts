@@ -301,6 +301,12 @@ export const TIER_TIP = 'Tier S–D: this area against the rest of the city'
 
 /** What the incident figures are. */
 export const INCIDENT_NOTE = 'Police-recorded, per 1,000 residents'
+/** In an incident figure's place where the area's town publishes no open incident data (area.incidentData === false). */
+export const NO_OPEN_DATA = 'No open data'
+export const noIncidentData = (a: { incidentData?: false } | null | undefined) => a?.incidentData === false
+/** "No open incident data: Alameda, Fremont, …" for a city with partial coverage (context.incidentNone); null elsewhere. */
+export const incidentNoneLine = (cx: { incidentNone?: string[] }) =>
+  cx.incidentNone?.length ? `No open incident data: ${cx.incidentNone.join(', ')}` : null
 /** Why property incidents are shown as a count. */
 export const THEFT_NOTE = 'Counted where they happen'
 /** The definition of the property rate, the same in every city (the header's popover, hints, tooltips). */

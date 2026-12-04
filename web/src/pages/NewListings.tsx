@@ -6,9 +6,10 @@ import { Areas, City, useData } from '../lib/data'
 import { Theme } from '../lib/hooks'
 import { usdCompact } from '../lib/format'
 import { areaStandings, Tier, TIER_TIP, TIERS, tierStyle, useRamp } from '../lib/grades'
+import { tiersShown } from '../lib/period'
 import type { ListingPin } from '../components/ListingsMap'
 import ListingPanel from '../components/ListingPanel'
-import { Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, LOW_MSG, modelEstimate, money, monthYear, RangeBar, shortDate, WarnMark } from '../components/listingParts'
+import { Breakdown, Card, CardsDoc, ConditionChip, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, LOW_MSG, modelEstimate, money, monthYear, RangeBar, shortDate, WarnMark } from '../components/listingParts'
 import { InfoTip } from '../components/InfoTip'
 import { safeUrl } from '../lib/safeUrl'
 import { cardTags, TagChips } from '../components/listingTags'
@@ -113,16 +114,17 @@ export default function NewListings({ city }: { city: City }) {
   useEffect(() => setTitle(document.querySelector('.page-head .title-row')), [])
   const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, page: '1', ...patch }))
 
-  const timeZone = city.id === 'chicago' ? 'America/Chicago' : 'America/New_York'
+  const timeZone = city.timeZone ?? 'America/New_York'   // the city's own day (engine/cities.py timezone)
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date())
   const daysSince = (d: string | null) => (d ? Math.round((Date.parse(today) - Date.parse(d)) / 86400000) : 0)
 
-  // area tiers exactly as the Areas page has them
+  // area tiers exactly as the Areas page has them; none where Find areas ranks nothing (lib/period.ts tiersShown)
+  const tierOn = tiersShown(city)
   const tiers = useMemo(() => {
     const out = new Map<string, Tier>()
-    areaStandings(areasDoc?.areas ?? []).forEach((s, k) => { if (s.tier) out.set(k, s.tier) })
+    if (tierOn) areaStandings(areasDoc?.areas ?? []).forEach((s, k) => { if (s.tier) out.set(k, s.tier) })
     return out
-  }, [areasDoc])
+  }, [areasDoc, tierOn])
 
   const hiddenSet = useMemo(() => new Set(hidden), [hidden])
   const hiddenCount = (data?.cards ?? []).filter((c) => hiddenSet.has(c.id)).length
@@ -144,7 +146,7 @@ export default function NewListings({ city }: { city: City }) {
       if ((f.min || f.max) && (c.price == null || c.price < min || c.price > max)) return false
       if (f.beds && !((c.facts.beds ?? -1) >= +f.beds)) return false
       if (f.baths && !((c.facts.baths ?? -1) >= +f.baths)) return false
-      if (f.tier) { const t = c.area && tiers.get(c.area.key); if (!t || TIERS.indexOf(t) > tierMax) return false }
+      if (f.tier && tierOn) { const t = c.area && tiers.get(c.area.key); if (!t || TIERS.indexOf(t) > tierMax) return false }
       if (f.cond === 'defects' && !c.photo?.findings) return false
       if (f.cond === 'asis' && !hasSignal(c, 'as_is', 'needs_work', 'investor_special')) return false
       if (f.cond === 'renovated' && !hasSignal(c, 'renovated', 'new_construction')) return false
@@ -164,7 +166,7 @@ export default function NewListings({ city }: { city: City }) {
       },
     }[f.sort] ?? (() => 0)
     return out.sort(by)
-  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, tiers, hiddenSet, showHidden, areaSet])
+  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, tiers, tierOn, hiddenSet, showHidden, areaSet])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PER_PAGE))
   const page = Math.min(pages, Math.max(1, +f.page || 1))
@@ -213,12 +215,14 @@ export default function NewListings({ city }: { city: City }) {
   const openCard = (data?.cards ?? []).find((c) => c.id === f.home)
 
   const badge = title && data ? createPortal(<span className="lc-count" aria-label={`${filtered.length} homes`} >{filtered.length}</span>, title) : null
-  if (!data) return <section className="card"><p className="muted">{error ? 'Listings could not be loaded.' : 'Loading listings…'}</p></section>
+  if (!data) return <section className="card"><p className="muted">{city.hasListings === false ? `No listings for ${city.name} yet.` : error ? 'Listings could not be loaded.' : 'Loading listings…'}</p></section>
 
-  const cardProps = { city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome }
   const tested = data.model != null          // a tested price model (Philadelphia); elsewhere area figures only
+  // a place with no estimate for any home (San Francisco, Alameda County): no "No estimate" chip on every card
+  const priced = tested || data.cards.some((c) => c.estimate)
+  const cardProps = { city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced }
   const sorts = tested ? [...SORTS, BELOW_SORT] : SORTS
-  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k]).length + (watchOn ? 1 : 0)
+  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k] && (k !== 'tier' || tierOn)).length + (watchOn ? 1 : 0)
 
   return <div className="lc">
     {badge}
@@ -248,9 +252,9 @@ export default function NewListings({ city }: { city: City }) {
           <select value={f.beds} onChange={(e) => set({ beds: e.target.value })}><option value="">Any</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
         <label className="lc-f"><span>Baths</span>
           <select value={f.baths} onChange={(e) => set({ baths: e.target.value })}><option value="">Any</option>{[1, 2, 3].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
-        <label className="lc-f"><span>Area tier</span>
+        {tierOn && <label className="lc-f"><span>Area tier</span>
           <select value={f.tier} onChange={(e) => set({ tier: e.target.value })}><option value="">Any</option>
-            {TIERS.slice(0, 4).map((t, i) => <option key={t} value={t}>{i ? `${t} or better` : 'S only'}</option>)}</select></label>
+            {TIERS.slice(0, 4).map((t, i) => <option key={t} value={t}>{i ? `${t} or better` : 'S only'}</option>)}</select></label>}
         <label className="lc-f"><span>Condition</span>
           <select value={f.cond} onChange={(e) => set({ cond: e.target.value })}><option value="">Any</option>
             {data.photoTagging && <option value="defects">Defects noted</option>}
@@ -296,7 +300,7 @@ export default function NewListings({ city }: { city: City }) {
 
     {openCard && <ListingPanel c={openCard} city={city} area={areasDoc?.areas.find((a) => a.key === openCard.area?.key) ?? null}
       areas={areasDoc?.areas ?? []} tier={openCard.area ? tiers.get(openCard.area.key) : undefined} ramp={ramp}
-      cityGrowth={data.cityFigures?.growth1 ?? null} photoCity={data.photoTagging} hidden={hiddenSet.has(openCard.id)}
+      cityGrowth={data.cityFigures?.growth1 ?? null} photoCity={data.photoTagging} priced={priced} hidden={hiddenSet.has(openCard.id)}
       daysSince={daysSince} onHide={() => toggleHide(openCard.id)} onClose={closeHome} />}
   </div>
 }
@@ -315,7 +319,7 @@ function AreaAdd({ noun, options, chosen, onAdd }: { noun: string; options: { ke
     return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', esc) }
   }, [open])
   const needle = q.trim().toLowerCase()
-  const list = options.filter((o) => !chosen.includes(o.key) && (!needle || o.name.toLowerCase().includes(needle)))
+  const list = options.filter((o) => !chosen.includes(o.key) && (!needle || `${o.name} ${o.key}`.toLowerCase().includes(needle)))
     .sort((a, b) => a.name.localeCompare(b.name))
   return <div className="lc-add" ref={box}>
     <button className="ghost small" aria-expanded={open} onClick={() => { setOpen(!open); setQ('') }}>+ {noun}</button>
@@ -348,10 +352,10 @@ interface CardProps {
   onOpen: (id: string) => void
   c: Card; on: boolean; onHover: (id: string | null) => void
   city: City; tiers: Map<string, Tier>; ramp: ReturnType<typeof useRamp>; daysSince: (d: string | null) => number
-  hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean
+  hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean; priced: boolean
 }
 
-function ListingCard({ c, on, onHover, city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity, onOpen }: CardProps) {
+function ListingCard({ c, on, onHover, city, tiers, ramp, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced }: CardProps) {
   const t = c.area ? tiers.get(c.area.key) : undefined
   const isHidden = hiddenSet.has(c.id)
   const stale = c.lastSeen && daysSince(c.lastSeen) > STALE_DAYS
@@ -368,14 +372,14 @@ function ListingCard({ c, on, onHover, city, tiers, ramp, daysSince, hiddenSet, 
         <div className="muted lc-small">{c.date ? <>Listed {shortDate(c.date)} · {ago(daysSince(c.date))}</> : 'List date not given'}</div>
         {stale && <div className="muted lc-small">Last seen {shortDate(c.lastSeen!)}</div>}
       </div>
-      <Headline c={c} />
+      {(priced || modelEstimate(c)) && <Headline c={c} />}
     </div>
     <div className="lc-addr"><button className="lc-open" onClick={() => onOpen(c.id)}>{c.address ?? 'Address not given'}</button>
       <a className="lc-ext" href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer" title={`Open on ${c.links[0]?.source ?? 'the publisher'}`} aria-label="Open the publisher's listing">↗</a></div>
     <FactsLine c={c} />
     {c.area && <div className="lc-area">
       {t ? <span className="f-tier" style={tierStyle(t, ramp)} title={TIER_TIP} aria-hidden="true">{t}</span> : null}
-      <span title={t ? TIER_TIP : undefined}>{t ? `Tier ${t} · ` : ''}Neighborhood: {c.area.name}</span>
+      <span title={t ? TIER_TIP : undefined}>{t ? `Tier ${t} · ` : ''}{city.areaNoun}: {c.area.name}</span>
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>
     </div>}
     {e && <RangeBar e={e} price={c.price!} />}
@@ -394,6 +398,7 @@ function Photos({ c }: { c: Card }) {
   const href = safeUrl(p.creditUrl ?? c.url)
   const credit = p.credit ?? c.source ?? 'the publisher'
   return <div className="lc-photos">
+    <ConditionChip value={p.condition} coverage={p.coverage} />
     <span className="lc-small">{p.findings ? `${p.findings} ${p.findings === 1 ? 'defect' : 'defects'} in photos` : 'No defects seen in photos'}{p.findings && p.allLow ? <> <WarnMark /></> : null}</span>
     {p.crops.length > 0 && <span className="lc-crops">
       {p.crops.slice(0, 5).map((x) => <a key={x.src} href={href} target="_blank" rel="noopener noreferrer" title={`${x.label}${x.low ? ` (${LOW_MSG.toLowerCase()})` : ''}. Crop of a ${credit} photo; opens the listing.`}>

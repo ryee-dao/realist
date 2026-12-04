@@ -18,7 +18,10 @@ concurrency:
 jobs:
   harvest:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    # the two Bay Area places add one local site each per run (the least recently read): MLSListings reads up to 4
+    # search pages and 40 property pages 3-5 s apart (about 4 minutes a place); a brokerage site reads its pages and up
+    # to 20 property pages 8-12 s apart (about 4-5 minutes a place)
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
@@ -97,7 +100,7 @@ jobs:
           from pathlib import Path
           print("| City | Source | Snapshot | Listings | With photos | With descriptions |")
           print("|---|---|---|---:|---:|---:|")
-          for city in ("philadelphia", "nyc", "chicago"):
+          for city in ("philadelphia", "nyc", "chicago", "san-francisco", "alameda"):
               file = Path("harvested-listings") / city / "new-listings.json"
               snapshot = json.loads(file.read_text()) if file.exists() else {}
               rows = snapshot.get("rows", [])

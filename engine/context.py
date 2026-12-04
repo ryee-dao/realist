@@ -13,6 +13,7 @@ import json
 import os
 
 from . import characteristics
+from .sources import alameda_incidents
 from .http import FetchError
 from .schema import to_float, to_int
 
@@ -47,6 +48,32 @@ def listings_url(metric):
 SWING_PHILADELPHIA = 0.141  # pairs 0.129, 0.170, 0.141 (neighbourhood outlines)
 SWING_NYC = 0.109           # pairs 0.109, 0.104, 0.135 (nearest-centre catchments)
 SWING_CHICAGO = 0.096       # pairs 0.065, 0.106, 0.096 (community-area outlines)
+SWING_ALAMEDA = 0.158       # pairs 0.115, 0.159, 0.158 (Oakland and Berkeley property, ZIP outlines within the town;
+                            # re-measured 2026-12-03 with the new catchments; town-nearest catchments gave 0.137)
+SWING_SAN_FRANCISCO = 0.150  # pairs 0.150, 0.188, 0.087 (analysis-neighbourhood outlines, ~100 m cells, supplements
+                             # counted; re-measured 2026-12-03; the ~500 m grid gave 0.178)
+
+# San Francisco (DataSF wg3w-h783, SFPD incident reports, public domain): the file holds one row per offence code of
+# a report, and supplements (report type IS / VS) repeat an initial report's incident number. Each incident is counted
+# once, one per incident_number, classed under its most serious offence on its initial reports (II, VI), or on its
+# supplements where only a supplement carries a counted offence (dedupe_query; added 2026-12-03: about 100 violent
+# and 300 property incidents a year were missed) (the order below: violent before property, as the other cities'
+# files are one row per incident under its top offence).
+# Verified on the data (2026-12-03): every supplement carries its initial report's number; 141 incidents in 2025 carry
+# both a violent and a property code, 847 numbers have both an II and a VI report. The server does the dedupe (a SoQL
+# query on a query). Withheld by SFPD: confidential and juvenile reports (most homicides and rapes), so violent
+# incidents run about 85% of the state's count for the city (robbery about 94%, aggravated assault about 85%).
+SF_OFFENCES = [
+    ("homicide", "incident_category = 'Homicide' and incident_subcategory = 'Homicide'"),
+    ("rape", "incident_category = 'Rape'"),
+    ("robbery", "incident_category = 'Robbery'"),
+    ("aggravated_assault", "incident_category = 'Assault' and incident_subcategory = 'Aggravated Assault'"),
+    ("burglary", "incident_category = 'Burglary'"),
+    ("larceny", "incident_category = 'Larceny Theft'"),
+    ("vehicle_theft", "incident_category in ('Motor Vehicle Theft', 'Motor Vehicle Theft?') "
+                      "and incident_description != 'Vehicle, Recovered, Stolen outside SF'"),
+    ("arson", "incident_category = 'Arson'"),
+]
 
 # Offences counted, grouped the way the FBI's long-running "Part I" index does, so cities are comparable.
 CRIME = {
@@ -102,9 +129,58 @@ CRIME = {
                   ("retail", "description = 'RETAIL THEFT'"),
                   ("arson", "fbi_code = '09'")],
     },
+    "san-francisco": {
+        "kind": "socrata_dedupe", "base": "https://data.sf.gov", "datasets": ["wg3w-h783"], "latest": "wg3w-h783",
+        "date": "incident_datetime", "lat": "latitude", "lon": "longitude", "incident": "incident_number",
+        "initial": "report_type_code in ('II', 'VI')", "offences": SF_OFFENCES,
+        "violent": ["homicide", "rape", "robbery", "aggravated_assault"],
+        "property": ["burglary", "larceny", "vehicle_theft", "arson"],
+        "publisher": "San Francisco Police Department (DataSF)", "link": "https://data.sf.gov/d/wg3w-h783",
+        # reports are added after a sergeant approves them: the newest month reads low (Nov 2026 about a quarter under
+        # October; a year earlier 8%), so the 1-year change ends a month earlier, as New York's does
+        "lag": 1, "swing": SWING_SAN_FRANCISCO,
+        # small neighbourhoods: on the 1/200 grid, property counts against the file's own neighbourhood field were off
+        # by a typical 15% (Pacific Heights 0.65, Glen Park 1.45; audit 2026-12-03), so ~100 m cells, as Philadelphia
+        "cell": 1000,
+        # shown wherever the violent figure is (context "violentNote"): SFPD withholds confidential reports
+        "violent_note": "Published reports; about 15% withheld",
+        "kinds": [("burglary_home", "incident_category = 'Burglary' and incident_subcategory in ('Burglary - Residential', 'Burglary - Hot Prowl')"),
+                  ("burglary_other", "incident_category = 'Burglary'"),
+                  ("vehicle_theft", dict(SF_OFFENCES)["vehicle_theft"]),
+                  ("from_vehicle", "incident_subcategory in ('Larceny - From Vehicle', 'Theft From Vehicle', 'Larceny - Auto Parts') "
+                                   "or incident_description = 'License Plate or Tab, Theft of'"),
+                  ("retail", "incident_subcategory = 'Larceny Theft - Shoplifting' or incident_description = 'Theft from Merchant or Library'"),
+                  ("arson", "incident_category = 'Arson'")],
+    },
+    # Alameda County: several police departments, each reporting its own town; only those whose open data reconcile
+    # with the state's per-agency counts, and property incidents only (see engine/sources/alameda_incidents.py).
+    # "covers": the towns whose areas get incident figures; every other area shows "no open incident data", never a
+    # zero, and stays out of the county-wide rate.
+    "alameda": {
+        "kind": "multi", "cell": 1000, "covers": ["Oakland", "Berkeley"],
+        "agencies": [
+            {"name": "Oakland Police Department", "link": "https://data.oaklandca.gov/d/ppgh-7dqv", "licence": "none stated",
+             "cells": alameda_incidents.oakland_cells, "latest": alameda_incidents.oakland_latest,
+             # the department's own note: allow 90 days for a month to fill in (Sep-Nov 2026 read 80/69/50% of normal)
+             "lag": 3},
+            {"name": "Berkeley Police Department", "link": "https://www.arcgis.com/home/item.html?id=9e26f43ad0474496bf3d1828a3d363b8",
+             "licence": "none stated", "cells": alameda_incidents.berkeley_cells, "latest": alameda_incidents.berkeley_latest,
+             "lag": 0},
+        ],
+        "violent": [], "property": alameda_incidents.PROPERTY,
+        "publisher": "Oakland and Berkeley police departments", "link": "https://data.oaklandca.gov/d/ppgh-7dqv",
+        "swing": SWING_ALAMEDA,
+        "kinds": [("burglary_home", ""), ("burglary_other", ""), ("vehicle_theft", ""), ("from_vehicle", ""), ("arson", "")],
+    },
 }
 
 CITIES_BOUNDARIES = {}     # filled in by engine.cities (kept here to avoid a circular import)
+CITIES_ZIP_OUTLINES = {}   # the same, for a city whose sales carry no ZIP code (San Francisco: cities.py zip_outlines)
+CITIES_PLACES = {}         # the same, for a city whose areas are pieces of several towns (Alameda County: cities.py places)
+
+
+def zip_outline_path(store, city):
+    return os.path.join(store.root, "_lookups", f"{city}_zips.geojson")
 
 # (state FIPS, county FIPS) for population, and how the rent file names the same counties
 COUNTIES = {
@@ -112,6 +188,10 @@ COUNTIES = {
     "nyc": {"fips": [("36", "005"), ("36", "047"), ("36", "061"), ("36", "081"), ("36", "085")],
             "rent": ("NY", ["Bronx County", "Kings County", "New York County", "Queens County", "Richmond County"])},
     "chicago": {"fips": [("17", "031")], "rent": ("IL", ["Cook County"])},
+    # Alameda County: every sale carries its ZIP code
+    "alameda": {"fips": [("06", "001")], "rent": ("CA", ["Alameda County"])},
+    # San Francisco: the roll gives no ZIP code; each sale's ZIP comes from DataSF's ZIP outlines (cities.py zip_outlines)
+    "san-francisco": {"fips": [("06", "075")], "rent": ("CA", ["San Francisco County"])},
 }
 
 
@@ -184,6 +264,13 @@ def _crime_cells(client, spec, start, end):
                 break
             offset += PAGE
         return
+    if spec["kind"] == "socrata_dedupe":
+        yield from _dedupe_cells(client, spec, start, end, cell)
+        return
+    if spec["kind"] == "multi":      # several departments, each counted by its own reader (one row per cell, offence, kind)
+        for agency in spec["agencies"]:
+            yield from agency["cells"](client, agency, start, end, cell)
+        return
     for dataset in spec["datasets"]:
         offset = 0
         while True:
@@ -200,7 +287,58 @@ def _crime_cells(client, spec, start, end):
             offset += PAGE
 
 
+def dedupe_query(spec, start, end, cell, limit, offset):
+    """SoQL for a file with several rows per incident (San Francisco): first one row per incident (its grid cell, and
+    a flag per counted offence and property kind), then, on that result, a count per cell, top offence and kind.
+    The offence is the first in spec["offences"] the incident carries; the kind the first in spec["kinds"].
+    Each flag is 2 where an initial report (spec["initial"]) carries it, 1 where only a supplement does, else 0; `src`
+    is 2 when any initial report of the incident carries a counted offence, else 1. An incident is classed by its
+    initial reports when they carry a counted offence (flags >= 2), else by its supplements (flags >= 1): an incident
+    whose counted offence appears only in a supplement (about 100 violent and 300 property a year) is still counted,
+    once."""
+    init = spec["initial"]
+    flag = lambda cond: f"max(case(({init}) and ({cond}), 2, {cond}, 1, true, 0))"      # noqa: E731
+    offences, kinds = spec["offences"], spec.get("kinds", [])
+    any_offence = " or ".join(f"({c})" for _, c in offences)
+    inner = (f"select {spec['incident']}, min(round({spec['lat']}*{cell},0)/{cell}) as la, "
+             f"min(round({spec['lon']}*{cell},0)/{cell}) as lo, "
+             f"max(case(({init}) and ({any_offence}), 2, true, 1)) as src, "
+             + ", ".join(f"{flag(c)} as o_{k}" for k, c in offences) + ", "
+             + ", ".join(f"{flag(c)} as k_{k}" for k, c in kinds)
+             + f" where {spec['date']} >= '{start}' and {spec['date']} < '{end}' "
+             f"and ({any_offence}) and {spec['lat']} is not null group by {spec['incident']}")
+    o = "case(" + ", ".join(f"o_{k} >= src, '{k}'" for k, _ in offences) + ")"
+    k = "case(" + ", ".join(f"k_{k} >= src, '{k}'" for k, _ in kinds) + f", true, '{OTHER_KIND}')"
+    return (inner + f" |> select la, lo, {o} as o, {k} as k, count(*) as n group by la, lo, o, k "
+            f"order by la, lo, o, k limit {limit} offset {offset}")
+
+
+def _dedupe_cells(client, spec, start, end, cell):
+    # the host's readable robots.txt is obeyed, Crawl-delay included (data.sf.gov asks for 1 second), once per run
+    alameda_incidents._robots(client, spec["base"].split("/")[2], f"/resource/{spec['latest']}.json")
+    offset = 0
+    while True:
+        rows = client.get_json(f"{spec['base']}/resource/{spec['latest']}.json",
+                               {"$query": dedupe_query(spec, start, end, cell, PAGE, offset)})
+        if not isinstance(rows, list):
+            raise FetchError(f"{spec['latest']}: unexpected response {str(rows)[:200]}")
+        yield from rows
+        if len(rows) < PAGE:
+            break
+        offset += PAGE
+
+
 def _max_date(client, spec):
+    if spec["kind"] == "multi":
+        # one window for every department: each one's newest complete month less its own lag, the earliest of them,
+        # given as that month's last day (so context.windows takes it as complete)
+        ends = []
+        for agency in spec["agencies"]:
+            d = dt.date.fromisoformat(str(agency["latest"](client))[:10])
+            y, m = (d.year, d.month) if d.day == calendar.monthrange(d.year, d.month)[1] else month_add(d.year, d.month, -1)
+            ends.append(month_add(y, m, -agency.get("lag", 0)))
+        y, m = min(ends)
+        return dt.date(y, m, calendar.monthrange(y, m)[1]).isoformat()
     if spec["kind"] == "carto":
         rows = client.get_json(spec["url"], {"q": f"select max({spec['date']}) d from {spec['table']}"})["rows"]
         return str(rows[0]["d"])
@@ -320,9 +458,20 @@ def harvest_rents(ctx, city, report, cache):
         at = months.index(latest[0])
         year_ago = series[at - 12][1] if at >= 12 else None
         rents[row[col["RegionName"]].zfill(5)] = {"rent": round(latest[1]), "rent_prev": round(year_ago) if year_ago else "", "month": latest[0][:7],
-                                                  "annual": zori_annual(months, [v for _, v in series])}
+                                                  "annual": zori_annual(months, [v for _, v in series]),
+                                                  "months": history_months([v for _, v in series[:at + 1]])}
         report["kept"] += 1
-    ctx.store.write_lookup(f"{city}_rents", rents, ["rent", "rent_prev", "month", "annual"])
+    ctx.store.write_lookup(f"{city}_rents", rents, ["rent", "rent_prev", "month", "annual", "months"])
+
+
+def history_months(values):
+    """Months of unbroken index history up to and including the last value (a new or restarted ZIP series is short)."""
+    n = 0
+    for v in reversed(values):
+        if not v:
+            break
+        n += 1
+    return n
 
 
 # ---- rents tenants pay: American Community Survey 5-year estimates, by census tract ----------------------------
@@ -648,6 +797,8 @@ ATTENTION_ZIP3 = {
     "philadelphia": ("191",),
     "nyc": ("100", "101", "102", "103", "104", "110", "111", "112", "113", "114", "116"),
     "chicago": ("600", "601", "602", "603", "604", "605", "606", "607", "608"),
+    "alameda": ("945", "946", "947"),
+    "san-francisco": ("941",),
 }
 ATTENTION_COLUMNS = ["month", "demand", "views_vs_us", "months"]
 
@@ -758,6 +909,79 @@ def harvest_boundaries(ctx, city, report):
         f.write(body)
 
 
+def harvest_zip_outlines(ctx, city, report):
+    """Official ZIP code outlines for a city whose sales carry no ZIP (San Francisco): each sale's ZIP is found by
+    point in polygon at build time (analytics.place_zips). Fetched once; the site's ZIP-based figures hang on them."""
+    from .robots import obey_robots      # imported here: robots is only needed for this one-off download
+    spec = CITIES_ZIP_OUTLINES[city]
+    path = zip_outline_path(ctx.store, city)
+    if os.path.exists(path) and not ctx.full:
+        report["skipped"] = "ZIP outlines already held"
+        return
+    host = spec["url"].split("/")[2]
+    obey_robots(ctx.client, host, ["/" + spec["url"].split("/", 3)[3]], "Realist", 1.0, log=ctx.log)
+    body = ctx.client.get_bytes(spec["url"])
+    features = json.loads(body)["features"]
+    if not features or not all((f.get("properties") or {}).get(spec["name"]) for f in features):
+        raise FetchError("ZIP outlines: no features or a feature with no ZIP code")
+    report["fetched"] = report["kept"] = len(features)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(body)
+
+
+def harvest_places(ctx, city, report):
+    """Census town outlines (2020 incorporated places and census-designated places, public domain) for a city whose
+    areas are pieces of several towns: residents and incidents are counted only within their own town
+    (analytics.by_place). Only the towns named in the spec are kept. Fetched once."""
+    spec = CITIES_PLACES[city]
+    path = os.path.join(ctx.store.root, "_lookups", f"{city}_places.geojson")
+    if spec.get("zip_layer") is not None:
+        harvest_zctas(ctx, city, spec, report)
+    if os.path.exists(path) and not ctx.full:
+        report["skipped"] = "town outlines already held"
+        return
+    names = ",".join("'" + n.replace("'", "''") + "'" for n in spec["towns"])
+    features = []
+    for layer in spec["layers"]:
+        data = ctx.client.get_json(f"{spec['service']}/{layer}/query", {
+            "where": f"STATE='{spec['state']}' AND BASENAME IN ({names})", "outFields": "BASENAME,GEOID",
+            "returnGeometry": "true", "outSR": "4326", "f": "geojson"})
+        if "features" not in data:
+            raise FetchError(f"census places: unexpected response {str(data)[:200]}")
+        features += data["features"]
+    report["fetched"] = report["kept"] = len(features)
+    missing = set(spec["towns"]) - {f["properties"]["BASENAME"] for f in features}
+    if missing:
+        raise FetchError(f"census places: no outline for {', '.join(sorted(missing))}")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"type": "FeatureCollection", "features": features}, f)
+
+
+def harvest_zctas(ctx, city, spec, report):
+    """Census 2020 ZIP code tabulation area outlines (public domain, the same TIGERweb service as the town outlines)
+    over the county's box (spec "bbox": west, south, east, north), kept for the ZIP codes the county's areas use
+    (spec "zip_prefixes"): residents and incidents count in the ZIP outline they fall in, clipped to their town
+    (analytics.by_place). Fetched once."""
+    path = os.path.join(ctx.store.root, "_lookups", f"{city}_zctas.geojson")
+    if os.path.exists(path) and not ctx.full:
+        return
+    data = ctx.client.get_json(f"{spec['service']}/{spec['zip_layer']}/query", {
+        "where": "1=1", "geometry": ",".join(str(v) for v in spec["bbox"]), "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326", "spatialRel": "esriSpatialRelIntersects", "outFields": "ZCTA5,GEOID",
+        "returnGeometry": "true", "outSR": "4326", "f": "geojson"})
+    if "features" not in data:
+        raise FetchError(f"census ZIP outlines: unexpected response {str(data)[:200]}")
+    prefixes = tuple(spec.get("zip_prefixes", ("",)))
+    features = [f for f in data["features"] if str((f.get("properties") or {}).get("ZCTA5") or "").startswith(prefixes)]
+    if not features:
+        raise FetchError("census ZIP outlines: none in the county's box")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"type": "FeatureCollection", "features": features}, f)
+
+
 # ---- jobs by census block: Census LEHD LODES Workplace Area Characteristics -----------------------------------------
 # Not part of the build (owner decision 2026-11-30): the property figure is per residents only, so harvest() no longer
 # runs this and production makes no LODES request. Kept for the analysis that tested residents plus workers
@@ -834,10 +1058,20 @@ def harvest_jobs(ctx, city, report, cache):
     ctx.state.update(jobs_year=year, jobs_checked=ctx.today.isoformat())
 
 
+def not_covered(report):
+    report["skipped"] = "not yet covered for this city"
+
+
 def harvest(ctx, city, cache):
-    """Run the context pulls for one city. A failure here is reported but never blocks the sales data."""
+    """Run the context pulls for one city. A failure here is reported but never blocks the sales data.
+
+    A city with no CRIME entry has no incident pull, and one with no COUNTIES entry no population, rent, listing or
+    buyer-attention pull; each is reported as skipped, and the site shows those figures as not available. A city whose
+    sales carry no ZIP code (San Francisco) first gets the ZIP outlines its sales are placed in."""
+    has_crime, has_county = city in CRIME, city in COUNTIES and city in ATTENTION_ZIP3
     jobs = [
-        ("Reported crime incidents", CRIME[city]["publisher"], lambda r: harvest_crime(ctx, city, r)),
+        ("Reported crime incidents", CRIME[city]["publisher"] if has_crime else "City police data",
+         (lambda r: harvest_crime(ctx, city, r)) if has_crime else not_covered),
         ("Residents per block group", "U.S. Census Bureau, 2020 Census", lambda r: harvest_population(ctx, city, r)),
         ("Rent index by ZIP code", "Zillow Observed Rent Index", lambda r: harvest_rents(ctx, city, r, cache)),
         ("Rents tenants pay, by census tract", "U.S. Census Bureau, American Community Survey 5-year",
@@ -849,6 +1083,13 @@ def harvest(ctx, city, cache):
          lambda r: harvest_attention(ctx, city, r, cache.setdefault("attention", {}))),
         ("Neighborhood boundaries", "City open data (GeoJSON)", lambda r: harvest_boundaries(ctx, city, r)),
     ]
+    if city in CITIES_PLACES:
+        jobs.append(("Town outlines", "U.S. Census Bureau, 2020 places (TIGERweb)", lambda r: harvest_places(ctx, city, r)))
+    if city in CITIES_ZIP_OUTLINES:     # first: the ZIP-based pulls are only of use once the sales can be given a ZIP
+        jobs.insert(0, ("ZIP code outlines", "City open data (GeoJSON)", lambda r: harvest_zip_outlines(ctx, city, r)))
+    if not has_county:
+        jobs = [(name, dataset, job if name in ("Reported crime incidents", "Neighborhood boundaries", "ZIP code outlines") else not_covered)
+                for name, dataset, job in jobs]
     # property characteristics and assessment history for the price-drivers model (each skipped while current)
     for name, dataset, fn in characteristics.CITIES.get(city, {}).get("jobs", []):
         jobs.append((name, dataset, lambda r, fn=fn: fn(ctx, r)))

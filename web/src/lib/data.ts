@@ -5,13 +5,40 @@ export interface Kpi {
   sales12: number; salesYoY: number | null; median12: number | null
   median12YoY?: number | null                                   // 12-month median vs the 12 months before (median/medianYoY are 3-month)
 }
-export interface Source { name: string; publisher: string; url: string }
+export interface Source { name: string; publisher: string; url: string; licence?: string }   // licence: "Public domain (PDDL)", "none stated"
+/** One police department's incident data (Alameda County: Oakland PD, Berkeley PD). */
+export interface CrimeSource { name: string; url: string; licence?: string }
 export interface City {
   id: string; name: string; state: string; center: [number, number]; zoom: number; areaNoun: string; notes: string
   sources: Source[]; rows: number; firstSale: string; latestSale: string; through: string; areas: number
   kpi: Kpi; spark: (number | null)[]
   coverage: { zip: number; area: number; coordinates: number; sqft: number }
-  context: Context; crimeSource: string; crimeLink: string
+  context: Context; crimeSource: string | null; crimeLink: string | null   // null: no incident data for the city yet
+  /** Several departments behind the incident figures (Alameda County); crimeSource names one where absent. */
+  crimeSources?: CrimeSource[]
+  hasListings?: boolean                                         // false: no listing reader covers the city yet
+  timeZone?: string                                             // IANA zone for the city's "today" (America/Los_Angeles …)
+  /** 'tax roll': every price is inferred from the assessor's roll, not a recorded sale price (San Francisco). */
+  priceSource?: 'tax roll'
+  /** With priceSource: the caution, in words (engine/cities.py price_note). */
+  priceNote?: string
+  /** The newest sale year, still filling in (San Francisco: its late sales come with the next roll). */
+  provisionalYear?: number
+  /** True where counts are sales seen in records, not market volume: no change in them is published. */
+  countsNotVolume?: boolean
+  /** A short name for the city bar (Alameda County: "Alameda Co."). */
+  shortName?: string
+  /** Prices are recorded from this day on and estimated from the tax roll (≈) before it (Alameda County); counts are
+   *  market volume only from it on. */
+  recordedFrom?: string
+  /** With recordedFrom: estimated against recorded prices over the months both cover (engine/sources/alameda.py). */
+  priceCheck?: PriceCheck
+  /** With recordedFrom: the home types whose tax-roll estimates are used before it (absent: all). */
+  estimatedTypes?: string[]
+  /** Alameda County: the day the county last updated its transfer list; the newest sales are a snapshot of it. */
+  listAsOf?: string
+  /** San Francisco: homes sold since the newest priced roll, from the newer roll on sf.gov (<city>/newer-roll.json). */
+  newerRoll?: { lienYear: number; pending: number; pendingSince: string; datesThrough: string | null; priced: number }
   /** Sales held per sale month, latest 24 months, including months after `through` that are still filling in. */
   byMonth: { month: string; count: number }[]
 }
@@ -27,12 +54,17 @@ export interface Context extends RentPicture, YieldBasis {
   crimeChange?: number | null                                  // the city's change in incidents on the year before, %, one decimal
   violentRate: number | null; propertyRate: number | null; crimeYoY: number | null
   propertyMin?: number | null                                  // property grade floor: rough only where both the own and the expected count are under it
+  violentNote?: string                                         // beside every violent figure where the open file leaves reports out (San Francisco)
   crimeTrend?: 'up' | 'down' | 'flat' | null   // 'flat' = no further from the city's change than areas usually swing (engine stats.swing_trend)
   rent: number | null; rentYoY: number | null; rentMonth: string | null; yield: number | null
   listingAreas?: number
   attentionMonth?: string | null                                // latest month behind buyer competition (3-month average to it)
   buyerViews?: number | null; buyerRanked?: number              // the typical area's views multiple; areas ranked by it
   attentionAreas?: number                                       // areas with a buyer-competition level
+  /** Partial incident coverage (Alameda County): the towns with open incident data, and those with none. */
+  incidentTowns?: string[]; incidentNone?: string[]; incidentResidents?: number | null
+  /** Rent yield switched off for the city. */
+  yieldOff?: true
 }
 /** Rent census: ACS 5-year median gross rent over the catchment's tracts (see engine/rents.py). */
 export interface RentPaid {
@@ -49,6 +81,9 @@ export interface RentPicture {
   rentBasis?: 'blend' | 'asking' | 'paid' | 'survey' | null
   rentLow?: number | null; rentHigh?: number | null; rentDisagree?: boolean | null
   yieldLow?: number | null; yieldHigh?: number | null
+  /** Where prices are old (San Francisco): the yield divides the rent of `yieldYear` (yieldRent) by that year's prices;
+   *  `rent` stays today's rent. */
+  yieldRent?: number | null; yieldYear?: number | null
 }
 /** Asking-side figures from Zillow Research by ZIP code (homes and condos). Never mixed with recorded sales. */
 export interface Listings {
@@ -105,6 +140,10 @@ export interface Area extends RentPicture, YieldBasis {
   buyerAttention?: number | null
   buyerViews?: number | null; buyerRank?: number | null         // views per listing as a multiple of the US figure; place among the city's areas (1 = most)
   buyerCompetition?: BuyerCompetition | null                    // top third of the city's areas = high, bottom third = low
+  /** false: the area lies in a town that publishes no open incident data (Alameda County): "No open data", never N/A or 0. */
+  incidentData?: false
+  /** The neighbourhoods behind a name like "Rockridge · Oakland", with their % of the area's residential land. */
+  nameParts?: [string, number][]
 }
 export type BuyerCompetition = 'high' | 'typical' | 'low'
 export interface Areas { city: string; through: string; quarters: string[]; areas: Area[] }
@@ -132,9 +171,20 @@ export interface RunSummary {
   new: number; updated: number; fetched: number; warnings: number; failures: number
 }
 export interface Status { generatedAt: string; last: Run | null; history: RunSummary[] }
+/** Estimated (tax roll) against recorded prices where both exist: per home type and year, medians on each side and the
+ *  estimate's gap in %; per home, the share matched to a recorded sale of the same parcel and how close those came. */
+export interface PriceCheck {
+  from: string; to: string
+  byYear: { key: [string, string]; inferred: number; recorded: number; inferredMedian: number | null; recordedMedian: number | null; gap: number | null }[]
+  homes: Record<string, { inferred: number; matched: number; matchedPct: number | null; within2: number | null; within5: number | null }>
+  areaGaps: Record<string, { areas: number; medianGap: number | null; within5: number | null }>
+}
 /** <city>/intake.json: the newest records the engine read on its last real pull, with the verdict each got. */
 export interface IntakeRecord { date: string; price: number | null; address: string; kind: string; verdict: 'keep' | 'reject'; reason: string | null; source: string }
-export interface Intake { city: string; kind: 'read' | 'stored'; runId: string | null; readAt: string | null; sources: string[]; records: IntakeRecord[] }
+export interface Intake {
+  city: string; kind: 'read' | 'stored'; runId: string | null; readAt: string | null; sources: string[]; records: IntakeRecord[]
+  priceSource?: 'tax roll'; priceNote?: string     // San Francisco: prices estimated from the tax roll
+}
 /** <city>/listings-intake.json (engine/listings_intake.py): the newest homes the listing harvest took in, and what it
  *  did with each. Prices are asking prices. */
 export type ListingTag = 'new' | 'merged' | 'price' | 'unseen' | 'off'

@@ -8,6 +8,7 @@ import { City, Index, Intake, IntakeRecord, ListingIntake, ListingIntakeRecord }
 import { dateLabel, usd, usdCompact } from '../lib/format'
 import { Segmented } from './bits'
 import { hms, secondsToNextRun } from '../lib/pipeline'
+import { EST_TIP } from '../lib/roll'
 
 const RECHECK_MS = 5 * 60 * 1000
 
@@ -140,7 +141,7 @@ export default function LiveTerminal({ index, city, note, lag, checked }: { inde
             const rej = r.verdict === 'reject'
             return (
               <div key={`${k}#${i}`} className={`term-line rec ${rej ? 'rej' : 'ok'} ${loaded!.fresh.has(k) ? 'arrive' : ''}`} title={r.source === 'stored' ? undefined : r.source}>
-                <span>{r.date}</span><b>{rej ? 'REJECT' : 'KEEP'}</b><span className="num">{r.price == null ? '–' : usd(r.price)}</span>
+                <span>{r.date}</span><b>{rej ? 'REJECT' : 'KEEP'}</b><span className="num">{r.price == null ? '–' : data!.priceSource || /tax roll/i.test(r.source) ? <span className="est" title={EST_TIP}>≈{usd(r.price)}</span> : usd(r.price)}</span>
                 <span className="term-addr">{r.address || '–'}</span><em title={r.reason ?? undefined}>{rej ? reasonLabel(r.reason) : r.kind}</em>
               </div>
             )

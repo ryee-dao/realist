@@ -16,6 +16,10 @@ CITIES = {
     "philadelphia": ("Philadelphia", "PA", "America/New_York"),
     "nyc": ("New_York", "NY", "America/New_York"),
     "chicago": ("Chicago", "IL", "America/Chicago"),
+    # Read only by the local-site readers that name them in PATHS (MLSListings and the Luxury Presence brokerages):
+    # every reader declares its cities, so no national site is pointed at these places.
+    "san-francisco": ("San Francisco", "CA", "America/Los_Angeles"),
+    "alameda": ("Alameda County", "CA", "America/Los_Angeles"),
 }
 USER_AGENT = "Realist/2.0 (public housing data research)"
 # The rental watch's plain sources use a browser-like identity by default, because their pages set anti-bot cookies

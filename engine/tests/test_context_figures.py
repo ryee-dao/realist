@@ -225,7 +225,8 @@ class PropertyRateTests(unittest.TestCase):
         self.assertNotIn("harvest_jobs", inspect.getsource(context.harvest))
 
     def test_the_floor_is_a_frozen_constant(self):
-        self.assertEqual(analytics.PROPERTY_FLOOR, {"philadelphia": 150, "nyc": 75, "chicago": 20})
+        self.assertEqual(analytics.PROPERTY_FLOOR, {"philadelphia": 150, "nyc": 75, "chicago": 20, "san-francisco": 75,
+                                                    "alameda": 20})
         for city in ("philadelphia", "nyc", "chicago"):
             areas, ctx = self.build(city)
             self.assertEqual(ctx["propertyMin"], analytics.PROPERTY_FLOOR[city])

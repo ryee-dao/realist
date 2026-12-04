@@ -25,8 +25,8 @@ def write_state(root, city, publishers):
     path.write_text(json.dumps({"updatedAt": "2026-12-02T00:00:00+00:00", "publishers": publishers}))
 
 
-def rows(doc):
-    return {(r["code"], r["kind"]): r for r in doc["sources"]}
+def rows(doc, city="philadelphia"):
+    return {(r["code"], r["kind"]): r for r in doc["sources"] if r["city"] == city}
 
 
 class BuildTest(unittest.TestCase):
@@ -38,8 +38,8 @@ class BuildTest(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.addCleanup(self.dir.cleanup)
 
-    def build(self, health=()):
-        return rows(ss.build(self.root, health, NOW))
+    def build(self, health=(), city="philadelphia"):
+        return rows(ss.build(self.root, health, NOW), city)
 
     def test_up_cooling_failing_and_a_blip(self):
         write_state(self.root, "philadelphia", {
@@ -68,11 +68,40 @@ class BuildTest(unittest.TestCase):
         row = self.build()[(keyed_code("movoto"), "for_sale")]
         self.assertEqual((row["status"], row["reason"], row["retryAfter"]), ("down", "refused", None))
 
-    def test_down_in_one_city_is_down(self):
+    def test_each_city_has_its_own_row(self):
         write_state(self.root, "philadelphia", {"weichert": {"failures": 4}})
         write_state(self.root, "nyc", {"weichert": {"lastSuccessAt": "2026-12-02T03:00:00+00:00"}})
-        row = self.build()[(keyed_code("weichert"), "for_sale")]
-        self.assertEqual((row["status"], row["reason"], row["lastGood"]), ("down", "failing", "2026-12-02T03:00:00+00:00"))
+        health = {"sources": [
+            {"source": "AAAA", "city": "chicago", "mode": "rent", "lastOutcome": "failed", "coolUntil": None,
+             "lastRead": "2026-12-02T09:00:00+00:00", "lastClean": "2026-12-01T09:00:00+00:00"},
+            {"source": "AAAA", "city": "nyc", "mode": "rent", "lastOutcome": "clean", "coolUntil": None,
+             "lastRead": "2026-12-02T09:00:00+00:00", "lastClean": "2026-12-02T09:00:00+00:00"},
+            {"source": "AAAA", "city": "Not A City", "mode": "rent", "lastOutcome": "failed"}]}
+        doc = ss.build(self.root, [health], NOW)
+        phl, nyc, chi = (rows(doc, c) for c in ("philadelphia", "nyc", "chicago"))
+        code = keyed_code("weichert")
+        self.assertEqual((phl[(code, "for_sale")]["status"], phl[(code, "for_sale")]["reason"],
+                          phl[(code, "for_sale")]["lastGood"]), ("down", "failing", None))
+        self.assertEqual((nyc[(code, "for_sale")]["status"], nyc[(code, "for_sale")]["lastGood"]),
+                         ("up", "2026-12-02T03:00:00+00:00"))
+        self.assertNotIn((code, "for_sale"), chi)                         # never tried there: left out
+        self.assertEqual((chi[("AAAA", "rent")]["status"], nyc[("AAAA", "rent")]["status"]), ("down", "up"))
+        self.assertEqual({r["city"] for r in doc["sources"]}, {"philadelphia", "nyc", "chicago"})
+        self.assertEqual([r["city"] for r in doc["sources"]][:1], ["philadelphia"])   # cities in site order
+        self.assertEqual(ss.problems(json.dumps(doc)), [])
+
+    def test_a_source_that_never_yielded_for_a_place_is_left_out(self):
+        # tried, read without an error, but never a listing for this place: not this place's source
+        write_state(self.root, "philadelphia", {
+            "movoto": {"lastAttemptAt": "2026-12-02T01:00:00+00:00", "lastMode": "for_sale"},
+            "weichert": {"lastAttemptAt": "2026-12-02T01:00:00+00:00", "lastSuccessAt": "2026-12-02T01:00:00+00:00",
+                         "lastRows": 6}})
+        got = self.build()
+        self.assertNotIn((keyed_code("movoto"), "for_sale"), got)
+        self.assertEqual(got[(keyed_code("weichert"), "for_sale")]["status"], "up")
+        # once it fails three times it shows as down (a source gone quiet is not hidden)
+        write_state(self.root, "philadelphia", {"movoto": {"lastAttemptAt": "2026-12-02T01:00:00+00:00", "failures": 3}})
+        self.assertEqual(self.build()[(keyed_code("movoto"), "for_sale")]["status"], "down")
 
     def test_paused_is_not_down(self):
         write_state(self.root, "philadelphia", {"trulia": {"failures": 9, "blocks": 9}})
@@ -155,9 +184,9 @@ class NewTest(unittest.TestCase):
         self.root = Path(self.dir.name)
 
     @staticmethod
-    def health(when, **outcomes):
+    def health(when, city="philadelphia", **outcomes):
         return {"generatedAt": when, "sources": [
-            {"source": code, "city": "philadelphia", "mode": "rent", "lastOutcome": outcome, "coolUntil": None,
+            {"source": code, "city": city, "mode": "rent", "lastOutcome": outcome, "coolUntil": None,
              "lastRead": when, "lastClean": "2026-11-30T09:00:00+00:00", "cleanDays7": 2, "warnings": []}
             for code, outcome in outcomes.items()]}
 
@@ -169,6 +198,34 @@ class NewTest(unittest.TestCase):
         before = ss.build(None, [self.health("2026-12-01T09:00:00+00:00", AAAA="failed", BBBB="clean")], NOW)
         now = self.status(before, AAAA="failed", BBBB="failed", CCCC="clean")
         self.assertEqual((now["AAAA"]["new"], now["BBBB"]["new"], now["CCCC"]["new"]), (False, True, False))
+
+    def test_new_is_per_city(self):
+        before = ss.build(None, [self.health("2026-12-01T09:00:00+00:00", AAAA="failed")], NOW)   # Philadelphia
+        now = ss.build(None, [self.health("2026-12-02T09:00:00+00:00", AAAA="failed"),
+                              self.health("2026-12-02T09:00:00+00:00", "nyc", AAAA="failed")], NOW, before)
+        self.assertEqual({r["city"]: r["new"] for r in now["sources"]}, {"philadelphia": False, "nyc": True})
+
+    # The file the live site serves before the first deploy with cities: one entry per source and kind, no city.
+    OLD = {"generatedAt": "2026-12-01T12:00:00+00:00", "noCleanReadDays": 7, "sources": [
+        {"code": "AAAA", "kind": "rent", "status": "down", "reason": "failing", "since": None, "lastGood": None,
+         "retryAfter": None, "new": True},
+        {"code": "AAAA", "kind": "for_sale", "status": "down", "reason": "failing", "since": None, "lastGood": None,
+         "retryAfter": None, "new": False},
+        {"code": "BBBB", "kind": "rent", "status": "up", "reason": None, "since": None, "lastGood": None,
+         "retryAfter": None, "new": False}]}
+
+    def test_an_older_format_previous_carries_over_to_every_city(self):
+        now = ss.build(None, [self.health("2026-12-02T09:00:00+00:00", AAAA="failed", BBBB="failed"),
+                              self.health("2026-12-02T09:00:00+00:00", "nyc", AAAA="refused", CCCC="failed")],
+                       NOW, ss.previous_status(self.OLD))
+        got = {(r["code"], r["city"]): r["new"] for r in now["sources"]}
+        self.assertEqual(got, {("AAAA", "philadelphia"): False, ("AAAA", "nyc"): False,   # down before: not new
+                               ("BBBB", "philadelphia"): True, ("CCCC", "nyc"): True})
+        # and the next build, from the new-format file, carries on per city
+        later = ss.build(None, [self.health("2026-12-03T09:00:00+00:00", AAAA="failed", BBBB="failed"),
+                                self.health("2026-12-03T09:00:00+00:00", "nyc", AAAA="failed", CCCC="failed")],
+                         NOW, now)
+        self.assertFalse(any(r["new"] for r in later["sources"]))
 
     def test_no_previous_means_every_down_is_new(self):
         now = self.status(None, AAAA="failed", BBBB="clean")
@@ -199,6 +256,8 @@ class NewTest(unittest.TestCase):
             self.assertEqual(ss.problems(out.read_text()), [])
             return {r["code"]: r["new"] for r in json.loads(out.read_text())["sources"]}
         self.assertEqual(built("--previous", str(before)), {"AAAA": False, "BBBB": True})
+        before.write_text(json.dumps(self.OLD))   # the live file in the older format (no city)
+        self.assertEqual(built("--previous", str(before)), {"AAAA": False, "BBBB": True})
         self.assertEqual(built("--previous", str(self.root / "missing.json")), {"AAAA": True, "BBBB": True})
         self.assertEqual(built(), {"AAAA": True, "BBBB": True})
         with patch("urllib.request.urlopen", side_effect=OSError("offline")), patch("time.sleep"):
@@ -218,7 +277,7 @@ class FailingSinceTest(unittest.TestCase):
 
 class PublicCheckTest(unittest.TestCase):
     def doc(self, **row):
-        base = {"code": "K3F2", "kind": "rent", "status": "down", "reason": "refused",
+        base = {"code": "K3F2", "kind": "rent", "city": "nyc", "status": "down", "reason": "refused",
                 "since": "2026-12-02T09:00:00+00:00", "lastGood": None, "retryAfter": None, "new": True}
         return json.dumps({"generatedAt": "2026-12-02T12:00:00+00:00", "noCleanReadDays": 7,
                            "sources": [{**base, **row}]})
@@ -232,6 +291,9 @@ class PublicCheckTest(unittest.TestCase):
         self.assertTrue(ss.problems(self.doc(lastGood="https://example.org")))
         self.assertTrue(ss.problems(self.doc(kind="lofts")))
         self.assertTrue(ss.problems(self.doc(note="anything")))
+        self.assertTrue(ss.problems(self.doc(city="atlantis")))
+        self.assertTrue(ss.problems(self.doc(city=None)))
+        self.assertEqual(ss.problems(self.doc(city="san-francisco")), [])
         self.assertTrue(ss.problems(self.doc(since="yesterday")))
         self.assertTrue(ss.problems(self.doc(new="yes")))
         self.assertTrue(ss.problems(self.doc(status="up", reason=None, new=True)))   # only a down source is new
@@ -250,13 +312,14 @@ class PublicCheckTest(unittest.TestCase):
 
 class DownTest(unittest.TestCase):
     DOC = {"generatedAt": "2026-12-02T12:00:00+00:00", "sources": [
-        {"code": "K3F2", "kind": "rent", "status": "down", "reason": "refused", "since": "2026-12-02T09:00:00+00:00",
+        {"code": "K3F2", "kind": "rent", "city": "nyc", "status": "down", "reason": "refused",
+         "since": "2026-12-02T09:00:00+00:00",
          "lastGood": "2026-11-30T09:00:00+00:00", "retryAfter": "2026-12-03T09:00:00+00:00", "new": True},
-        {"code": "QX7M", "kind": "for_sale", "status": "down", "reason": "failing", "since": None,
+        {"code": "QX7M", "kind": "for_sale", "city": "chicago", "status": "down", "reason": "failing", "since": None,
          "lastGood": None, "retryAfter": None, "new": False},
-        {"code": "M2PA", "kind": "for_sale", "status": "up", "reason": None, "since": None,
+        {"code": "M2PA", "kind": "for_sale", "city": "nyc", "status": "up", "reason": None, "since": None,
          "lastGood": "2026-12-02T01:00:00+00:00", "retryAfter": None, "new": False},
-        {"code": "T9LB", "kind": "sold", "status": "paused", "reason": None, "since": None, "lastGood": None,
+        {"code": "T9LB", "kind": "sold", "city": "philadelphia", "status": "paused", "reason": None, "since": None, "lastGood": None,
          "retryAfter": None, "new": False}]}
 
     def run_down(self, doc, *extra):
@@ -274,10 +337,19 @@ class DownTest(unittest.TestCase):
         errors = [line for line in out.splitlines() if line.startswith("::error")]
         warnings = [line for line in out.splitlines() if line.startswith("::warning")]
         self.assertEqual((len(errors), len(warnings)), (1, 1))
-        self.assertIn("Listing source K3F2 (rentals) went down, since Dec 2, 2026 09:00 UTC: the site declined our "
-                      "read; next try after Dec 3, 2026 09:00 UTC", errors[0])
-        self.assertIn("Listing source QX7M (for sale) is still down: its reads keep failing", warnings[0])
+        self.assertIn("Listing source K3F2 (rentals, New York City) went down, since Dec 2, 2026 09:00 UTC: the site "
+                      "declined our read; next try after Dec 3, 2026 09:00 UTC", errors[0])
+        self.assertIn("Listing source QX7M (for sale, Chicago) is still down: its reads keep failing", warnings[0])
         self.assertIn("1 of 4 running, 2 down (1 new), 1 paused", out)
+        self.assertIn("  New York City: 1 of 2 running, 1 down (1 new), 0 paused.", out)
+        self.assertIn("  Chicago: 0 of 1 running, 1 down (0 new), 0 paused.", out)
+
+    def test_an_older_file_without_cities_still_reads(self):
+        doc = {"sources": [{k: v for k, v in r.items() if k != "city"} for r in self.DOC["sources"]]}
+        code, out = self.run_down(doc)
+        self.assertEqual(code, 1)
+        self.assertIn("Listing source K3F2 (rentals) went down", out)
+        self.assertNotIn("  ", out.split("Listing sources:")[1])   # no per-city lines
 
     def test_only_ongoing_down_passes(self):
         doc = {"sources": [r for r in self.DOC["sources"] if r["code"] != "K3F2"]}
@@ -329,11 +401,12 @@ class DownTest(unittest.TestCase):
         self.assertEqual((code, len(calls)), (1, 3))
 
     def test_a_code_that_is_not_a_code_is_not_printed(self):
-        doc = {"sources": [{**self.DOC["sources"][0], "code": "a name with spaces"}]}
+        doc = {"sources": [{**self.DOC["sources"][0], "code": "a name with spaces", "city": "Some Name"}]}
         code, out = self.run_down(doc)
         self.assertEqual(code, 1)
-        self.assertIn("Listing source ? (rentals)", out)
+        self.assertIn("Listing source ? (rentals) went down", out)
         self.assertNotIn("a name with spaces", out)
+        self.assertNotIn("Some Name", out)
 
 
 if __name__ == "__main__":

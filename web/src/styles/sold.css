@@ -19,6 +19,10 @@ button.sold-row:hover { background: var(--surface-2); }
 .sold-row .c-price, .sold-row .c-range, .sold-row .c-ppsf, .sold-row .c-yoy, .sold-row .c-n, .sold-row .c-latest { font-family: var(--mono); font-size: 13px; text-align: right; }
 .sold-row .c-pace { text-align: right; }
 .sold-row .k { display: none; }
+/* no counts or pace (San Francisco: Sold.tsx noCounts) */
+.no-counts .sold-row { grid-template-columns: minmax(140px, 1.7fr) 1fr 1.15fr 0.7fr 0.85fr 0.8fr; }
+/* no per sq ft column (Alameda County: Sold.tsx noSize) */
+.no-size .sold-row { grid-template-columns: minmax(140px, 1.7fr) 1fr 1.15fr 0.85fr 0.9fr 0.95fr 0.8fr; }
 
 .sold-head { padding-top: 12px; padding-bottom: 8px; }
 .sold-h { border: 0; background: none; padding: 0; font: 600 12px var(--font); color: var(--muted); text-align: right; white-space: nowrap; cursor: pointer; }
@@ -45,6 +49,8 @@ span.sold-h { cursor: default; }
     grid-template-columns: minmax(0, 1fr) auto; padding: 11px 14px; gap: 2px 10px;
     grid-template-areas: "name pace" "price yoy" "range n" "ppsf latest";
   }
+  .no-counts .sold-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name latest" "price yoy" "range ppsf"; }
+  .no-size .sold-row { grid-template-areas: "name pace" "price yoy" "range n" ". latest"; }
   .sold-row .c-name { grid-area: name; }
   .sold-row .c-pace { grid-area: pace; }
   .sold-row .c-price { grid-area: price; text-align: left; font-size: 16px; }
@@ -60,3 +66,7 @@ span.sold-h { cursor: default; }
   .sold-detail .d-date { grid-column: 1 / -1; font-size: 12px; }
   .sold-detail .d-ppsf { grid-column: 1 / -1; text-align: left; font-size: 12px; }
 }
+/* San Francisco: sales since the newest priced roll that already have a new value (provisional) */
+.sold-detail .d-head { margin: 10px 0 2px; font: 600 12px var(--font); color: var(--text-2); }
+.sold-detail .d-head small { font-weight: 400; margin-left: 6px; }
+.sold-detail .d-provisional .d-price { color: var(--text-2); font-weight: 500; }

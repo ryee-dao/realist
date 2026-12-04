@@ -1739,7 +1739,7 @@ class CLITests(unittest.TestCase):
             with redirect_stdout(buf):
                 code = la.main(["--city", "nyc", "--output", tmp], make_backend=lambda **k: FakeBackend([]))
             self.assertEqual(code, 0)
-            self.assertIn("Philadelphia-only", buf.getvalue())
+            self.assertIn("no photo tagging here", buf.getvalue())
             self.assertTrue((root / "nyc" / "listing-tags.json").exists())
             buf = io.StringIO()
             with redirect_stdout(buf):

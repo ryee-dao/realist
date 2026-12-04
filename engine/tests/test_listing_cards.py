@@ -933,6 +933,14 @@ class AddressBuildTests(unittest.TestCase):
         self.assertNotIn("pinFrom", by["https://x/3"])
         self.assertEqual(doc["summary"]["withPin"], 4)
 
+    def test_publisher_coordinates_far_from_the_place_are_not_a_pin(self):
+        sf = {"lat": 37.7342, "lon": -122.3825}
+        self.assertEqual(lc.publisher_position(sf, "san-francisco"), (37.7342, -122.3825))
+        wrong = {"lat": -38.052521, "lon": 145.358453}      # a San Francisco street geocoded to Australia
+        self.assertEqual(lc.publisher_position(wrong, "san-francisco"), (None, None))
+        self.assertEqual(lc.publisher_position(wrong), (-38.052521, 145.358453))   # no place given: range check only
+        self.assertEqual(lc.publisher_position({"lat": 37.45, "lon": -121.47}, "alameda"), (37.45, -121.47))
+
     def test_a_recorded_sales_position_comes_before_the_parcels(self):
         write(self.root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": [
             row("https://x/1", "100 Main Street, Philadelphia, PA 19125", "2026-11-20", 250000, zip="19125"),

@@ -2,12 +2,12 @@
 import '../styles/areas.css'
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, City, useData } from '../lib/data'
-import { incidentsWord, PROPERTY_DEF, propertyGraded, propertyHead, Ramp, Tier, TIER_TIP, tierStyle, violentGraded, whyThin } from '../lib/grades'
+import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Ramp, Tier, TIER_TIP, tierStyle, violentGraded, whyThin } from '../lib/grades'
 import { InfoTip } from './InfoTip'
 import { NAVal } from './bits'
-import { num, pct, usd, usdCompact } from '../lib/format'
-import { rentLines, rentMuted, rentValue, yieldRange } from '../lib/rent'
-import { Breakdown, Card, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, Point, money, monthYear, NOT_SHOWN, Pair, recordDiffers, shortDate, WarnMark } from './listingParts'
+import { num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
+import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
+import { Breakdown, Card, ConditionChip, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, Point, money, monthYear, NOT_SHOWN, Pair, recordDiffers, shortDate, WarnMark } from './listingParts'
 import { safeUrl } from '../lib/safeUrl'
 import { MiniBar, Tip } from './MiniBar'
 import { cardTags, Description, TagChips } from './listingTags'
@@ -39,10 +39,12 @@ type Crop = { src: string; caption: string; evidence: string | null; short?: str
 interface Props {
   c: Card; city: City; area: Area | null; areas: Area[]; tier: Tier | undefined; ramp: Ramp
   cityGrowth: number | null; photoCity: boolean; hidden: boolean; daysSince: (d: string | null) => number
+  /** false where no home in the place has an estimate: the panel then says nothing about one */
+  priced?: boolean
   onHide: () => void; onClose: () => void
 }
 
-export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGrowth, photoCity, hidden, onHide, onClose }: Props) {
+export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
   const { data: detail } = useData<Detail>(c.detail ? `${city.id}/listing-detail/${c.detail}.json` : null)
   const [tab, setTab] = useState<Tab>('overview')
   const [zoom, setZoom] = useState<number | null>(null)
@@ -77,18 +79,18 @@ export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGro
         <div className="lp-top">
           <div>
             <div className="lc-price"><small>Asking</small> {c.price ? money(c.price) : 'not given'}</div>
-            <div className={`lp-verdict ${e ? '' : 'none'}`}>
+            {(e || priced) && <div className={`lp-verdict ${e ? '' : 'none'}`}>
               {!e ? <InfoTip tip={c.noEstimate} label={c.noEstimate ? `No estimate: ${c.noEstimate}` : undefined}><span className="lc-score none"><b>No estimate</b></span></InfoTip>
                 : <><span className="lp-est-k">Estimate</span><span role="img" aria-label={estimateLabel(e)}><EstChip e={e} price={c.price!} prefix="" /></span>
                   {gap && <span className="lp-gap" aria-hidden="true">{gap}</span>}</>}
-            </div>
+            </div>}
           </div>
           <button ref={closeBtn} className="ghost small" onClick={onClose} aria-label="Close">✕ Close</button>
         </div>
         <div className="lp-addr">{c.address ?? 'Address not given'}</div>
         {c.area && <div className="lc-area">
           {tier && <span className="f-tier" style={tierStyle(tier, ramp)} title={TIER_TIP} aria-hidden="true">{tier}</span>}
-          <span title={tier ? TIER_TIP : undefined}>{tier ? `Tier ${tier} · ` : ''}Neighborhood: {c.area.name}</span>
+          <span title={tier ? TIER_TIP : undefined}>{tier ? `Tier ${tier} · ` : ''}{city.areaNoun}: {c.area.name}</span>
         </div>}
         <div className="lp-tabs" role="tablist">
           {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Defects (${findingCount})` : 'Defects'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
@@ -99,7 +101,7 @@ export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGro
       <div className="lp-body">
         {tab === 'overview' && <Overview c={c} detail={detail} loaded={!c.detail || detail != null} publisher={publisher} />}
         {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} hasCrops={crops.length > 0} open={setZoom} publisher={publisher} />}
-        {tab === 'price' && <Price c={c} detail={detail} />}
+        {tab === 'price' && <Price c={c} detail={detail} priced={priced} />}
         {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} tier={tier} ramp={ramp} cityGrowth={cityGrowth} />}
       </div>
 
@@ -191,14 +193,15 @@ function byRoom(findings: Finding[]): Room[] {
 }
 
 function Photos({ c, detail, photoCity, rooms, hasCrops, open, publisher }: { c: Card; detail: Detail | null; photoCity: boolean; rooms: Room[]; hasCrops: boolean; open: (i: number) => void; publisher: string }) {
-  if (!photoCity) return <p className="muted">Photo analysis: Philadelphia only.</p>
+  if (!photoCity) return <p className="muted">No photos analysed for this place.</p>
   const p = detail?.photo
   if (!c.photo) return <p className="muted">Photos not analysed yet.</p>
   if (!p) return <p className="muted">Loading…</p>
   const credit = p.credit ?? publisher
   let n = 0
   return <>
-    <p className="lp-lead">{c.photo.findings ? `${c.photo.findings} ${c.photo.findings === 1 ? 'defect' : 'defects'} noted` : 'No defects seen'}</p>
+    <p className="lp-lead"><ConditionChip value={p.condition ?? c.photo.condition} coverage={p.coverage ?? c.photo.coverage} />{' '}
+      {c.photo.findings ? `${c.photo.findings} ${c.photo.findings === 1 ? 'defect' : 'defects'} noted` : 'No defects seen'}</p>
     {rooms.map((r) => <Section key={r.name} title={r.name}>
       {r.lines.map((l, j) => <div key={j} className="lp-line">
         <p className="lp-find">{l.text}{l.low && <> <WarnMark /></>}</p>
@@ -218,12 +221,14 @@ function Photos({ c, detail, photoCity, rooms, hasCrops, open, publisher }: { c:
   </>
 }
 
-function Price({ c, detail }: { c: Card; detail: Detail | null }) {
+function Price({ c, detail, priced }: { c: Card; detail: Detail | null; priced: boolean }) {
   const e = modelEstimate(c)
   const ppsf = c.facts.sqft && c.price ? c.price / c.facts.sqft : null
+  const more = (ppsf && c.sold?.ppsf12 && e?.kind !== 'condo') || c.lastSale || detail?.record?.assessed || detail?.comps?.length
   return <>
-    <Section title="Estimate">{e ? <Breakdown c={c} e={e} max={8} panel />
-      : <p className="muted">No estimate{c.noEstimate ? `: ${c.noEstimate.charAt(0).toLowerCase()}${c.noEstimate.slice(1)}` : ''}</p>}</Section>
+    {(e || priced) && <Section title="Estimate">{e ? <Breakdown c={c} e={e} max={8} panel />
+      : <p className="muted">No estimate{c.noEstimate ? `: ${c.noEstimate.charAt(0).toLowerCase()}${c.noEstimate.slice(1)}` : ''}</p>}</Section>}
+    {!e && !priced && !more && <p className="muted">Asking {c.price ? money(c.price) : 'not given'}{ppsf ? ` · $${Math.round(ppsf)}/sq ft` : ''}</p>}
     {ppsf && c.sold?.ppsf12 && e?.kind !== 'condo' && <Section title="$/sq ft">   {/* sold $/sq ft is houses only */}
       <Pair rows={[{ label: 'Asking', value: ppsf, text: `$${Math.round(ppsf)}`, asking: true },
         { label: 'Sold here', value: c.sold.ppsf12, text: `$${c.sold.ppsf12}` }]} /></Section>}
@@ -259,18 +264,24 @@ function AreaTab({ c, area, areas, city, tier, ramp, cityGrowth }: { c: Card; ar
     { label: 'Growth, 1 yr', value: g1 == null ? 'N/A' : pct(g1), muted: g1 == null, why: g1 == null ? whyThin(area, 'change1y') ?? 'Too few sales to tell' : undefined, bar: { v: g1 ?? null, c: cityGrowth, lo: -m, hi: m }, tip: { area: pct(g1), city: cityGrowth == null ? null : pct(cityGrowth), better: 'up' } },
     { label: 'Rent / mo', value: area.rent == null ? rentValue(area) : usd(area.rent),
       muted: rentMuted(area), title: area.rent == null ? undefined : rentLines(area, cx).join('\n') },
-    { label: 'Rent yield', value: area.yield == null ? '–' : `${area.yield.toFixed(1)}%`, bar: level(area.yield, cx.yield, top.yield), title: yieldRange(area) ?? undefined, tip: { area: pc(area.yield) ?? '–', city: pc(cx.yield), better: 'up' } },
-    { label: 'Violent / 1,000', value: area.violentRate?.toFixed(1) ?? 'N/A', sub: area.violentRate == null ? undefined : incidentsWord(area.violentCount, num), muted: area.violentRate == null || !violentGraded(area),
+    ...(yieldOn(cx) ? [{ label: yieldHead(area.yieldYear ? area : cx), value: area.yield == null ? '–' : `${area.yield.toFixed(1)}%`, bar: level(area.yield, cx.yield, top.yield),
+      title: [yieldRange(area), yieldRentLine(area)].filter(Boolean).join('\n') || undefined, tip: { area: pc(area.yield) ?? '–', city: pc(cx.yield), better: 'up' as const } }] : []),
+  ]
+  // incidents: "No open data" where the town publishes none (Alameda County); no violent row where the city has none
+  if (noIncidentData(area)) rows.push({ label: 'Incidents', value: NO_OPEN_DATA, muted: true })
+  else rows.push(...[
+    ...(cx.violentRate == null ? [] : [{ label: 'Violent / 1,000', value: area.violentRate?.toFixed(1) ?? 'N/A', sub: area.violentRate == null ? undefined : incidentsWord(area.violentCount, num), muted: area.violentRate == null || !violentGraded(area),
       why: area.violentRate == null ? whyThin(area, area.violentCount == null ? 'rate' : 'violent') : undefined,
-      bar: level(area.violentRate, cx.violentRate, top.violent), tip: { area: area.violentRate?.toFixed(1) ?? 'N/A', city: cx.violentRate?.toFixed(1) ?? null, better: 'down' } },
+      bar: level(area.violentRate, cx.violentRate, top.violent), tip: { area: area.violentRate?.toFixed(1) ?? 'N/A', city: cx.violentRate?.toFixed(1) ?? null, better: 'down' as const } }]),
     { label: <InfoTip tip={PROPERTY_DEF}>{propertyHead('1,000')}</InfoTip>, value: area.propertyRate?.toFixed(1) ?? 'N/A', sub: area.propertyRate == null ? undefined : incidentsWord(area.propertyCount, num), muted: area.propertyRate == null || !propertyGraded(area),
       why: area.propertyRate == null ? whyThin(area, area.propertyCount == null ? 'rate' : 'property') : undefined,
-      bar: level(area.propertyRate, cx.propertyRate, top.property), tip: { area: area.propertyRate?.toFixed(1) ?? 'N/A', city: cx.propertyRate?.toFixed(1) ?? null, better: 'down' } },
-  ]
+      bar: level(area.propertyRate, cx.propertyRate, top.property), tip: { area: area.propertyRate?.toFixed(1) ?? 'N/A', city: cx.propertyRate?.toFixed(1) ?? null, better: 'down' as const } },
+  ])
   return <>
     <div className="lp-area-head">
       {tier && <span className="f-tier mid" style={tierStyle(tier, ramp)}>{tier}</span>}
       <b>{c.area.name}</b>
+      {zipsBeside(c.area.name, area.zips).length > 0 && <span className="muted lp-zip">ZIP {zipsBeside(c.area.name, area.zips).join(', ')}</span>}
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>
     </div>
     <div className="a-rows">{rows.map((r, i) => <div key={i} className="a-row" title={r.title}>

@@ -20,7 +20,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .listing_analysis import infer_type
-from .live_listings import CITIES as LISTING_CITIES, PROVIDERS, paused_publishers, same_price
+from .listing_sources import publishing
+from .live_listings import CITIES as LISTING_CITIES, PROVIDERS, paused_publishers, public_view, same_price
 
 RECORDS = 60
 UNSEEN_DAYS = 14
@@ -68,6 +69,8 @@ def publisher_status(city, listings, state, now):
     for key, source in PROVIDERS.items():
         if city not in getattr(source, "PATHS", LISTING_CITIES) and key not in read:
             continue
+        if publishing.withheld(key, city):
+            continue   # a public build never shows a source the publish switch withholds here, not even by name
         got = read.get(key) if isinstance(read.get(key), dict) else {}
         rec = records.get(key) if isinstance(records.get(key), dict) else {}
         entry = {"provider": key, "name": _name(key, got.get("source")), "readAt": got.get("asOf") or rec.get("lastSuccessAt"),
@@ -190,7 +193,7 @@ def build(city, listings, state, tags_doc, now):
 def build_for(root, city, now, listings_root=None):
     """The document for one city, or None without a merged listings file."""
     base = Path(listings_root or root) / city
-    listings = _read(base / "listings.json")
+    listings = public_view(_read(base / "listings.json"), city)
     if not isinstance(listings.get("rows"), list):
         return None
     return build(city, listings, _read(base / "harvest-state.json"), _read(Path(root) / city / "listing-tags.json"), now)
