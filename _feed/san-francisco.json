@@ -1,0 +1,497 @@
+{
+ "city": "san-francisco",
+ "kind": "read",
+ "readAt": "2026-12-03T00:28:15+00:00",
+ "runId": "20261203T002153Z",
+ "samples": [
+  {
+   "readAt": "2026-12-03T00:28:15+00:00",
+   "records": [
+    {
+     "address": "355 Buena Vista Av #606W",
+     "date": "2025-02-20",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "355 Buena Vista Av #606W",
+     "date": "2025-02-20",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "301 Mission St #56B",
+     "date": "2025-02-14",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "3024 California St",
+     "date": "2025-02-14",
+     "kind": "Class A",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1826 Eddy St #101",
+     "date": "2025-02-12",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "234 Monterey Bl",
+     "date": "2025-02-12",
+     "kind": "Class D",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "139 Paris St",
+     "date": "2025-02-12",
+     "kind": "Class F",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "488 Folsom St #3601",
+     "date": "2025-01-31",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1401 Gough St",
+     "date": "2025-01-31",
+     "kind": "Class F",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "45 Bartlett St #318",
+     "date": "2025-01-27",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "949 Leavenworth St",
+     "date": "2025-01-23",
+     "kind": "Class F",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "555 4th St #635",
+     "date": "2025-01-21",
+     "kind": "Class LZ",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1150 Lombard St #30",
+     "date": "2025-01-17",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "201 Harrison St #312",
+     "date": "2025-01-14",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "179 20th Av",
+     "date": "2025-01-10",
+     "kind": "Class A",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "88 Townsend St #301",
+     "date": "2025-01-10",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "30 Park St",
+     "date": "2025-01-09",
+     "kind": "Class D",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1947 Oakdale Av #2",
+     "date": "2025-01-06",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1755 Filbert St #5",
+     "date": "2025-01-02",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "73 Stanyan St",
+     "date": "2025-01-02",
+     "kind": "Class D",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1 Bristol Ct #220",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1580625,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "119 Forest Rd #270E",
+     "date": "2024-12-31",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "parcel not on the previous roll",
+     "verdict": "reject"
+    },
+    {
+     "address": "2119 Thomas Av",
+     "date": "2024-12-31",
+     "kind": "Single family",
+     "price": 930000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #326",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1610000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "119 Forest Rd #270C",
+     "date": "2024-12-31",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "parcel not on the previous roll",
+     "verdict": "reject"
+    },
+    {
+     "address": "1666 Grove St",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1150000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "830 Moultrie St",
+     "date": "2024-12-31",
+     "kind": "Single family",
+     "price": 1230000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1370 41st Av",
+     "date": "2024-12-31",
+     "kind": "Single family",
+     "price": 1600000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #519",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 783125,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #421",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1575125,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #203",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 786000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "932 Church St #1",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 785000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #501",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 2400000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #110",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1430000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "333 1st St #N503",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 748000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "300 Ivy St #314",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1325000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #410",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 2110000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #316",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 3080000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #109",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1010000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "119 Forest Rd #270A",
+     "date": "2024-12-31",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "parcel not on the previous roll",
+     "verdict": "reject"
+    },
+    {
+     "address": "3620 Cesar Chavez St #301",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 970000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "52 Innes Ct #403",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 849800,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1470 De Haro St",
+     "date": "2024-12-31",
+     "kind": "Single family",
+     "price": 1510000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "140 South Van Ness Av #411",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 585000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1452 Bush St #17",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1000000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "860 Green St",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 1002500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #503",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 3503000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #408",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 2268125,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Bristol Ct #301",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 2300000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2410 Pacific Av #3",
+     "date": "2024-12-31",
+     "kind": "Condo",
+     "price": 905000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "300 Ivy St #314",
+     "date": "2024-12-31",
+     "kind": "Class Z",
+     "price": null,
+     "reason": "sale date later than the roll (sale year unknown)",
+     "verdict": "reject"
+    },
+    {
+     "address": "124 Avocet Wy",
+     "date": "2024-12-30",
+     "kind": "Condo",
+     "price": 800000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "275 Upland Dr",
+     "date": "2024-12-30",
+     "kind": "Single family",
+     "price": 2000000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1490 45th Av",
+     "date": "2024-12-30",
+     "kind": "Single family",
+     "price": 1475000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "475 Munich St",
+     "date": "2024-12-30",
+     "kind": "Single family",
+     "price": 1000000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "279 Topeka Av",
+     "date": "2024-12-30",
+     "kind": "Single family",
+     "price": 1050000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1380 Greenwich St #404",
+     "date": "2024-12-30",
+     "kind": "Condo",
+     "price": 915000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "488 Folsom St #5602",
+     "date": "2024-12-30",
+     "kind": "Condo",
+     "price": 11250000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3342 Broderick St",
+     "date": "2024-12-30",
+     "kind": "Multi-family",
+     "price": 3400000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1 Hawthorne St #11C",
+     "date": "2024-12-30",
+     "kind": "Condo",
+     "price": 1135000,
+     "reason": null,
+     "verdict": "keep"
+    }
+   ],
+   "source": "Assessor tax rolls (sale prices inferred)"
+  }
+ ],
+ "sources": [
+  "Assessor tax rolls (sale prices inferred)"
+ ]
+}

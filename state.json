@@ -1,4 +1,179 @@
 {
+ "alameda": {
+  "attention_month": "2026-10",
+  "attention_version": "\"27996741276caae6182fa7a17d6cc2c6-22\"",
+  "backfilled": true,
+  "census_rents_checked": "2026-12-03",
+  "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
+  "census_rents_year": 2024,
+  "crime_change_through": "2026-08",
+  "crime_through": "2026-08",
+  "last_pull": {
+   "Ownership transfer list (recorded prices)": {
+    "date": "2026-12-03",
+    "fetched": 24727,
+    "kept": 22961,
+    "rejected": {
+     "nominal price (under $10,000)": 7,
+     "not a home (use code)": 1759
+    }
+   },
+   "Secured tax rolls (earlier prices inferred)": {
+    "date": "2026-12-03",
+    "fetched": 239536,
+    "kept": 105697,
+    "rejected": {
+     "document covers several parcels": 5162,
+     "parcel not on the previous roll": 1468,
+     "sold more than once in the year": 3815,
+     "transfer with no new value (not reassessed: not a sale)": 123394
+    }
+   }
+  },
+  "listings_month": "2026-10",
+  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "roll_latest": 2026,
+  "rolls": {
+   "2020": {
+    "byType": {
+     "Condo": 3245,
+     "Multi-family": 949,
+     "Single family": 12187
+    },
+    "edited": 1660416309697,
+    "factor": 1.02,
+    "left": {
+     "document covers several parcels": 825,
+     "parcel not on the previous roll": 189,
+     "sold more than once in the year": 766,
+     "transfer with no new value (not reassessed: not a sale)": 17607
+    },
+    "prevEdited": 1660335103958,
+    "removed": 0,
+    "sales": 16381,
+    "transfers": 35768
+   },
+   "2021": {
+    "byType": {
+     "Condo": 3299,
+     "Multi-family": 828,
+     "Single family": 11752
+    },
+    "edited": 1793987261132,
+    "factor": 1.01036,
+    "left": {
+     "document covers several parcels": 594,
+     "parcel not on the previous roll": 233,
+     "sold more than once in the year": 476,
+     "transfer with no new value (not reassessed: not a sale)": 23015
+    },
+    "prevEdited": 1660416309697,
+    "removed": 0,
+    "sales": 15879,
+    "transfers": 40197
+   },
+   "2022": {
+    "byType": {
+     "Condo": 4457,
+     "Multi-family": 1325,
+     "Single family": 14439
+    },
+    "edited": 1793987058403,
+    "factor": 1.02,
+    "left": {
+     "document covers several parcels": 1031,
+     "parcel not on the previous roll": 286,
+     "sold more than once in the year": 401,
+     "transfer with no new value (not reassessed: not a sale)": 26247
+    },
+    "prevEdited": 1793987261132,
+    "removed": 0,
+    "sales": 20221,
+    "transfers": 48186
+   },
+   "2023": {
+    "byType": {
+     "Condo": 3430,
+     "Multi-family": 1129,
+     "Single family": 11419
+    },
+    "edited": 1727987162830,
+    "factor": 1.02,
+    "left": {
+     "document covers several parcels": 802,
+     "parcel not on the previous roll": 250,
+     "sold more than once in the year": 593,
+     "transfer with no new value (not reassessed: not a sale)": 15823
+    },
+    "prevEdited": 1793987058403,
+    "removed": 0,
+    "sales": 15978,
+    "transfers": 33446
+   },
+   "2024": {
+    "byType": {
+     "Condo": 2470,
+     "Multi-family": 887,
+     "Single family": 8679
+    },
+    "edited": 1727994738256,
+    "factor": 1.02,
+    "left": {
+     "document covers several parcels": 449,
+     "parcel not on the previous roll": 212,
+     "sold more than once in the year": 412,
+     "transfer with no new value (not reassessed: not a sale)": 13213
+    },
+    "prevEdited": 1727987162830,
+    "removed": 0,
+    "sales": 12036,
+    "transfers": 26322
+   },
+   "2025": {
+    "byType": {
+     "Condo": 2414,
+     "Multi-family": 908,
+     "Single family": 9133
+    },
+    "edited": 1751919858066,
+    "factor": 1.02,
+    "left": {
+     "document covers several parcels": 670,
+     "parcel not on the previous roll": 187,
+     "sold more than once in the year": 703,
+     "transfer with no new value (not reassessed: not a sale)": 13703
+    },
+    "prevEdited": 1727994738256,
+    "removed": 0,
+    "sales": 12455,
+    "transfers": 27718
+   },
+   "2026": {
+    "byType": {
+     "Condo": 2266,
+     "Multi-family": 1010,
+     "Single family": 9471
+    },
+    "edited": 1794948363072,
+    "factor": 1.02,
+    "left": {
+     "document covers several parcels": 791,
+     "parcel not on the previous roll": 111,
+     "sold more than once in the year": 464,
+     "transfer with no new value (not reassessed: not a sale)": 13786
+    },
+    "prevEdited": 1751919858066,
+    "removed": 0,
+    "sales": 12747,
+    "transfers": 27899
+   }
+  },
+  "safmr_checked": "2026-12-03",
+  "safmr_year": "2027",
+  "transfers_edited": 1793909008712,
+  "transfers_first": "2024-04-01",
+  "transfers_last": "2026-03-31"
+ },
  "chicago": {
   "attention_month": "2026-10",
   "attention_version": "\"27996741276caae6182fa7a17d6cc2c6-22\"",
@@ -137,6 +312,195 @@
   "listings_month": "2026-10",
   "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
   "safmr_checked": "2026-11-24",
+  "safmr_year": "2027"
+ },
+ "san-francisco": {
+  "attention_month": "2026-10",
+  "attention_version": "\"27996741276caae6182fa7a17d6cc2c6-22\"",
+  "backfilled": true,
+  "census_rents_checked": "2026-12-03",
+  "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
+  "census_rents_year": 2024,
+  "crime_change_through": "2026-10",
+  "crime_through": "2026-11",
+  "last_pull": {
+   "Assessor tax rolls (sale prices inferred)": {
+    "date": "2026-12-03",
+    "fetched": 91905,
+    "kept": 31797,
+    "rejected": {
+     "nominal price (under $10,000)": 1,
+     "parcel not on the previous roll": 706,
+     "sale date later than the roll (sale year unknown)": 652,
+     "sale date with no new value (not reassessed)": 1097,
+     "sold more than once in the year": 25,
+     "value changed with no sale that year (reassessment, new building, appeal)": 57627
+    }
+   }
+  },
+  "listings_month": "2026-10",
+  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "newer_roll": {
+   "basedOn": 2025,
+   "error": null,
+   "factor": 1.02002,
+   "join": {
+    "DataSF homes": 174083,
+    "DataSF homes not on the file": 45,
+    "joined": 174038,
+    "residential": 187391,
+    "residential, not a DataSF home": 13400,
+    "type differs": 198
+   },
+   "lienYear": 2026,
+   "pending": {
+    "2025": 2289,
+    "2026": 2021
+   },
+   "pendingTotal": 4310,
+   "priced": 322,
+   "resetShare": 12.3,
+   "stamp": "\"44bd4334e9021539f8ae17288e6cb49a-5\"",
+   "url": "https://media.api.sf.gov/documents/2026.09.15_SF_ASR_Secured_Roll_Data_2026-2027.xlsx"
+  },
+  "provisional_year": 2024,
+  "roll_as_of": "2026-06-26",
+  "roll_latest": 2025,
+  "rolls": {
+   "2020": {
+    "byType": {
+     "Condo": 2824,
+     "Multi-family": 479,
+     "Single family": 2339
+    },
+    "datesAfterLien": 976,
+    "factor": 1.02,
+    "left": {
+     "parcel not on the previous roll": 160,
+     "sale date later than the roll (sale year unknown)": 114,
+     "sale date with no new value (not reassessed)": 37,
+     "value changed with no sale that year (reassessment, new building, appeal)": 5393
+    },
+    "parcels": 171821,
+    "sales": 5642
+   },
+   "2021": {
+    "byType": {
+     "Condo": 2516,
+     "Multi-family": 366,
+     "Single family": 2316
+    },
+    "datesAfterLien": 265,
+    "factor": 1.01036,
+    "late": {
+     "dateAndValue": 5,
+     "saleYear": 2019,
+     "value": 9
+    },
+    "left": {
+     "parcel not on the previous roll": 141,
+     "sale date later than the roll (sale year unknown)": 36,
+     "sale date with no new value (not reassessed)": 45,
+     "sold more than once in the year": 16,
+     "value changed with no sale that year (reassessment, new building, appeal)": 10036
+    },
+    "parcels": 172654,
+    "sales": 5198
+   },
+   "2022": {
+    "byType": {
+     "Condo": 3951,
+     "Multi-family": 646,
+     "Single family": 2921
+    },
+    "datesAfterLien": 178,
+    "factor": 1.02,
+    "late": {
+     "dateAndValue": 36,
+     "saleYear": 2020,
+     "value": 7
+    },
+    "left": {
+     "parcel not on the previous roll": 212,
+     "sale date later than the roll (sale year unknown)": 26,
+     "sale date with no new value (not reassessed)": 245,
+     "sold more than once in the year": 5,
+     "value changed with no sale that year (reassessment, new building, appeal)": 10342
+    },
+    "parcels": 172980,
+    "sales": 7518
+   },
+   "2023": {
+    "byType": {
+     "Condo": 2550,
+     "Multi-family": 439,
+     "Single family": 2141
+    },
+    "datesAfterLien": 72,
+    "factor": 1.02,
+    "late": {
+     "dateAndValue": 275,
+     "saleYear": 2021,
+     "value": 198
+    },
+    "left": {
+     "parcel not on the previous roll": 72,
+     "sale date later than the roll (sale year unknown)": 12,
+     "sale date with no new value (not reassessed)": 135,
+     "sold more than once in the year": 3,
+     "value changed with no sale that year (reassessment, new building, appeal)": 10315
+    },
+    "parcels": 173665,
+    "sales": 5130
+   },
+   "2024": {
+    "byType": {
+     "Condo": 1737,
+     "Multi-family": 254,
+     "Single family": 1401
+    },
+    "datesAfterLien": 3578,
+    "factor": 1.02,
+    "late": {
+     "dateAndValue": 638,
+     "saleYear": 2022,
+     "value": 93
+    },
+    "left": {
+     "parcel not on the previous roll": 96,
+     "sale date later than the roll (sale year unknown)": 448,
+     "sale date with no new value (not reassessed)": 474,
+     "sold more than once in the year": 1,
+     "value changed with no sale that year (reassessment, new building, appeal)": 10855
+    },
+    "parcels": 174042,
+    "sales": 3392
+   },
+   "2025": {
+    "byType": {
+     "Condo": 1840,
+     "Multi-family": 137,
+     "Single family": 1369
+    },
+    "datesAfterLien": 206,
+    "factor": 1.02,
+    "late": {
+     "dateAndValue": 1,
+     "saleYear": 2023,
+     "value": 309
+    },
+    "left": {
+     "parcel not on the previous roll": 25,
+     "sale date later than the roll (sale year unknown)": 16,
+     "sale date with no new value (not reassessed)": 161,
+     "value changed with no sale that year (reassessment, new building, appeal)": 10686
+    },
+    "parcels": 174083,
+    "sales": 3346
+   }
+  },
+  "rolls_updated_at": 1782514236,
+  "safmr_checked": "2026-12-03",
   "safmr_year": "2027"
  }
 }

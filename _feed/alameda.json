@@ -1,0 +1,984 @@
+{
+ "city": "alameda",
+ "kind": "read",
+ "readAt": "2026-12-03T02:15:21+00:00",
+ "runId": "20261203T015833Z",
+ "samples": [
+  {
+   "readAt": "2026-12-03T02:00:16+00:00",
+   "records": [
+    {
+     "address": "868 Berryessa Ct",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1105000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5937 Northfront Rd",
+     "date": "2026-03-31",
+     "kind": "Use 4400",
+     "price": 1800000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "750 Catalina Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 930000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2425 French Oak Pl",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 2500000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6382 Dove Ave",
+     "date": "2026-03-31",
+     "kind": "Condo",
+     "price": 1260000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2027 Calle Ricardo",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 2200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "8133 Via Zapata",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1685000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6914 Mansfield Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1100000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3841 Vineyard Ave #18",
+     "date": "2026-03-31",
+     "kind": "Condo",
+     "price": 425000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "36302 Tunbridge Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 2375000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6252 Bennington Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1275000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "Croak Rd",
+     "date": "2026-03-31",
+     "kind": "Use 0800",
+     "price": 1839000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "Croak Rd",
+     "date": "2026-03-31",
+     "kind": "Use 0800",
+     "price": 1877000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4030 Quinn Rd",
+     "date": "2026-03-31",
+     "kind": "Use 0800",
+     "price": 2400000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "Croak Rd",
+     "date": "2026-03-31",
+     "kind": "Use 0800",
+     "price": 2646500,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "Old Glory Dr",
+     "date": "2026-03-31",
+     "kind": "Use 7000",
+     "price": 765000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "730 29th St #107",
+     "date": "2026-03-31",
+     "kind": "Use 7301",
+     "price": 395000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "5143 Saddle Brook Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1816500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "20289 Meadowlark Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1750000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "20111 Westridge Ct",
+     "date": "2026-03-31",
+     "kind": "Condo",
+     "price": 719000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "15018 Edgemoor St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 788000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "15089 Thoits St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 760000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "29212 Mission Blvd",
+     "date": "2026-03-31",
+     "kind": "Use 7000",
+     "price": 853000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "542 White Fir Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 775000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "976 Collier Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "321 Central Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1110000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "416 Lincoln Ave",
+     "date": "2026-03-31",
+     "kind": "Multi-family",
+     "price": 800000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "16 Killarney Pl",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 4875000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1149 Rosewood Way",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 989000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1201 Pine St #322",
+     "date": "2026-03-31",
+     "kind": "Condo",
+     "price": 460000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "879 Wood St",
+     "date": "2026-03-31",
+     "kind": "Multi-family",
+     "price": 710000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1564 Sacramento St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1170000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3868 Fiano Cmn",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1128000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3327 Trafalgar Rd",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1850000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "38940 Cherry Ct",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1150000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3312 Howard Cmn",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 689000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1546 Oakland Ave",
+     "date": "2026-03-31",
+     "kind": "Multi-family",
+     "price": 2150000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "15 Mesa Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 3650000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "11 Parkside Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 2400000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1007 47th St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 730000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "29 Live Oak Rd",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 2400000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "74 Beechwood Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 3500000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6356 Broadway Ter",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 2400000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4262 Las Feliz Ct",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 594000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4161 Sunflower Ct",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1075000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4701 Michelle Way",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1500000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "261 Silverado Ct",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1450000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "11023 Cameron Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 875000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "32368 Derby St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1489000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "32252 Coronation Dr",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1600000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1417 102nd Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 325000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1941 101st Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 512000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1803 98th Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 300000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "25525 Southwick Dr #110",
+     "date": "2026-03-31",
+     "kind": "Condo",
+     "price": 450000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "22592 Yolo St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 600000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "22964 Alice St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 673000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2886 Grove Way",
+     "date": "2026-03-31",
+     "kind": "Use 4100",
+     "price": 2372000,
+     "reason": "not a home (use code)",
+     "verdict": "reject"
+    },
+    {
+     "address": "16826 Bar Ave",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 925000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1427 65th Ave",
+     "date": "2026-03-31",
+     "kind": "Multi-family",
+     "price": 450000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5401 Leona St",
+     "date": "2026-03-31",
+     "kind": "Single family",
+     "price": 1200000,
+     "reason": null,
+     "verdict": "keep"
+    }
+   ],
+   "source": "Ownership transfer list (recorded prices)"
+  },
+  {
+   "readAt": "2026-12-03T02:15:21+00:00",
+   "records": [
+    {
+     "address": "3239 Bolla Ct",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "865 Piemonte Dr",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "6315 Clubhouse Dr",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 3850000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4832 Knox Gate Ct",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1680000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "789 E Angela St",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1525000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3731 Fairlands Dr",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "7506 Amarillo Rd",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1520000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "7626 Arbor Creek Cir",
+     "date": "2025-12-31",
+     "kind": "Use 7305",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1771 Wren St",
+     "date": "2025-12-31",
+     "kind": "Use 1800",
+     "price": null,
+     "reason": "parcel not on the previous roll",
+     "verdict": "reject"
+    },
+    {
+     "address": "Croak Rd",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1780200,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "Croak Rd",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1693500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5656 Snowflake Cmn",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 673000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "39580 Eric St",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1420000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "42795 Deauville Park Ct",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 2150000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5035 Yellowstone Park Dr",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2359 Lockwood Ave",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "37899 Niles Blvd",
+     "date": "2025-12-31",
+     "kind": "Use 7305",
+     "price": null,
+     "reason": "parcel not on the previous roll",
+     "verdict": "reject"
+    },
+    {
+     "address": "38780 Tyson Ln #305C",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 465000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "38697 Huntington Cir",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 665800,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3443 Pepperwood Ter #102",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 355000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3468 Surry Pl",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4228 Patricia St",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "36518 Bosworth Ct",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "30930 Vallejo St",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2672 Great Arbor Way #46",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 545000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "28498 Dickens Ave",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 730000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2415 Hibiscus Dr",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "670 Laurette Pl",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2699 Live Oak Ter",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "20649 Agnes Ln",
+     "date": "2025-12-31",
+     "kind": "Use 2200",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "179 Loma Verde Dr",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 579000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "635 Orange Way",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "552 Ruth Way",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 875000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5364 Iris Way",
+     "date": "2025-12-31",
+     "kind": "Use 1800",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "198 Ganesha Cmn",
+     "date": "2025-12-31",
+     "kind": "Use 7305",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1121 N P St",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 810000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1153 Sherry Way",
+     "date": "2025-12-31",
+     "kind": "Multi-family",
+     "price": 2200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4207 Gem Ave",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "21067 Story St",
+     "date": "2025-12-31",
+     "kind": "Use 7305",
+     "price": null,
+     "reason": "parcel not on the previous roll",
+     "verdict": "reject"
+    },
+    {
+     "address": "2592 Miramar Ave",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 768000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "16608 Kildare Rd",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2646 Benedict Dr",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "14880 Wake Ave",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 475000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1255 Primrose Dr",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 648000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "331 Caliente Cir",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 485000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "14700 Acacia St",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 900000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2038 Evergreen Ave",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "400 Maud Ave",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "238 Ansel Ave",
+     "date": "2025-12-31",
+     "kind": "Use 1800",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "25 Cotella Ct",
+     "date": "2025-12-31",
+     "kind": "Use 1800",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "272 Mcdonnel Rd",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1650000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1321 Webster St #D303",
+     "date": "2025-12-31",
+     "kind": "Condo",
+     "price": 405000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2804 Otis Dr",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 868000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1812 San Antonio Ave",
+     "date": "2025-12-31",
+     "kind": "Multi-family",
+     "price": 1300000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2517 Cedar St",
+     "date": "2025-12-31",
+     "kind": "Multi-family",
+     "price": 900000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1601 Arch St",
+     "date": "2025-12-31",
+     "kind": "Use 1100",
+     "price": null,
+     "reason": "transfer with no new value (not reassessed: not a sale)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1623 Derby St",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 518884,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2934 Avalon Ave",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 5534203,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3030 Dohr St",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1150000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3047 Halcyon Ct",
+     "date": "2025-12-31",
+     "kind": "Single family",
+     "price": 1425000,
+     "reason": null,
+     "verdict": "keep"
+    }
+   ],
+   "source": "Secured tax rolls (earlier prices inferred)"
+  }
+ ],
+ "sources": [
+  "Ownership transfer list (recorded prices)",
+  "Secured tax rolls (earlier prices inferred)"
+ ]
+}
