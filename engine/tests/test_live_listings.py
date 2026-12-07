@@ -44,16 +44,10 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(row["date"], "2026-11-23")
         self.assertEqual(trulia.detail(page, row["url"]), {"description": "An enclosed porch.", "photos": [img]})
 
-    def test_trulia_rent_mode(self):
-        home = {"url": "/home/123", "location": {"streetAddress": "123 Main", "fullLocation": "123 Main, Chicago, IL",
-                                                  "stateCode": "IL"},
-                "price": {"currencyCode": "USD", "price": 2500},
-                "activeForRentListing": {"dateListed": "2026-11-24T01:10:00Z"},
-                "currentStatus": {"isActiveForRent": True}, "media": {"photos": []}}
-        page = state("__NEXT_DATA__", {"props": {"searchData": {"homes": [home]}}})
-        row, = trulia.search(page, "chicago", self.zone, "rent")
-        self.assertEqual((row["price"], row["date"]), (2500, "2026-11-23"))
-        self.assertEqual(trulia.search_url("chicago", 2, "rent"), trulia.HOST + "/for_rent/Chicago,IL/2_p/")
+    def test_trulia_rentals_are_not_harvested(self):
+        self.assertNotIn("rent", trulia.MODES)
+        self.assertNotIn("rent", feed.MODES)
+        self.assertEqual(feed.eligible("philadelphia", "rent"), [])
 
     def test_trulia_sold_mode_marks_the_date_unknown(self):
         home = {"url": "/home/123", "location": {"streetAddress": "123 Main", "fullLocation": "123 Main, Chicago, IL",
@@ -571,7 +565,7 @@ class ApiAndModeTests(unittest.TestCase):
     now = datetime(2026, 11, 24, 16, tzinfo=timezone.utc)
 
     def test_scheduled_modes(self):
-        for hour, mode in ((0, "for_sale"), (12, "for_sale"), (16, "sold"), (20, "rent"), (3, "for_sale")):
+        for hour, mode in ((0, "for_sale"), (12, "for_sale"), (16, "sold"), (20, "for_sale"), (3, "for_sale")):
             self.assertEqual(feed.scheduled_mode(self.now.replace(hour=hour)), mode)
 
     def test_api_rows_are_read_through_the_session(self):

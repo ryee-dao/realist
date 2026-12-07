@@ -187,7 +187,7 @@
 
 /* the watchlist (lib/areaPick.ts): stars on tier chips, table rows and the area card; a bar to New listings */
 .f-chip-pair { display: inline-flex; max-width: 100%; min-width: 0; }
-.f-chip-pair .f-chip { border-radius: 0 5px 5px 0; min-width: 0; }
+.f-chip-pair .f-chip { border-radius: 0 5px 5px 0; min-width: 0; white-space: normal; text-align: left; }   /* a name longer than the row wraps, not cut */
 .f-chip-star { flex: none; width: 24px; border: 1px solid var(--line); border-right: 0; border-radius: 5px 0 0 5px; background: var(--surface-2); color: var(--muted); font-size: 13px; line-height: 1; padding: 0; }
 .f-chip-star:hover { color: var(--warn); border-color: var(--line-strong); }
 .f-chip-pair.watched .f-chip-star { color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--surface-2)); border-color: var(--warn); }
@@ -222,3 +222,11 @@
 .da-table .da-groups th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: none; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
 .da-table .da-then, .da-table .da-first { border-left: 2px solid var(--line-strong); }
 .da-table .da-then { color: var(--muted); }
+/* the map-colour picker may shrink to the card and wrap its buttons (seven of them do not fit a phone on one line) */
+.dated-areas .card-head .segmented { flex: 0 1 auto; max-width: 100%; }
+/* phones: this table has no star or rank column, so only the name is pinned, at a width that shows it */
+@media (max-width: 560px) {
+  .f-table table.data.da-table th:nth-child(-n+3), .f-table table.data.da-table td:nth-child(-n+3) { position: static; width: auto; min-width: 0; max-width: none; box-shadow: none; }
+  .f-table table.data.da-table tr:not(.da-groups) th:first-child, .f-table table.data.da-table td:first-child { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 132px; min-width: 132px; max-width: 132px; box-shadow: inset -1px 0 0 var(--line); }
+  .f-table table.data.da-table tr.sel td:first-child { background: var(--brand-soft); }
+}

@@ -15,7 +15,7 @@ on:
   push:
     branches: [main]
     paths: ["engine/**", "web/**", ".github/workflows/pipeline.yml"]
-  # After each listings harvest (four a day) and each photo tagging run the site is rebuilt, so new homes and their
+  # After each listings harvest (three a day) and each photo tagging run the site is rebuilt, so new homes and their
   # photo findings show up the same day. These runs do not contact the cities' record systems again: they rebuild
   # from the stored records (see the harvest step).
   workflow_run:
@@ -232,8 +232,9 @@ jobs:
             done
           fi
 
-      # Which listing sources are running, down or paused (engine/source_status.py), for the Data Engine page: from
-      # every city's harvest state (for sale, sold, rentals) and, while the rental watch is on, its health summary.
+      # Which listing sources are running, down or paused (engine/source_status.py), for the check-listing-sources job
+      # (the site no longer shows it; the file is still served at data/listing-sources.json): from
+      # every city's harvest state (for sale, sold) and, while the rental watch is on, its health summary (rentals).
       # Sources appear only as keyed codes; a file that would name one or hold a link is not written or is removed.
       # Each down source is marked `new` unless the file the live site serves right now (fetched here, before this
       # build deploys) already had it down; the check-listing-sources job flags only new ones. If the live file cannot
@@ -331,8 +332,7 @@ jobs:
 
   # After the site is live: a red annotation and a red run when a listing source has NEWLY gone down since the
   # previous deploy (keyed code, kind, since when, why). A source that stays down is a yellow warning on later runs
-  # and does not fail them; the Data Engine page keeps it red until it recovers. The site has already deployed and
-  # the harvests carry on; this only flags it. An unreadable status file is a warning, not a failure.
+  # and does not fail them. The site has already deployed and the harvests carry on; this only flags it. An unreadable status file is a warning, not a failure.
   check-listing-sources:
     needs: deploy
     runs-on: ubuntu-latest

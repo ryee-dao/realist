@@ -40,10 +40,13 @@ PROVIDERS = {"movoto": movoto, "weichert": weichert, "coldwell_banker": coldwell
 PAUSED = {"trulia": "answered HTTP 403 to every search page in November 2026"}
 PAGE_LIMIT = 8
 PROPERTY_LIMIT = 16
-MODES = ("for_sale", "sold", "rent")
-# The four scheduled harvests rotate the data type as well as the publisher. A source that has not grown a mode
+MODES = ("for_sale", "sold")
+# Retired harvest modes: their old harvest-state slots ("<key>:rent") are dropped on load, so a retired job never
+# shows as down or carries a cool-down into another reader. Rentals are read by the rental watch (engine.listing_watch).
+RETIRED_MODES = ("rent",)
+# The three scheduled harvests rotate the data type as well as the publisher. A source that has not grown a mode
 # yet simply keeps serving for_sale, so the schedule never goes empty.
-MODE_BY_HOUR = {0: "for_sale", 12: "for_sale", 16: "sold", 20: "rent"}
+MODE_BY_HOUR = {0: "for_sale", 12: "for_sale", 16: "sold"}
 WINDOW_DAYS = 7
 KEEP_DAYS = 180     # the merged file keeps a home until its list date is this old (or a publisher says it is off the market)
 SLIM_DAYS = 30      # past this age a kept home drops its photo URLs and per-publisher copies of the description
@@ -71,7 +74,7 @@ def source_modes(source):
 
 
 def scheduled_mode(now):
-    """The data type for this run: for-sale twice a day, then sold and rentals."""
+    """The data type for this run: for-sale twice a day, then sold."""
     return MODE_BY_HOUR.get(now.astimezone(timezone.utc).hour, "for_sale")
 
 
@@ -391,12 +394,22 @@ def eligible(city, mode="for_sale"):
 
 
 def publisher_slot(key, mode):
-    """Per job, per site: for-sale keeps the historical key, sold/rent get their own cooldown record."""
+    """Per job, per site: for-sale keeps the historical key, sold gets its own cooldown record."""
     return key if mode == "for_sale" else f"{key}:{mode}"
 
 
 def publisher_record(publishers, key, mode):
     return publishers.get(publisher_slot(key, mode)) or {}
+
+
+def retired_slot(slot):
+    """True for a harvest-state slot of a retired mode ("trulia:rent")."""
+    return slot.partition(":")[2] in RETIRED_MODES
+
+
+def drop_retired(publishers):
+    """The harvest-state publishers without slots of retired modes (old caches still hold them)."""
+    return {slot: record for slot, record in publishers.items() if not retired_slot(slot)}
 
 
 def rotation(city, publishers, now, requested=None, mode="for_sale"):
@@ -843,7 +856,7 @@ def merge_city(root, city, now, inactive=(), mode="for_sale"):
     earliest = (datetime.fromisoformat(today) - timedelta(days=KEEP_DAYS)).date().isoformat()
     slim_before = (datetime.fromisoformat(today) - timedelta(days=SLIM_DAYS)).date().isoformat()
     name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
-    output = "listings.json" if mode == "for_sale" else ("rentals.json" if mode == "rent" else "sold-listings.json")
+    output = "listings.json" if mode == "for_sale" else "sold-listings.json"
     previous = read_snapshot(root / city / output)
     off = {u: d for u, d in (previous.get("offMarket") or {}).items() if isinstance(d, str) and d >= earliest}
     off.update({u: today for u in inactive})
@@ -1149,7 +1162,7 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
     mode = resolve_mode(city, mode, store)
     name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
     target, state_path = root / city / name, root / city / "harvest-state.json"
-    publishers = read_snapshot(state_path).get("publishers") or {}
+    publishers = drop_retired(read_snapshot(state_path).get("publishers") or {})
     if watch is not None:   # a refusal the rental reader saw at a host pauses the for-sale reads of that host too
         for key, until in watch.host_cooldowns(now).items():
             for slot in {publisher_slot(key, m) for m in MODES}:
@@ -1178,7 +1191,7 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
     write_snapshot(target, {**snapshot, "attention": notes})
     write_snapshot(state_path, {"updatedAt": now.isoformat(), "publishers": publishers, "attention": notes})
     merged = merge_city(root, city, now, inactive, mode)
-    output = "listings.json" if mode == "for_sale" else ("rentals.json" if mode == "rent" else "sold-listings.json")
+    output = "listings.json" if mode == "for_sale" else "sold-listings.json"
     write_snapshot(root / city / output, merged)
     for note in notes:
         prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "attention: "
@@ -1289,7 +1302,7 @@ if __name__ == "__main__":
     parser.add_argument("--city", choices=CITIES)
     parser.add_argument("--source", choices=PROVIDERS, help="read this publisher now, ignoring the rotation and cool-downs")
     parser.add_argument("--mode", choices=MODES + ("auto",), default="for_sale",
-                        help="data type to read; auto follows the four-a-day schedule (for_sale, for_sale, sold, rent)")
+                        help="data type to read; auto follows the three-a-day schedule (for_sale, for_sale, sold)")
     parser.add_argument("--capture", choices=PROVIDERS, metavar="PROVIDER",
                         help="open the publisher's search page and record its XHR/fetch calls for building an adapter")
     parser.add_argument("--capture-out", type=Path, default=Path("capture"), help="directory for --capture output")
@@ -1365,8 +1378,8 @@ if __name__ == "__main__":
     def safe_city(city):
         # One city's fault is logged and fails the run (so it shows red), but the other cities, the watch segment and
         # the cards are still written.
-        # A listing source that refused or failed is not a fault: it is recorded in harvest-state.json, shown on the
-        # Data Engine page (engine/source_status.py) and flagged by the Data pipeline after it deploys. Failing this
+        # A listing source that refused or failed is not a fault: it is recorded in harvest-state.json, summed up in
+        # listing-sources.json (engine/source_status.py) and flagged by the Data pipeline after it deploys. Failing this
         # run for it would also stop that site rebuild (it only follows a successful harvest). A run asked to read
         # one named source (--source) still fails when that source gave nothing fresh.
         try:

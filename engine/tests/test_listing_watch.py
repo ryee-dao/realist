@@ -19,7 +19,7 @@ from urllib.error import HTTPError
 
 from engine import listing_watch as lw
 from engine import live_listings as feed
-from engine.listing_sources import coldwell_banker, compass, human, ocf, pages, remax, zillow
+from engine.listing_sources import coldwell_banker, compass, human, ocf, pages, remax, trulia, zillow
 from engine.listing_sources.pages import Blocked, Page
 
 REPO = Path(__file__).resolve().parents[2]
@@ -432,7 +432,7 @@ class ReaderTests(WatchCase):
     def test_reader_supports_plain_http_and_browser_sources(self):
         self.assertIs(lw.watch_source.__defaults__[0], pages.fetch)
         self.assertEqual(set(lw.watch_sources(CITY, "rent")),
-                         {"coldwell_banker", "ocf", "compass", "remax", "zillow"})
+                         {"coldwell_banker", "ocf", "compass", "remax", "trulia", "zillow"})
         self.assertNotIn("ocf", feed.PROVIDERS)   # watch-only: the for-sale harvester never reads it
         self.assertNotIn("rent", coldwell_banker.__dict__.get("MODES", ("for_sale",)))   # the harvester never reads it
         self.assertTrue(compass.WATCH["rent"]["sample"])
@@ -509,6 +509,133 @@ class RentalAdapterTests(unittest.TestCase):
             coldwell_banker.watch_page(page, CITY, MODE)
 
 
+# ---- the sampled Trulia rental read, on hand-made page data (invented homes, no publisher content) -----------------
+
+def trulia_card(n, **over):
+    card = {"url": f"/home/{100 + n}-example-st-philadelphia-pa-19103--{9000 + n}",
+            "location": {"streetAddress": f"{100 + n} Example St", "stateCode": "PA", "zipCode": "19103",
+                         "fullLocation": f"{100 + n} Example St, Philadelphia, PA 19103"},
+            "price": {"currencyCode": "USD", "price": 1500 + n, "formattedPrice": f"${1500 + n:,}/mo"},
+            "currentStatus": {"isActiveForRent": True}}
+    for key, value in over.items():
+        if value is None:
+            card.pop(key, None)
+        else:
+            card[key] = value
+    return card
+
+
+def trulia_page(homes):
+    return Page(f'<script type="application/json" id="__NEXT_DATA__">'
+                f'{json.dumps({"props": {"searchData": {"homes": homes}}})}</script>')
+
+
+class TruliaWatchTests(WatchCase):
+    def test_declared_like_the_other_sampled_sources(self):
+        spec = trulia.WATCH["rent"]
+        self.assertEqual((spec["sample"], spec["absentReads"]), (True, 0))   # never proves absence
+        self.assertLessEqual(spec["maxPages"], zillow.WATCH["rent"]["maxPages"])
+        self.assertGreaterEqual(spec["interval"], 60)
+        self.assertEqual(trulia.watch_url(CITY, MODE, 1), "https://www.trulia.com/for_rent/Philadelphia,PA/")
+        self.assertEqual(trulia.watch_url(CITY, MODE, 3), "https://www.trulia.com/for_rent/Philadelphia,PA/3_p/")
+        self.assertIn("trulia", lw.BROWSER_SOURCES)
+        self.assertIn("trulia", feed.PAUSED)   # plain HTTP refused it: the watch reads it only with the browser
+
+    def test_rows_need_no_list_date_and_keep_a_rent_range(self):
+        homes = [trulia_card(1),
+                 trulia_card(2, price={"formattedPrice": "$1,450 - $2,300/mo"}),
+                 trulia_card(3, price={"currencyCode": "USD"}),
+                 trulia_card(4, activeForRentListing={"dateListed": "2026-11-28T14:00:00Z"})]
+        got = trulia.watch_page(trulia_page(homes), CITY, MODE)
+        one, two, three, four = got["rows"]
+        self.assertEqual((one["price"], one["zip"], one["status"]), (1501, "19103", "Active"))
+        self.assertEqual(one["id"], one["url"])
+        self.assertTrue(one["url"].startswith("https://www.trulia.com/home/"))
+        self.assertNotIn("listedAt", one)
+        self.assertEqual((two["priceLow"], two["priceHigh"], "price" in two), (1450, 2300, False))
+        self.assertNotIn("price", three)                                    # no rent: still a sighting
+        self.assertEqual(four["listedAt"], "2026-11-28T14:00:00Z")
+        self.assertEqual((got["dropped"]["noDate"], got["dropped"]["noPrice"]), (3, 1))
+        self.assertEqual((got["hasNext"], got["cards"], got["total"]), (True, 4, None))
+
+    def test_a_misread_rent_is_no_rent(self):
+        row, = trulia.watch_page(trulia_page([trulia_card(1, price={"formattedPrice": "$1.8K/mo"})]), CITY, MODE)["rows"]
+        self.assertNotIn("price", row)
+        self.assertNotIn("priceLow", row)
+        euro, = trulia.watch_page(trulia_page([trulia_card(1, price={"currencyCode": "EUR", "price": 1500})]),
+                                  CITY, MODE)["rows"]
+        self.assertNotIn("price", euro)
+
+    def test_every_left_out_card_is_counted(self):
+        homes = [trulia_card(1),
+                 "not a card",
+                 trulia_card(2, url="https://elsewhere.test/home/2"),
+                 trulia_card(3, url=None),
+                 trulia_card(4, location={"stateCode": "PA"}),
+                 trulia_card(5, location={"streetAddress": "105 Example St", "stateCode": "NJ",
+                                          "fullLocation": "105 Example St, Example, NJ 08000"}),
+                 trulia_card(6, currentStatus={"isActiveForRent": False}),
+                 trulia_card(7, fullTags=[{"formattedName": "Pending"}])]
+        got = trulia.watch_page(trulia_page(homes), CITY, MODE)
+        self.assertEqual(len(got["rows"]), 1)
+        self.assertEqual({k: v for k, v in got["dropped"].items() if v},
+                         {"notHome": 1, "badPath": 2, "noAddress": 1, "wrongState": 1, "notActive": 2, "noDate": 1})
+        empty = trulia.watch_page(trulia_page([]), CITY, MODE)
+        self.assertEqual((empty["rows"], empty["hasNext"], empty["dropped"]["zeroHomes"]), ([], False, 1))
+        with self.assertRaises(ValueError):
+            trulia.watch_page(Page('<script type="application/json" id="__NEXT_DATA__">{"props": {}}</script>'),
+                              CITY, MODE)
+
+    def run_trulia(self, site, max_pages=None):
+        calls, pauses, logs = [], [], []
+
+        def load(url):
+            calls.append(url)
+            number = int(url.rstrip("/").rsplit("/", 1)[1].split("_")[0]) if url.endswith("_p/") else 1
+            item = site.get(number, trulia_page([]))
+            if isinstance(item, Exception):
+                raise item
+            return item
+        read = lw.watch_source(self.watch, "trulia", CITY, MODE, load=load, pause=pauses.append, robots=AllowAll(),
+                               clock=lambda: at(1), log=logs.append, max_pages=max_pages)
+        return read, calls, pauses, logs
+
+    def test_a_sampled_read_logs_and_keeps_its_drop_counts(self):
+        site = {n: trulia_page([trulia_card(10 * n + k) for k in range(3)]
+                               + [trulia_card(10 * n + 9, currentStatus={"isActiveForRent": False})])
+                for n in range(1, 4)}
+        read, calls, pauses, logs = self.run_trulia(site, max_pages=3)
+        self.assertEqual((read["scope"], read["outcome"], read["pagesRead"], read["rowsSeen"]), ("sample", "clean", 3, 9))
+        self.assertEqual(len(calls), 3)                    # the page cap
+        self.assertEqual(len(pauses), 2)                   # one request at a time, spaced
+        self.assertTrue(all(p >= 60 for p in pauses))
+        line = logs[-1]
+        self.assertIn("cards 12; left out:", line)
+        self.assertIn("not active 3", line)
+        self.assertIn("kept without: date 9, rent 0", line)
+        self.assertNotIn("trulia", line.lower())           # the log names the source by its code only
+        private = self.watch.sources["watch:trulia:rent"]["lastDropped"]
+        self.assertEqual((private["cards"], private["notActive"], private["noDate"]), (12, 3, 9))
+        doc = lw.health(self.watch, at(1, 18), {"rent"})
+        self.assertEqual(lw.check_public(json.dumps(doc)), [])   # the public file keeps codes only
+        self.assertNotIn("lastDropped", json.dumps(doc))
+
+    def test_every_card_left_out_is_not_a_clean_read(self):
+        site = {1: trulia_page([trulia_card(1, currentStatus={"isActiveForRent": False})])}
+        read, _, _, logs = self.run_trulia(site)
+        self.assertEqual((read["outcome"], read["why"], read["rowsSeen"]), ("partial", "no listings kept", 0))
+        self.assertIn("not active 1", logs[-1])
+        read, _, _, logs = self.run_trulia({1: trulia_page([])})
+        self.assertEqual(read["outcome"], "partial")
+        self.assertIn("pages with no cards 1", logs[-1])
+
+    def test_a_refusal_stops_and_cools_down_every_reader_of_the_host(self):
+        site = {1: trulia_page([trulia_card(1)]), 2: Blocked("HTTP 403", 403)}
+        read, calls, _, _ = self.run_trulia(site)
+        self.assertEqual((read["outcome"], read["refusal"], len(calls)), ("refused", "403", 2))
+        self.assertTrue(self.watch.sources["host:trulia"]["coolUntil"])   # the for-sale harvest pauses it too
+
+
 class ForSaleHookTests(WatchCase):
     def candidate(self):
         return {"rows": [{"url": "https://h.test/home/1", "address": "1 Example St, Philadelphia, PA 19103",
@@ -535,7 +662,8 @@ class ForSaleHookTests(WatchCase):
         (out / CITY / "harvest-state.json").write_text(json.dumps(
             {"publishers": {"movoto": {"coolUntil": lw._iso(at(2))}, "trulia:rent": {"coolUntil": lw._iso(at(3))}}}))
         cools = lw.harvest_cooldowns(out)
-        self.assertEqual(cools, {("movoto", CITY, "for_sale"): lw._iso(at(2)), ("trulia", CITY, "rent"): lw._iso(at(3))})
+        # the retired rental harvest's old slot is ignored: its cool-down is not the rental watch's
+        self.assertEqual(cools, {("movoto", CITY, "for_sale"): lw._iso(at(2))})
         entries = {e["source"]: e for e in lw.health(watch, at(1, 18), {"for_sale"}, cooldowns=cools)["sources"]}
         self.assertEqual(entries[watch.code("movoto")]["coolUntil"], lw._iso(at(2)))
 
@@ -562,6 +690,20 @@ class ForSaleHookTests(WatchCase):
         publishers = collect.call_args.args[2]
         self.assertEqual(publishers["everyhome"]["coolUntil"], lw._iso(at(3)))
         self.assertNotIn("everyhome", [k for k in publishers if publishers[k].get("lastAttemptAt") == at(2).isoformat()])
+
+    def test_the_retired_rental_harvest_slot_is_dropped_from_the_state(self):
+        root = self.dir / "out"
+        (root / CITY).mkdir(parents=True)
+        (root / CITY / "harvest-state.json").write_text(json.dumps({"publishers": {
+            "trulia:rent": {"failures": 4, "blocks": 1, "coolUntil": lw._iso(at(9))},
+            "movoto": {"lastSuccessAt": lw._iso(at(1))}}}))
+        with patch.object(feed, "merge_city", return_value={"homes": 0, "entries": 0, "publishers": {}}):
+            feed.publish(root, CITY, None, 0, now=at(2), load=lambda u: (_ for _ in ()).throw(OSError("offline")),
+                         pause=lambda s: None)
+        state = json.loads((root / CITY / "harvest-state.json").read_text())
+        self.assertNotIn("trulia:rent", state["publishers"])
+        self.assertIn("movoto", state["publishers"])
+        self.assertFalse(any(n.get("mode") == "rent" for n in state["attention"]))
 
 
 class ReviewRegressionTests(WatchCase):
@@ -1534,6 +1676,31 @@ class RunIsolationTests(WatchCase):
         self.assertEqual(calls[0][0], "coldwell_banker")
         self.assertIsInstance(calls[0][1], pages.Session)
         self.assertEqual(calls[1:], ["browser", ("coldwell_banker", session)])
+
+    def test_an_unset_variable_keeps_the_default_browser_sources(self):
+        def reader(watch, key, city, mode, **kw):
+            self.calls.append((key, kw.get("load")))
+            return {"outcome": "clean"}
+
+        code, calls, session = self.run_with_browser(reader, ["coldwell_banker", "trulia", "zillow"], browser_sources="")
+        self.assertEqual(code, 0)
+        self.assertIsInstance(calls[0][1], pages.Session)
+        self.assertEqual([c for c in calls[1:] if c != "browser"], [("trulia", session), ("zillow", session)])
+
+    def test_a_source_paused_for_plain_http_is_never_read_plain(self):
+        def reader(watch, key, city, mode, **kw):
+            self.calls.append((key, kw.get("load")))
+            return {"outcome": "clean"}
+
+        code, calls, session = self.run_with_browser(reader, ["trulia"], browser_sources="compass")
+        self.assertEqual((code, calls), (0, ["browser", ("trulia", session)]))
+        self.calls = []
+        with patch("sys.stdout") as out:
+            self.assertEqual(self.run_read(reader, ["trulia"]), 0)   # no browser transport: not read at all
+        self.assertEqual(self.calls, [])
+        printed = "".join(str(c.args[0]) for c in out.write.call_args_list if c.args)
+        self.assertIn("needs the browser transport", printed)
+        self.assertNotIn("trulia", printed.lower())
 
 
 class SessionTests(unittest.TestCase):

@@ -2,7 +2,7 @@ name: Rental watch
 
 # Per-listing rental history (engine/listing_watch.py): every rental's asking rent over time, days listed and
 # removal, plus a per-source health log. Coldwell Banker and OCF stay on plain HTTP; the shared Patchright headful
-# Chrome is used only for Compass, RE/MAX and Zillow. One request at a time, robots.txt (RFC 9309) and its Crawl-delay
+# Chrome is used only for Compass, RE/MAX, Trulia and Zillow. One request at a time, robots.txt (RFC 9309) and its Crawl-delay
 # honoured; a refusal stops the read and starts the cool-down. Each source is saved on its own, so a browser fault
 # cannot lose the plain sweep.
 #
@@ -16,10 +16,14 @@ name: Rental watch
 #     not count for absences is retried the next day) and incremental reads on the other days;
 #   * the small OCF index: a full sweep every run;
 #   * Compass: a sampled API read every run (its public list stops at nine pages);
-#   * Zillow: a sampled city read, 24 pages, one page every 60-120 seconds (its public list hides rows past the cap).
-# Compass and Zillow add price history and cross-checks but never prove absence.
-# REALIST_RENT_WATCH_BROWSER_SOURCES defaults to compass,remax,zillow; REALIST_RENT_WATCH_FALLBACK defaults to
-# technical (retry a plain technical failure with the browser; a refusal only when set to "always").
+#   * Zillow: a sampled city read, 24 pages, one page every 60-120 seconds (its public list hides rows past the cap);
+#   * Trulia: a sampled city read, 12 pages, one page every 68-113 seconds (90 s +-25%). The log line counts the
+#     cards it left out and why (not active, no address, wrong state, bad link, empty page) and those kept without a
+#     date or rent; counts only, source by code.
+# Compass, Zillow and Trulia add price history and cross-checks but never prove absence.
+# REALIST_RENT_WATCH_BROWSER_SOURCES defaults to compass,remax,trulia,zillow (unset or empty = the default); Trulia is
+# always read with the browser (plain HTTP was refused) and is skipped without it. REALIST_RENT_WATCH_FALLBACK defaults
+# to technical (retry a plain technical failure with the browser; a refusal only when set to "always").
 # Plain sources are throttled: Coldwell Banker 12 s between pages and a 60 s rest every 25 pages; OCF 8 s and a
 # 30 s rest every 2 pages. REALIST_RENT_HTTP_TLS=chrome uses curl_cffi with one fixed matching browser identity.
 #
@@ -53,7 +57,7 @@ jobs:
   watch:
     if: github.event_name == 'workflow_dispatch' || vars.REALIST_RENT_WATCH == 'on'
     runs-on: ubuntu-latest
-    timeout-minutes: 180     # the read stops itself: 60 minutes a source, 120 for the run (--total-minutes)
+    timeout-minutes: 180     # the read stops itself: 60 minutes a source, 140 for the run (--total-minutes)
     permissions:
       contents: write        # push the vault segment and the health summary to the data branch
     steps:
@@ -100,7 +104,7 @@ jobs:
           REALIST_RENT_HTTP_TLS: ${{ vars.REALIST_RENT_HTTP_TLS }}
         run: >-
           xvfb-run -a python -m engine.listing_watch read --watch "$RUNNER_TEMP/watch" --city philadelphia --mode rent
-          --scope "$SCOPE" --budget-minutes 60 --total-minutes 120 --store store
+          --scope "$SCOPE" --budget-minutes 60 --total-minutes 140 --store store
       # Exactly one compactor: this workflow when it is on (REALIST_RENT_WATCH), else the Data pipeline. It refuses
       # while a file is unreadable and not yet quarantined (3 runs).
       - name: Compact old months

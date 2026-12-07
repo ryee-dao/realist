@@ -107,9 +107,20 @@ class BuildTest(unittest.TestCase):
         write_state(self.root, "philadelphia", {"trulia": {"failures": 9, "blocks": 9}})
         with patch.dict(os.environ, {"REALIST_LISTING_TRANSPORT": "http"}):   # trulia is paused on plain HTTP
             got = self.build()
-        for kind in ("for_sale", "sold", "rent"):
+        for kind in ("for_sale", "sold"):
             self.assertEqual(got[(keyed_code("trulia"), kind)]["status"], "paused")
             self.assertIsNone(got[(keyed_code("trulia"), kind)]["reason"])
+        self.assertNotIn((keyed_code("trulia"), "rent"), got)   # rentals are no longer harvested
+
+    def test_a_retired_rental_harvest_slot_is_not_shown(self):
+        # an old cache still holds the rental harvest's slot, refused and cooling: it is not listed, so never "down"
+        write_state(self.root, "philadelphia", {"trulia": {"lastSuccessAt": "2026-12-01T00:00:00+00:00"},
+                                                "trulia:rent": {"failures": 5, "blocks": 2,
+                                                                "coolUntil": "2026-12-09T00:00:00+00:00"}})
+        with patch.dict(os.environ, {"REALIST_LISTING_TRANSPORT": "patchright"}):
+            got = self.build()
+        self.assertEqual(got[(keyed_code("trulia"), "for_sale")]["status"], "up")
+        self.assertNotIn((keyed_code("trulia"), "rent"), got)
 
     def test_one_source_one_code_across_kinds_and_readers(self):
         write_state(self.root, "philadelphia", {

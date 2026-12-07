@@ -5,9 +5,10 @@
     python -m engine.source_status check listing-sources.json
     python -m engine.source_status down listing-sources.json|https://site/data/listing-sources.json [--kind rent] [--any]
 
-`build` reads the for-sale harvester's <listings>/<city>/harvest-state.json (for sale, sold and rentals; each city
-keeps its own record per source) and, when given, the rental watcher's public health summary (engine/listing_watch.py
-`health`, one entry per source, city and mode), and writes one entry per source per kind per city:
+`build` reads the for-sale harvester's <listings>/<city>/harvest-state.json (for sale and sold; each city keeps its
+own record per source; slots of the retired rental harvest are ignored) and, when given, the rental watcher's public
+health summary (engine/listing_watch.py `health`, one entry per source, city and mode; the only source of "rent"
+entries), and writes one entry per source per kind per city:
 
   {"code", "kind": "for_sale"|"sold"|"rent", "city": "<city id>", "status": "up"|"down"|"paused",
    "reason": null|"refused"|"failing"|"no recent read", "since", "lastGood", "retryAfter", "new": true|false}

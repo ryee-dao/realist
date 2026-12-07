@@ -56,7 +56,7 @@ The rental reader (`watch_source`, the `read` command) reads server-rendered ind
 sources use `listing_sources.pages.Session` (cookie jar, referer, honest `Realist/2.0` UA by default; opt-in
 `REALIST_RENT_HTTP_UA=rotate` or a specific string, and `REALIST_RENT_HTTP_TLS=chrome` for a curl_cffi TLS fingerprint
 with one fixed matching browser identity), and can use the shared Patchright browser session for a source whose own
-UI/API needs it (Compass rentals, RE/MAX,
+UI/API needs it (Compass rentals, RE/MAX, Trulia,
 Zillow). `REALIST_LISTING_TRANSPORT=patchright` selects the browser; the
 `--source` option reads one source at a time for staging and diagnosis. One request at a time, the source's interval
 (or WATCH_INTERVAL) or the robots.txt Crawl-delay if longer; a Crawl-delay over MAX_CRAWL_DELAY means the source is
@@ -90,7 +90,8 @@ from zoneinfo import ZoneInfo
 
 from .listing_sources import human, ocf, remax, zillow
 from .listing_sources.pages import CITIES, Blocked, Session, TlsSession, fetch, rent_user_agent, valid_price
-from .live_listings import PROVIDERS, SOURCE_ERRORS, _address_parts, home_key, note_failure, note_success
+from .live_listings import (MODES as HARVEST_MODES, PAUSED, PROVIDERS, SOURCE_ERRORS, _address_parts, home_key,
+                            note_failure, note_success)
 from .robots import MAX_CRAWL_DELAY
 
 VERSION = 2
@@ -123,6 +124,8 @@ ROW_FIELDS = ("id", "mls", "url", "price", "priceLow", "priceHigh", "status", "p
               "updatedAt") + FACTS
 # Sources read only by the watch (not for-sale publishers, so not in live_listings.PROVIDERS).
 WATCH_ONLY = {"ocf": ocf, "remax": remax, "zillow": zillow}
+# Read with the shared browser session unless REALIST_RENT_WATCH_BROWSER_SOURCES says otherwise.
+BROWSER_SOURCES = ("compass", "remax", "trulia", "zillow")
 
 
 def source_module(key):
@@ -1005,6 +1008,8 @@ def harvest_cooldowns(output):
             continue
         for slot, record in (state.get("publishers") or {}).items():
             source, _, mode = slot.partition(":")
+            if (mode or "for_sale") not in HARVEST_MODES:
+                continue   # a retired harvest job ("trulia:rent"): its old cool-down is not this reader's
             if isinstance(record, dict) and record.get("coolUntil"):
                 out[(source, city, mode or "for_sale")] = record["coolUntil"]
     return out
@@ -1140,6 +1145,7 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
     record = dict(watch.sources.get(slot) or {})
     known = watch.known_ids(key, city, mode) if scope == "incremental" else set()
     rows, pages_read, total, total_end, expected, page_size = {}, 0, None, None, None, None
+    dropped = {}   # why the source's pages left cards out (a source that reports it: counts only, never a listing)
     refusal = error = why = None
     not_found = reached_end = False
     max_pages = max_pages or spec.get("maxPages") or (FULL_MAX_PAGES if scope == "full" else INCREMENTAL_MAX_PAGES)
@@ -1171,6 +1177,10 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
         nonlocal pages_read, total, total_end, page_size
         pages_read += 1
         page_rows = parsed["rows"]
+        for reason, n in (parsed.get("dropped") or {}).items():
+            dropped[reason] = dropped.get(reason, 0) + int(n or 0)
+        if "cards" in parsed:
+            dropped["cards"] = dropped.get("cards", 0) + int(parsed["cards"] or 0)
         if total is None:
             total = parsed.get("total")
         total_end = parsed.get("total", total_end)
@@ -1261,6 +1271,8 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
             number += 1
     if expected is None:
         expected = pages_read + 1
+    if pages_read and not rows and refusal is None and error is None:
+        error, why = "no listings kept", "no listings kept"   # pages read, every card left out: not a clean read
     for row in rows.values():
         if zip_lookup and row.get("address") and not row.get("zip"):
             found = zip_lookup(row["address"])   # only a ZIP the city's records give for that one street address
@@ -1274,6 +1286,8 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
     elif refusal is None:
         record["failures"] = record.get("failures", 0) + 1
         record["lastError"] = str(error)[:300]
+    if dropped:   # private (the encrypted vault): what the last read left out and why
+        record["lastDropped"] = {"at": _iso(started), **dropped}
     watch.set_source(slot, started, **record)
     if refusal not in (None, "robots", "crawl-delay"):   # a refusal by the site: every reader of the host pauses
         watch.set_source(f"host:{key}", started, coolUntil=record.get("coolUntil"))
@@ -1285,8 +1299,23 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
         return None
     log(f"listing watch {city} {mode}: source {code} {scope} read {read['outcome']}"
         f"{' (' + read['why'] + ')' if read.get('why') else ''}: {pages_read} pages, "
-        f"{read['rowsSeen']} listings, reported total {total if total is not None else '?'}")
+        f"{read['rowsSeen']} listings, reported total {total if total is not None else '?'}"
+        f"{'; ' + drop_text(dropped) if dropped else ''}")
     return read
+
+
+def drop_text(dropped):
+    """"cards 240; left out: not active 3, no address 1; kept without: date 40, rent 2" (counts only)."""
+    words = {"zeroHomes": "pages with no cards", "notHome": "not a home", "badPath": "bad link",
+             "noAddress": "no address", "wrongState": "wrong state", "notActive": "not active"}
+    kept = {"noDate": "date", "noPrice": "rent"}
+    out = [f"cards {dropped['cards']}"] if "cards" in dropped else []
+    left = [f"{words.get(k, k)} {n}" for k, n in dropped.items() if k not in kept and k != "cards"]
+    out.append("left out: " + (", ".join(left) if left else "none"))
+    without = [f"{kept[k]} {dropped[k]}" for k in kept if k in dropped]
+    if without:
+        out.append("kept without: " + ", ".join(without))
+    return "; ".join(out)
 
 
 def zip_lookup_from(store, city):
@@ -1401,9 +1430,9 @@ def _run(args):
         zips = zip_lookup_from(args.store, args.city) if args.store else None
         transport = os.environ.get("REALIST_LISTING_TRANSPORT", "http").strip().lower()
         browser_available = transport in ("patchright", "browser")
-        configured_browser = os.environ.get("REALIST_RENT_WATCH_BROWSER_SOURCES")
-        if configured_browser is None:
-            browser_sources = {"compass", "remax", "zillow"}
+        configured_browser = (os.environ.get("REALIST_RENT_WATCH_BROWSER_SOURCES") or "").strip()
+        if not configured_browser:   # unset, or set to nothing (an unset repository variable arrives as "")
+            browser_sources = set(BROWSER_SOURCES)
         else:
             browser_sources = {part.strip() for part in configured_browser.split(",") if part.strip()}
             unknown = sorted(browser_sources - set(all_sources()))
@@ -1415,6 +1444,14 @@ def _run(args):
         if fallback not in ("off", "technical", "always"):
             print(f"listing watch: unknown REALIST_RENT_WATCH_FALLBACK value; using technical", file=sys.stderr)
             fallback = "technical"
+        # A source paused for plain HTTP (live_listings.PAUSED: it refused every plain read) is read only with the
+        # browser, whatever the variable says; without the browser it is not read, so it cannot earn a cool-down.
+        for key in [key for key in keys if key in PAUSED]:
+            if browser_available:
+                browser_sources.add(key)
+            else:
+                print(f"listing watch: source {watch.code(key)} not read (needs the browser transport)", flush=True)
+                keys = [k for k in keys if k != key]
         # Plain sources first, then the browser sources. Each is saved on its own, so a browser fault cannot lose
         # the plain sweep. A plain technical failure can be retried with the browser; a refusal only when the owner
         # explicitly selected the `always` fallback.
