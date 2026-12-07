@@ -39,12 +39,73 @@ jobs:
     permissions:
       contents: write   # push the harvest store to the data branch
       pages: read       # configure-pages and the listing source status step read the Pages settings
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
           persist-credentials: false   # the store clone below carries its own token; this checkout never pushes
 
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+        with:
+          python-version: "3.12"
+
+      # FAST PATH. A push that changes only page code (web/, not web/public/data) skips the harvest and rebuilds the
+      # site around the data the live site already serves (tools/deploy_mode.py). Every other run, and any doubt, is
+      # FULL. The fast path copies the live data folder file by file against data/manifest.json (written by the full
+      # path, tools/site_manifest.py); if that copy is not complete and exact this same run takes the full path.
+      # The steps below run on the full path when steps.mode.outputs.mode is anything but 'fast'.
+      - id: decide
+        name: Fast or full
+        continue-on-error: true   # never stops the run: an error here means full
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          FORCED: ${{ github.event.forced }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/deploy_mode.py
+
+      - id: livedata
+        name: Fast path - copy the data the live site serves
+        if: steps.decide.outputs.mode == 'fast'
+        continue-on-error: true   # a failed copy means full, decided in the next step
+        env:
+          GH_TOKEN: ${{ github.token }}   # reads the Pages address (pages: read)
+          REPO: ${{ github.repository }}
+        run: |
+          site=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+                   "https://api.github.com/repos/$REPO/pages" 2>/dev/null \
+                 | python -c 'import json,sys; print(json.load(sys.stdin).get("html_url") or "")' 2>/dev/null) || site=""
+          if [ -z "$site" ]; then echo "::warning::Live site address not found"; exit 1; fi
+          python tools/site_manifest.py fetch "$site" "$RUNNER_TEMP/live-data"
+          rm -rf web/public/data
+          mv "$RUNNER_TEMP/live-data" web/public/data
+          python tools/site_manifest.py verify web/public/data
+
+      - id: mode
+        name: Fast or full - final
+        if: always()
+        env:
+          DECIDED: ${{ steps.decide.outputs.mode }}
+          REASON: ${{ steps.decide.outputs.reason }}
+          COPIED: ${{ steps.livedata.outcome }}
+        run: |
+          if [ "$DECIDED" = fast ] && [ "$COPIED" = success ]; then
+            echo "::notice::Fast path (no harvest; the live site's data is reused): $REASON"
+            echo "mode=fast" >> "$GITHUB_OUTPUT"
+          else
+            rm -rf web/public/data   # nothing from a partial copy may reach the full build
+            if [ "$DECIDED" = fast ]; then
+              echo "::warning::Full path: the live site's data could not be copied completely ($REASON)"
+            else
+              echo "::notice::Full path: ${REASON:-could not decide}"
+            fi
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out the harvest store (data branch)
+        if: steps.mode.outputs.mode != 'fast'
         run: |
           if git ls-remote --exit-code --heads origin data >/dev/null; then
             git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store
@@ -53,17 +114,17 @@ jobs:
             git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           fi
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
-        with:
-          python-version: "3.12"
-
       - name: Optional engine extras (Parquet export for the Explore page)
+        if: steps.mode.outputs.mode != 'fast'
         run: pip install duckdb || echo "::warning::duckdb not installed; the Explore page will read the CSV files"
 
+      # Skipped on the fast path, which is taken only when no Python file changed.
       - name: Engine tests
+        if: steps.mode.outputs.mode != 'fast'
         run: python -m unittest discover -s engine/tests -v
 
       - name: Harvest, validate and build analytics
+        if: steps.mode.outputs.mode != 'fast'
         env:
           SOCRATA_APP_TOKEN: ${{ secrets.SOCRATA_APP_TOKEN }}   # optional, raises API rate limits
           HUD_CENSUS_API_KEY: ${{ secrets.HUD_CENSUS_API_KEY }}   # optional HUD USER API token: Small Area Fair Market Rents
@@ -81,7 +142,7 @@ jobs:
           python -m engine run "${args[@]}"
 
       - name: Save the harvest store
-        if: always()
+        if: always() && steps.mode.outputs.mode != 'fast'
         run: |
           cd store
           git config user.name "realist-pipeline"
@@ -107,17 +168,19 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - id: listings
+        if: steps.mode.outputs.mode != 'fast'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
         with:
           path: sealed/listings
           key: listings-v2-read-${{ github.run_id }}
           restore-keys: listings-v2-
       - name: Open the listings cache
+        if: steps.mode.outputs.mode != 'fast'
         env:
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
         run: bash .github/scripts/sealed-cache.sh open harvested-listings sealed/listings
       # One-time move from the old unsealed cache (listings-v1-), until the listings harvest has written a sealed one.
-      - if: steps.listings.outputs.cache-matched-key == ''
+      - if: steps.mode.outputs.mode != 'fast' && steps.listings.outputs.cache-matched-key == ''
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
         with:
           path: harvested-listings
@@ -128,6 +191,7 @@ jobs:
       # the cache expired after 7 idle days) this reads one publisher per city; a city that still has no
       # snapshot shows the site's unavailable state rather than failing the build.
       - name: Include latest city listing snapshots
+        if: steps.mode.outputs.mode != 'fast'
         env:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
@@ -174,7 +238,7 @@ jobs:
       # Sold feed: Trulia sold cards have no date, so match them to the recorded sale by address + sold price.
       # Daily/manual only: the store is needed for the match, and sold data changes slowly.
       - name: Refresh the sold listing feed
-        if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: always() && steps.mode.outputs.mode != 'fast' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         env:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
@@ -188,7 +252,7 @@ jobs:
       # (.github/scripts/watch-vault.sh, never unencrypted), with a public health summary that names no source.
       - id: watchvault
         name: Seal the for-sale listing watch
-        if: always() && vars.REALIST_LISTING_WATCH == 'on'
+        if: always() && steps.mode.outputs.mode != 'fast' && vars.REALIST_LISTING_WATCH == 'on'
         continue-on-error: true
         env:
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
@@ -213,7 +277,7 @@ jobs:
       # The pull is --autostash: the tags step above may have changed store/listing-analysis (expired records), which
       # this step does not commit, and a plain rebase refuses to run over uncommitted changes.
       - name: Save the listing seed
-        if: always()
+        if: always() && steps.mode.outputs.mode != 'fast'
         env:
           WATCH_OK: ${{ steps.watchvault.outcome == 'success' }}
         run: |
@@ -242,7 +306,7 @@ jobs:
       # build deploys) already had it down; the check-listing-sources job flags only new ones. If the live file cannot
       # be read, every down source counts as new (it flags once more). Never fails this job.
       - name: Listing source status
-        if: always()
+        if: always() && steps.mode.outputs.mode != 'fast'
         env:
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}   # keyed source codes, the same as the watcher's
           REALIST_LISTING_TRANSPORT: patchright                  # the harvest's transport decides what is paused
@@ -273,20 +337,46 @@ jobs:
       # Publish guard: only defect crops may ship; held photos (engine/photo_hold.py) and publisher photo URLs in the
       # analysis store must never reach the site or the data branch.
       - name: Check that no held photo is published
+        if: steps.mode.outputs.mode != 'fast'
         run: python -m engine.photo_hold --check web/public/data --check-store store/listing-analysis
 
       # Publish switch (engine/listing_sources/publishing.py): a listing source switched to "local" for a place must
       # leave no trace in the site or on the data branch (cards, detail files, crops, seed, counts, status).
       - name: Check that no withheld listing source is published
+        if: steps.mode.outputs.mode != 'fast'
         run: |
           python -m engine.listing_sources.publishing --check web/public/data store/listing-seed store/listing-analysis
           python -m engine.listing_sources.publishing --all --check web/public/data/listing-sources.json
+
+      # The same two guards on the fast path, over the copied site data only: the data branch (store/) is not checked
+      # out there and nothing is written to it.
+      - name: Fast path - check that no held photo or withheld listing source is published
+        if: steps.mode.outputs.mode == 'fast'
+        run: |
+          python -m engine.photo_hold --check web/public/data
+          python -m engine.listing_sources.publishing --check web/public/data
+          python -m engine.listing_sources.publishing --all --check web/public/data/listing-sources.json
+
+      # The data folder's file list (path, size, sha256), published as data/manifest.json so a later fast run can copy
+      # this exact data from the live site. A failure here only means the next page-only push runs in full.
+      - name: Write the published data manifest
+        if: steps.mode.outputs.mode != 'fast'
+        run: |
+          python tools/site_manifest.py write web/public/data || {
+            rm -f web/public/data/manifest.json
+            echo "::warning::Data manifest not written; the next page-only push takes the full path"
+          }
 
       - name: Build the site
         working-directory: web
         run: |
           npm ci
           npm run build
+
+      # Fast path: the built site must carry every data file the live site serves, unchanged.
+      - name: Fast path - check the built site's data against the manifest
+        if: steps.mode.outputs.mode == 'fast'
+        run: python tools/site_manifest.py verify web/dist/data
 
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b   # v5.0.0
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa   # v3.0.1
@@ -335,8 +425,11 @@ jobs:
   # After the site is live: a red annotation and a red run when a listing source has NEWLY gone down since the
   # previous deploy (keyed code, kind, since when, why). A source that stays down is a yellow warning on later runs
   # and does not fail them. The site has already deployed and the harvests carry on; this only flags it. An unreadable status file is a warning, not a failure.
+  # Not after a fast deploy: that republishes the previous status file unchanged, so it would only repeat the last
+  # full run's flags (its `new` marks) as if they were new again.
   check-listing-sources:
-    needs: deploy
+    needs: [run, deploy]
+    if: needs.run.outputs.mode != 'fast'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
