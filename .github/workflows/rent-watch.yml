@@ -141,7 +141,7 @@ jobs:
           if git diff --cached --quiet; then echo "Listing watch unchanged."; exit 0; fi
           git commit -q -m "Listing watch $(date -u +%Y-%m-%dT%H:%MZ)"
           for attempt in 1 2 3; do
-            git pull -q --rebase origin data
+            git pull -q --rebase --autostash origin data
             git push -q origin HEAD:data && break
             if [ "$attempt" = 3 ]; then echo "::error::Could not push the listing watch"; exit 1; fi
             sleep $((attempt * 10))

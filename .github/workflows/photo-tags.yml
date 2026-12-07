@@ -292,7 +292,7 @@ jobs:
           if git diff --cached --quiet; then echo "Analysis store unchanged."; exit 0; fi
           git commit -q -m "Photo tags $(date -u +%Y-%m-%dT%H:%MZ)"
           for attempt in 1 2 3; do
-            if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase origin data; fi
+            if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase --autostash origin data; fi
             git push -q origin HEAD:data && exit 0
             sleep $((attempt * 10))
           done

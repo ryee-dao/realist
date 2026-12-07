@@ -93,7 +93,7 @@ jobs:
             git commit -q -m "Harvest $(date -u +%Y-%m-%dT%H:%MZ)"
             # the Photo tags workflow also pushes to this branch (listing-analysis/ only), so rebase and retry
             for attempt in 1 2 3; do
-              if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase origin data; fi
+              if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase --autostash origin data; fi
               git push -q origin HEAD:data && break
               if [ "$attempt" = 3 ]; then echo "::error::Could not push the harvest store"; exit 1; fi
               sleep $((attempt * 10))
@@ -210,6 +210,8 @@ jobs:
 
       # Keep a durable, slim copy of the live listings on the data branch. Raw snapshots (descriptions and photo
       # links) stay in the sealed cache; this seed holds only facts the site already shows, and no images.
+      # The pull is --autostash: the tags step above may have changed store/listing-analysis (expired records), which
+      # this step does not commit, and a plain rebase refuses to run over uncommitted changes.
       - name: Save the listing seed
         if: always()
         env:
@@ -225,7 +227,7 @@ jobs:
           else
             git commit -q -m "Listing seed $(date -u +%Y-%m-%dT%H:%MZ)"
             for attempt in 1 2 3; do
-              if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase origin data; fi
+              if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase --autostash origin data; fi
               git push -q origin HEAD:data && break
               if [ "$attempt" = 3 ]; then echo "::error::Could not push the listing seed"; exit 1; fi
               sleep $((attempt * 10))
