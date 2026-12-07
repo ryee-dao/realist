@@ -33,7 +33,7 @@ def good_tags(n=2, **over):
         "defects": [{"type": "water_stain_ceiling", "photo_index": min(1, n - 1), "evidence": "brown ring stain on kitchen ceiling",
                      "confidence": 0.9, "box": {"x": 0.4, "y": 0.05, "w": 0.2, "h": 0.15}}],
         "description_claims": [{"claim": "new roof 2024", "status": "not_visible"}],
-        "staging_labels": [], "edit_suspicions": [], "same_room_empty_and_furnished": [],
+        "staging_labels": [],
     }
     tags.update(over)
     return tags
@@ -753,22 +753,27 @@ class CoverageTests(unittest.TestCase):
         self.assertFalse(la.scrub_record(old))                       # already clean: nothing to write
 
     def test_new_field_validation(self):
-        ok_ = la.validate_tags(good_tags(3, staging_labels=[{"photo_index": 1, "text": "Virtually Staged"}],
-                                         edit_suspicions=[{"photo_index": 2, "kind": "virtually_staged",
-                                                           "evidence": "sofa casts no shadow", "confidence": 0.6}],
-                                         same_room_empty_and_furnished=[{"empty_photo": 0, "furnished_photo": 2,
-                                                                         "confidence": 0.7}]), 3)
-        self.assertEqual(ok_["edit_suspicions"][0]["kind"], "virtually_staged")
-        for bad in ({"edit_suspicions": [{"photo_index": 2, "kind": "photoshopped", "evidence": "x", "confidence": 0.6}]},
-                    {"edit_suspicions": [{"photo_index": 9, "kind": "ai_generated", "evidence": "x", "confidence": 0.6}]},
-                    {"staging_labels": [{"photo_index": 0}]},
-                    {"same_room_empty_and_furnished": [{"empty_photo": 1, "furnished_photo": 1, "confidence": 0.5}]},
-                    {"edit_suspicions": "none"}):
+        ok_ = la.validate_tags(good_tags(3, staging_labels=[{"photo_index": 1, "text": "Virtually Staged"}]), 3)
+        self.assertEqual(ok_["staging_labels"], [{"photo_index": 1, "text": "Virtually Staged"}])
+        for bad in ({"staging_labels": [{"photo_index": 0}]}, {"staging_labels": "none"}):
             with self.assertRaises(ValueError):
                 la.validate_tags(good_tags(3, **bad), 3)
-        people = la.validate_tags(good_tags(3, edit_suspicions=[{"photo_index": 0, "kind": "heavily_edited",
-                                                                  "evidence": "person removed", "confidence": 0.8}]), 3)
-        self.assertEqual(people["edit_suspicions"], [])
+        # the retired answers (edit suspicions, empty/furnished pairs): no longer asked for or in the schema; an
+        # older answer carrying them still validates and they are dropped, whatever they hold
+        self.assertFalse(set(la.RETIRED_TAG_FIELDS) & set(la.SCHEMA["properties"]))
+        old = la.validate_tags(good_tags(3, edit_suspicions=[{"photo_index": 2, "kind": "virtually_staged",
+                                                              "evidence": "sofa casts no shadow", "confidence": 0.6}],
+                                         same_room_empty_and_furnished=[{"empty_photo": 0, "furnished_photo": 2,
+                                                                         "confidence": 0.7}]), 3)
+        self.assertFalse(set(la.RETIRED_TAG_FIELDS) & set(old))
+        for word in ("edit_suspicions", "same_room_empty_and_furnished", "virtually staged", "AI-generated"):
+            self.assertNotIn(word.lower(), la.INSTRUCTIONS.lower().replace("virtually staged, digitally", ""))
+        # a stored record made before: the fields go when the store is next written (scrub_record)
+        record = {"tags": {**good_tags(2), "edit_suspicions": [{"photo_index": 0, "kind": "sky_replaced"}],
+                           "same_room_empty_and_furnished": []}}
+        self.assertTrue(la.scrub_record(record))
+        self.assertFalse(set(la.RETIRED_TAG_FIELDS) & set(record["tags"]))
+        self.assertFalse(la.scrub_record(record))
 
     def test_compact_output_and_old_versions(self):
         with tempfile.TemporaryDirectory() as tmp:

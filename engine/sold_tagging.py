@@ -178,10 +178,8 @@ def build_result(name, home, record, crop_dir, crops_kept):
         if d.get("claimedRoom"):
             out["claimedRoom"] = d["claimedRoom"]
         defects.append(out)
-    extras = {key: [dict(x, **ref(x.get("photo_index"))) for x in tags.get(key) or []]
-              for key in ("staging_labels", "edit_suspicions")}
-    pairs = [dict(x, emptyPhotoId=ref(x["empty_photo"])["photoId"], furnishedPhotoId=ref(x["furnished_photo"])["photoId"])
-             for x in tags.get("same_room_empty_and_furnished") or []]
+    # the listing's own labels printed in photos (the model's retired edit and empty/furnished answers are not kept)
+    extras = {"staging_labels": [dict(x, **ref(x.get("photo_index"))) for x in tags.get("staging_labels") or []]}
     scalars = {k: tags[k] for k in la._SCALAR_TAGS}
     status = Counter(d["status"] for d in defects)
     tag_calls = record["calls"] - record.get("locateCalls", 0) - record.get("findCalls", 0)
@@ -200,8 +198,7 @@ def build_result(name, home, record, crop_dir, crops_kept):
         "signals": la.text_signals(home.get("description") or ""),
         "conditionScore": la.condition_score(tags),
         "tags": {**scalars, "photos": photos, "defects": defects,
-                 "description_claims": tags.get("description_claims") or [], **extras,
-                 "same_room_empty_and_furnished": pairs},
+                 "description_claims": tags.get("description_claims") or [], **extras},
     }
 
 

@@ -92,9 +92,9 @@ class LabelTests(unittest.TestCase):
         listed = prompt.split("Listing description")[0]
         self.assertNotRegex(listed.split("Read each file:")[1], r"\d")   # no number, position or order to mix up
         schema = la.tag_schema(["KQTW", "BXRM"])
-        for path in (("photos", "photo"), ("defects", "photo"), ("staging_labels", "photo"), ("edit_suspicions", "photo"),
-                     ("same_room_empty_and_furnished", "empty_photo")):
+        for path in (("photos", "photo"), ("defects", "photo"), ("staging_labels", "photo")):
             self.assertEqual(schema["properties"][path[0]]["items"]["properties"][path[1]]["enum"], ["KQTW", "BXRM"])
+        self.assertFalse(set(la.RETIRED_TAG_FIELDS) & set(schema["properties"]))
         self.assertEqual(schema["properties"]["defects"]["items"]["properties"]["room"]["enum"], la.ROOMS)
 
 
@@ -132,9 +132,10 @@ class ValidateLabelTests(unittest.TestCase):
         tags["photos"].append({"photo": "NOPE", "room": "kitchen", "room_id": "kitchen-1", "quality": "clear"})
         clean = la.validate_tags(tags, 0, repairs, labels=self.labels)
         self.assertEqual(len(clean["photos"]), 4)
-        self.assertEqual((clean["staging_labels"], clean["same_room_empty_and_furnished"]), ([], []))
-        self.assertEqual(clean["edit_suspicions"][0]["photo_index"], 2)
-        self.assertEqual(sum("unknown photo label" in r for r in repairs), 3)
+        self.assertEqual(clean["staging_labels"], [])
+        # an older answer's retired fields are dropped, not judged (nothing about them is kept)
+        self.assertFalse(set(la.RETIRED_TAG_FIELDS) & set(clean))
+        self.assertEqual(sum("unknown photo label" in r for r in repairs), 2)
 
     def test_old_numeric_form_still_validates_for_stored_entries(self):
         clean = la.validate_tags(good_tags(2), 2)

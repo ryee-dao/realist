@@ -516,7 +516,9 @@ def check_published(*roots, stores=(), hold_root=HOLD_DIR):
     A listing-detail file must not carry a photo URL either.
     A published file (``roots``; a local run's own analysis store at analysis/<city>.json excepted) must not carry a
     suspected photo edit: an edit-suspicion kind (heavily_edited, ai_generated, sky_replaced, virtually_staged) or a
-    "suspected" list of entries, nor a photo inconsistency without its two crops.
+    "suspected" list of entries, nor a photo inconsistency without its two crops. A store (``stores``, .json and
+    .jsonl) must not keep one either: no edit-suspicion kind and no "edit_suspicions" list with entries (the store is
+    committed to the public data branch; listing_analysis.scrub_record drops the retired answers on every write).
     """
     held = set()
     hold_root = Path(hold_root)
@@ -576,6 +578,11 @@ def check_published(*roots, stores=(), hold_root=HOLD_DIR):
                         n = sum(len(x) > SUMMARY_CHARS or len(x.split()) > SUMMARY_WORDS for x in summaries)
                         if n:
                             problems.append(f"{root}/{rel}: {n} card summaries longer than the summariser allows")
+            if root in store_roots and f.suffix in (".json", ".jsonl") and f.stat().st_size < 50_000_000:
+                text = f.read_text(errors="replace")
+                if _EDIT_KIND.search(text) or _EDIT_ANSWER.search(text):
+                    # the store goes to the public data branch: the model's retired edit answers are never kept
+                    problems.append(f"{root}/{rel}: a suspected photo edit (the model's retired answer) in the store")
     return problems
 
 
@@ -586,6 +593,8 @@ _QUOTE = re.compile(r'"quote"\s*:')
 # The seller's own label ("editing.labelled") is a statement of the listing and may be repeated.
 _EDIT_KIND = re.compile(r'"kind"\s*:\s*"(?:heavily_edited|ai_generated|sky_replaced|virtually_staged)"')
 _SUSPECTED = re.compile(r'"suspected"\s*:\s*\[\s*\{')
+# in a store (listing_analysis.RETIRED_TAG_FIELDS): an edit-suspicion answer with entries
+_EDIT_ANSWER = re.compile(r'"edit_suspicions"\s*:\s*\[\s*\{')
 
 
 def _unpaired(text):

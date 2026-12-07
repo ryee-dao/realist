@@ -502,13 +502,12 @@ class EditKindGuardTests(unittest.TestCase):
                 problems = photo_hold.check_published(root, hold_root=Path(tmp, "hold"))
                 self.assertEqual(len(problems), 1, bad)
                 self.assertIn("suspected photo edit", problems[0])
-            # an empty list is not a suspicion; the analysis store (stores, or a local run's store under the root)
-            # keeps the model's raw output and is not a published file
+            # an empty list is not a suspicion; a local run's store under the root (analysis/<city>.json) is not a
+            # published file; a store is checked by its own rule (StoreEditGuardTests)
             tags.write_text(json.dumps({"editing": {"suspected": []}}))
             raw = json.dumps({"results": {"u": {"tags": {"edit_suspicions": [{"kind": "heavily_edited"}]}}}})
-            Path(store, "alameda.json").write_text(raw)
             Path(root, "analysis", "alameda.json").write_text(raw)
-            self.assertEqual(photo_hold.check_published(root, stores=[store], hold_root=Path(tmp, "hold")), [])
+            self.assertEqual(photo_hold.check_published(root, hold_root=Path(tmp, "hold")), [])
 
 
 class UnpairedGuardTests(unittest.TestCase):
@@ -531,3 +530,27 @@ class UnpairedGuardTests(unittest.TestCase):
             tags.write_text(json.dumps({"listings": [{"photo": {"differences": [
                 {"text": "Window is boarded in one photo and glazed in the other", "crops": []}]}}]}))
             self.assertEqual(len(photo_hold.check_published(root, hold_root=Path(tmp, "hold"))), 1)
+
+
+class StoreEditGuardTests(unittest.TestCase):
+    def test_publish_guard_fails_a_retired_edit_answer_in_a_store(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp, "store")
+            (store / "tag-history").mkdir(parents=True)
+            path = store / "alameda.json"
+            clean = {"version": 1, "results": {"u": {"tags": {"staging_labels": [{"photo_index": 0, "text": "Virtually Staged"}],
+                                                              "staging": {"value": "staged", "confidence": 0.8}}}}}
+            path.write_text(json.dumps(clean))
+            self.assertEqual(photo_hold.check_published(stores=[store], hold_root=Path(tmp, "hold")), [])
+            for bad in ({"edit_suspicions": [{"photo_index": 0, "kind": "heavily_edited", "evidence": "x", "confidence": 0.6}]},
+                        {"edit_suspicions": [{"photo_index": 0}]}, {"x": {"kind": "ai_generated"}}):
+                path.write_text(json.dumps({"version": 1, "results": {"u": {"tags": bad}}}))
+                problems = photo_hold.check_published(stores=[store], hold_root=Path(tmp, "hold"))
+                self.assertEqual(len(problems), 1, bad)
+                self.assertIn("retired answer", problems[0])
+            path.write_text(json.dumps(clean))
+            (store / "tag-history" / "alameda.jsonl").write_text('{"kind":"sky_replaced"}\n')
+            self.assertEqual(len(photo_hold.check_published(stores=[store], hold_root=Path(tmp, "hold"))), 1)
+            # an empty list (an old record not yet rewritten would be caught; an empty one says nothing)
+            (store / "tag-history" / "alameda.jsonl").write_text('{"edit_suspicions":[]}\n')
+            self.assertEqual(photo_hold.check_published(stores=[store], hold_root=Path(tmp, "hold")), [])
