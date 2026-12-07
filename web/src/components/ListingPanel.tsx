@@ -4,30 +4,35 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, City, useData } from '../lib/data'
 import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Ramp, Tier, TIER_TIP, tierStyle, violentGraded, whyThin } from '../lib/grades'
 import { InfoTip } from './InfoTip'
+import { LastSoldLines } from './LastSold'
 import { NAVal } from './bits'
 import { num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
-import { Breakdown, Card, ConditionChip, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, Point, money, monthYear, NOT_SHOWN, Pair, recordDiffers, shortDate, WarnMark } from './listingParts'
+import { Breakdown, Card, ConditionChip, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, NONE_SEEN, Point, money, monthYear, NOT_SHOWN, OddMark, Pair, PHOTO_METHOD, recordDiffers, seenCount, shortDate, WarnMark } from './listingParts'
 import { safeUrl } from '../lib/safeUrl'
+import { clearCount, Inconsistency, lessClearCount, oddHead, pairCrops, pairedOnly, shownFindings } from '../lib/findings'
 import { MiniBar, Tip } from './MiniBar'
-import { cardTags, Description, TagChips } from './listingTags'
-import type { Match } from '../lib/describe'
+import { cardTags, LISTING_SAYS, TagChips } from './listingTags'
 
 /** <city>/listing-detail/<name>.json, written by engine/listing_cards.py and loaded on first open. */
 export interface Detail {
   id: string
-  quotes?: { signal: string; label: string; quote: string }[]
-  description?: string      // the publisher's description (within 30 days of the list date)
-  matches?: Match[]         // where each text signal matched in it (UTF-16 offsets)
+  /** facts taken from the listing text by an AI reader (engine/listing_summary.py), within 30 days of the list date,
+   *  in the order issue, update, terms, location, feature; never the publisher's own wording */
+  facts?: Fact[]
   photo?: {
     findings: { type: string; label: string; item?: string | null; room: string; rooms: number; confidence: number | null; evidence: string | null; crops: string[]
       lowConfidence?: boolean; caption?: string; marks?: Mark[]; points?: Point[]; places?: Place[] }[]
-    missing: string[]; coverage: string | null; analysed: number | null; labelled: string[]; possiblyEdited: boolean
+    missing: string[]; coverage: string | null; analysed: number | null; labelled: string[]
+    /** what does not fit in a photo, each a finding (lib/findings.ts); absent in files built before them */
+    inconsistencies?: Inconsistency[]
     condition: string | null; credit: string | null; creditUrl: string | null
   }
   record?: { yearBuilt?: number; assessed?: number }
   comps?: { address: string; price: number; date: string; sqft?: number; type?: string; km?: number }[]
 }
+
+export type Fact = { text: string; kind: 'issue' | 'update' | 'terms' | 'location' | 'feature' }
 
 /** Which room a finding's crops (indexes into ``crops``) were seen in: n numbers rooms of a type told apart
  *  ("Bedroom 1"); unsure marks one of several rooms of that type ("Unknown bedroom"); neither, a plain room. */
@@ -38,16 +43,22 @@ type Crop = { src: string; caption: string; evidence: string | null; short?: str
 
 interface Props {
   c: Card; city: City; area: Area | null; areas: Area[]; tier: Tier | undefined; ramp: Ramp
+  /** the tier's hover text, naming the goal it is ranked for (components/ListingGoal.tsx); `tierGoal` its goal's name */
+  tierTip?: (t: Tier) => string; tierGoal?: string
+  /** why the area has no tier, shown in an N/A square (components/ListingGoal.tsx naTip); none, no square */
+  naTip?: string | null
   cityGrowth: number | null; photoCity: boolean; hidden: boolean; daysSince: (d: string | null) => number
   /** false where no home in the place has an estimate: the panel then says nothing about one */
   priced?: boolean
   onHide: () => void; onClose: () => void
 }
 
-export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
+export default function ListingPanel({ c, city, area, areas, tier, tierTip, tierGoal, naTip, ramp, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
   const { data: detail } = useData<Detail>(c.detail ? `${city.id}/listing-detail/${c.detail}.json` : null)
   const [tab, setTab] = useState<Tab>('overview')
   const [zoom, setZoom] = useState<number | null>(null)
+  // low-confidence findings (lib/findings.ts) are listed only after "Show low confidence"; off again for the next listing
+  const [showLow, setShowLow] = useState(false)
   const panel = useRef<HTMLElement>(null)
   const closeBtn = useRef<HTMLButtonElement>(null)
 
@@ -57,21 +68,30 @@ export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGro
     closeBtn.current?.focus()
     return () => back?.focus?.()
   }, [])
-  useEffect(() => { setTab('overview'); panel.current?.scrollTo(0, 0) }, [c.id])
+  useEffect(() => { setTab('overview'); setShowLow(false); panel.current?.scrollTo(0, 0) }, [c.id])
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && zoom == null) onClose() }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [zoom, onClose])
 
-  const rooms = useMemo(() => byRoom(detail?.photo?.findings ?? []), [detail])
-  // the lightbox steps through the crops in the order the Defects tab shows them
-  const crops: Crop[] = useMemo(() => rooms.flatMap((r) => r.lines.flatMap((l) => l.crops.map((x) => ({
-    src: x.src, caption: `${l.text} · ${r.name}`, evidence: x.evidence, short: x.caption, low: l.low, mark: x.mark, point: x.point })))), [rooms])
+  const rooms = useMemo(() => byRoom(shownFindings(detail?.photo?.findings ?? [], showLow)), [detail, showLow])
+  // a low-confidence inconsistency, and its crop pair, is listed only after "Show low confidence"
+  // only inconsistencies with their crop pair are listed (lib/findings.ts paired), so the group and the toggle never
+  // hold a line without its images
+  const paired = useMemo(() => pairedOnly(detail?.photo?.inconsistencies ?? []), [detail])
+  const odd = useMemo(() => shownFindings(paired, showLow), [paired, showLow])
+  const lowCount = lessClearCount([...detail?.photo?.findings ?? [], ...paired])
+  // the lightbox steps through the crops in the order the Findings tab shows them
+  const crops: Crop[] = useMemo(() => rooms.flatMap((r) => r.lines.flatMap((l) => l.crops.map((x): Crop => ({
+    src: x.src, caption: `${l.text} · ${r.name}`, evidence: x.evidence, short: x.caption, low: l.low, mark: x.mark, point: x.point }))))
+    // then each inconsistency's crop pair: enlarged one crop at a time, never the photo it was cut from
+    .concat(pairCrops(odd).map(({ item, crop }): Crop => ({ src: crop.src, caption: `${item.text} · ${crop.caption}`, evidence: null,
+      short: crop.caption, low: !!item.lowConfidence, mark: crop.mark ?? null }))), [rooms, odd])
   const e = modelEstimate(c)
   const gap = e ? gapText(e) : null
   const publisher = c.links[0]?.source ?? c.source ?? 'the publisher'
-  const findingCount = c.photo?.findings ?? 0
+  const findingCount = clearCount(c.photo)
 
   return <div className="lp-layer" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose() }}>
     <aside className="lp" ref={panel} role="dialog" aria-modal="true" aria-label={`Listing: ${c.address ?? 'home for sale'}`}>
@@ -89,20 +109,22 @@ export default function ListingPanel({ c, city, area, areas, tier, ramp, cityGro
         </div>
         <div className="lp-addr">{c.address ?? 'Address not given'}</div>
         {c.area && <div className="lc-area">
-          {tier && <span className="f-tier" style={tierStyle(tier, ramp)} title={TIER_TIP} aria-hidden="true">{tier}</span>}
-          <span title={tier ? TIER_TIP : undefined}>{tier ? `Tier ${tier} · ` : ''}{city.areaNoun}: {c.area.name}</span>
+          {tier && <span className="f-tier" style={tierStyle(tier, ramp)} title={tierTip ? tierTip(tier) : TIER_TIP} aria-hidden="true">{tier}</span>}
+          {!tier && naTip && <InfoTip tip={naTip} label="Tier not available"><span className="f-tier na">N/A</span></InfoTip>}
+          <span title={tier ? (tierTip ? tierTip(tier) : TIER_TIP) : undefined}>{tier ? `Tier ${tier}${tierGoal ? ` for ${tierGoal}` : ''} · ` : ''}{city.areaNoun}: {c.area.name}</span>
         </div>}
         <div className="lp-tabs" role="tablist">
-          {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Defects (${findingCount})` : 'Defects'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
+          {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Findings (${findingCount})` : 'Findings'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
             <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}
         </div>
       </header>
 
       <div className="lp-body">
-        {tab === 'overview' && <Overview c={c} detail={detail} loaded={!c.detail || detail != null} publisher={publisher} />}
-        {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} hasCrops={crops.length > 0} open={setZoom} publisher={publisher} />}
-        {tab === 'price' && <Price c={c} detail={detail} priced={priced} />}
-        {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} tier={tier} ramp={ramp} cityGrowth={cityGrowth} />}
+        {tab === 'overview' && <Overview key={c.id} c={c} detail={detail} loaded={!c.detail || detail != null} publisher={publisher} />}
+        {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} odd={odd} hasCrops={crops.length > 0} open={setZoom} publisher={publisher}
+          count={findingCount} lowCount={lowCount} showLow={showLow} setShowLow={setShowLow} />}
+        {tab === 'price' && <Price c={c} detail={detail} priced={priced} cityId={city.id} />}
+        {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} tier={tier} tierTitle={tier && tierTip ? tierTip(tier) : TIER_TIP} naTip={naTip} ramp={ramp} cityGrowth={cityGrowth} />}
       </div>
 
       <footer className="lp-foot">
@@ -128,18 +150,15 @@ function Overview({ c, detail, loaded, publisher }: { c: Card; detail: Detail | 
     ['$/sq ft', f.sqft && c.price ? `$${Math.round(c.price / f.sqft)}` : null, null],
     ['Built', detail?.record?.yearBuilt ? String(detail.record.yearBuilt) : null, null], ['Type', f.homeType ?? f.type ?? null, recordDiffers(c, 'type')],
   ] as [string, string | null, string | null][]).filter((x): x is [string, string, string | null] => x[1] != null)
-  // the description's tags are highlighted in the description below; defects are in their own tab
-  const tags = cardTags(c, detail?.quotes)
-  const text = detail?.description?.trim() ? detail.description : null
-  const highlighted = new Set(text ? (detail?.matches ?? []).map((m) => m.signal) : [])
-  const loose = tags.filter((t) => !highlighted.has(t.signal))   // tags with no phrase to highlight (or no text)
+  // photo findings are in their own tab
+  const tags = cardTags(c)
   return <>
     {facts.length > 0 && <div className="lp-facts">{facts.map(([k, v, rec]) => <div key={k}><span>{k}</span><b>{v}</b>
       {rec && <small className="lc-rec">record {rec}</small>}</div>)}</div>}
-    {loaded && (text || tags.length > 0) ? <Section title={text ? 'Description' : 'From the description'}>
-      <TagChips tags={loose} show="meaning" />
-      {text && <Description text={text} matches={detail?.matches ?? []} tags={tags} url={safeUrl(c.url)} publisher={publisher} />}
-    </Section> : null}
+    {loaded && <Section title="Listing summary">
+      <TagChips tags={tags} show="meaning" label={LISTING_SAYS} />
+      <ListingFacts facts={detail?.facts ?? []} url={safeUrl(c.url)} publisher={publisher} />
+    </Section>}
     <p className="muted lc-small">
       {c.date ? `Listed ${shortDate(c.date)}` : 'List date not given'}
       {c.firstSeen ? ` · first seen ${shortDate(c.firstSeen)}` : ''}
@@ -148,7 +167,29 @@ function Overview({ c, detail, loaded, publisher }: { c: Card; detail: Detail | 
   </>
 }
 
-// ---- defects, grouped by where they were seen ----
+// ---- facts taken from the listing text: short bullets under quiet group headings, the first few, then all ----
+const SHOWN_FACTS = 8
+const FACT_GROUPS: [string, Fact['kind'][]][] = [
+  ['Condition and updates', ['issue', 'update']], ['Sale terms', ['terms']], ['Location', ['location']], ['Features', ['feature']],
+]
+function ListingFacts({ facts, url, publisher }: { facts: Fact[]; url: string | undefined; publisher: string }) {
+  const [all, setAll] = useState(false)
+  const link = <a href={url} target="_blank" rel="noopener noreferrer">View on {publisher} ↗</a>
+  if (!facts.length) return <p className="lp-credit">{link}</p>
+  const shown = all ? facts : facts.slice(0, SHOWN_FACTS)
+  return <>
+    {FACT_GROUPS.map(([title, kinds]) => {
+      const list = shown.filter((f) => kinds.includes(f.kind))
+      return list.length ? <div key={title} className="lp-factgroup"><p className="lp-factgroup-k">{title}</p>
+        <ul className="lp-factlist">{list.map((f, i) => <li key={i}>{f.text}</li>)}</ul></div> : null
+    })}
+    {facts.length > SHOWN_FACTS && <button type="button" className="lc-link lp-fold" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? 'Show fewer' : `Show all (${facts.length})`}</button>}
+    <p className="lp-credit">Facts taken from the listing text by an automated reader. See the listing for the full description. {link}</p>
+  </>
+}
+
+// ---- what the photos show, grouped by where it was seen ----
 type Finding = NonNullable<Detail['photo']>['findings'][number]
 type Line = { text: string; low: boolean; crops: { src: string; mark: Mark; point: Point | undefined; caption?: string; evidence: string | null }[] }
 type Room = { name: string; count: number; lines: Line[] }
@@ -160,10 +201,10 @@ const UNCLEAR = 'Unknown room'
 const roomName = (r: string) => ROOM_NAMES[r] ?? r.charAt(0).toUpperCase() + r.slice(1)
 const placeName = (p: Place) => p.n != null ? `${roomName(p.room)} ${p.n}`
   : p.unsure ? `Unknown ${roomName(p.room).toLowerCase()}` : roomName(p.room)
-/** One header per room ("Bedroom 1", "Unknown bedroom", "Kitchen"), and under it one line per defect seen there:
- *  "Exposed wiring — wall wiring, junction box". A defect seen in two rooms is listed under each with that room's
- *  crops. Rooms with most defects first, but the rooms of one type stay together (numbered, then "Unknown …");
- *  "Unknown room" last. Low-confidence findings keep a line of their own. */
+/** One header per room ("Bedroom 1", "Unknown bedroom", "Kitchen"), and under it one line per finding seen there:
+ *  "Exposed wiring — wall wiring, junction box". A finding seen in two rooms is listed under each with that room's
+ *  crops. Rooms with most findings first, but the rooms of one type stay together (numbered, then "Unknown …");
+ *  "Unknown room" last. Low-confidence findings (listed only on request) keep a line of their own. */
 function byRoom(findings: Finding[]): Room[] {
   const rooms = new Map<string, { type: string; n: number; count: number; lines: Map<string, Line & { items: string[]; base: string }> }>()
   for (const f of findings) {
@@ -183,7 +224,7 @@ function byRoom(findings: Finding[]): Room[] {
       }
     }
   }
-  const most = new Map<string, number>()   // a type ranks by its room with most defects
+  const most = new Map<string, number>()   // a type ranks by its room with most findings
   for (const r of rooms.values()) most.set(r.type, Math.max(most.get(r.type) ?? 0, r.count))
   return [...rooms.entries()]
     .sort(([, a], [, b]) => Number(a.type === UNCLEAR) - Number(b.type === UNCLEAR) || most.get(b.type)! - most.get(a.type)!
@@ -192,7 +233,8 @@ function byRoom(findings: Finding[]): Room[] {
       lines: [...r.lines.values()].map((l) => ({ text: l.items.length ? `${l.base} — ${l.items.join(', ')}` : l.base, low: l.low, crops: l.crops })) }))
 }
 
-function Photos({ c, detail, photoCity, rooms, hasCrops, open, publisher }: { c: Card; detail: Detail | null; photoCity: boolean; rooms: Room[]; hasCrops: boolean; open: (i: number) => void; publisher: string }) {
+function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, publisher, count, lowCount, showLow, setShowLow }: { c: Card; detail: Detail | null; photoCity: boolean; rooms: Room[]; odd: Inconsistency[]; hasCrops: boolean; open: (i: number) => void; publisher: string
+  count: number; lowCount: number; showLow: boolean; setShowLow: (on: boolean) => void }) {
   if (!photoCity) return <p className="muted">No photos analysed for this place.</p>
   const p = detail?.photo
   if (!c.photo) return <p className="muted">Photos not analysed yet.</p>
@@ -201,7 +243,8 @@ function Photos({ c, detail, photoCity, rooms, hasCrops, open, publisher }: { c:
   let n = 0
   return <>
     <p className="lp-lead"><ConditionChip value={p.condition ?? c.photo.condition} coverage={p.coverage ?? c.photo.coverage} />{' '}
-      {c.photo.findings ? `${c.photo.findings} ${c.photo.findings === 1 ? 'defect' : 'defects'} noted` : 'No defects seen'}</p>
+      {count ? seenCount(count) : NONE_SEEN}</p>
+    <p className="muted lc-small">{PHOTO_METHOD}</p>
     {rooms.map((r) => <Section key={r.name} title={r.name}>
       {r.lines.map((l, j) => <div key={j} className="lp-line">
         <p className="lp-find">{l.text}{l.low && <> <WarnMark /></>}</p>
@@ -209,22 +252,36 @@ function Photos({ c, detail, photoCity, rooms, hasCrops, open, publisher }: { c:
           const at = n++
           return <button key={x.src} className="lp-crop" onClick={() => open(at)}
             aria-label={`Enlarge: ${l.text}${l.low ? ` (${LOW_MSG.toLowerCase()})` : ''}`}>
-            <CropImage src={x.src} alt={`${l.text}, detected in a listing photo`} mark={x.mark} point={x.point} low={l.low}
+            <CropImage src={x.src} alt={`${l.text}, seen in a listing photo`} mark={x.mark} point={x.point} low={l.low}
               caption={x.caption} cover /></button>
         })}</div>}
       </div>)}
     </Section>)}
+    {odd.length > 0 && <Section title={oddHead(odd.length)}>
+      {odd.map((x, j) => <div key={j} className="lp-line">
+        <p className="lp-find"><OddMark />{x.text}{x.room && <span className="muted"> · {roomName(x.room)}</span>}{x.lowConfidence && <> <WarnMark /></>}</p>
+        {x.crops?.length === 2 && <div className="lp-crops lp-pair">{x.crops.map((cr) => {
+          const at = n++
+          return <button key={cr.caption} className="lp-crop" onClick={() => open(at)}
+            aria-label={`Enlarge ${cr.caption}: ${x.text}${x.lowConfidence ? ` (${LOW_MSG.toLowerCase()})` : ''}`}>
+            <CropImage src={cr.src} alt={`${cr.caption}: ${x.text}, part of a listing photo`} mark={cr.mark ?? null}
+              low={x.lowConfidence} caption={cr.caption} cover /></button>
+        })}</div>}
+      </div>)}
+    </Section>}
+    {lowCount > 0 && <button className="lc-link lp-low-toggle" aria-pressed={showLow} onClick={() => setShowLow(!showLow)}>
+      {showLow ? 'Hide low confidence' : `Show low confidence (${lowCount})`}</button>}
     {hasCrops && <p className="muted lc-small">Crops of {credit} photos (tap to enlarge) · <a href={safeUrl(p.creditUrl ?? c.url)} target="_blank" rel="noopener noreferrer">all photos on {credit} ↗</a></p>}
     {p.labelled.length > 0 && <p className="lc-small">Virtually staged (labelled: “{p.labelled[0]}”)</p>}
-    {!p.labelled.length && p.possiblyEdited && <p className="lc-small muted">Possibly edited</p>}
     {p.missing.length > 0 && <p className="lc-small muted">{NOT_SHOWN}{p.missing.join(', ')}</p>}
   </>
 }
 
-function Price({ c, detail, priced }: { c: Card; detail: Detail | null; priced: boolean }) {
+function Price({ c, detail, priced, cityId }: { c: Card; detail: Detail | null; priced: boolean; cityId: string }) {
   const e = modelEstimate(c)
   const ppsf = c.facts.sqft && c.price ? c.price / c.facts.sqft : null
-  const more = (ppsf && c.sold?.ppsf12 && e?.kind !== 'condo') || c.lastSale || detail?.record?.assessed || detail?.comps?.length
+  const addressFacts = c.lastSale || c.lastTransfer || c.lastSaleNone || detail?.record?.assessed
+  const more = (ppsf && c.sold?.ppsf12 && e?.kind !== 'condo') || addressFacts || detail?.comps?.length
   return <>
     {(e || priced) && <Section title="Estimate">{e ? <Breakdown c={c} e={e} max={8} panel />
       : <p className="muted">No estimate{c.noEstimate ? `: ${c.noEstimate.charAt(0).toLowerCase()}${c.noEstimate.slice(1)}` : ''}</p>}</Section>}
@@ -232,8 +289,8 @@ function Price({ c, detail, priced }: { c: Card; detail: Detail | null; priced: 
     {ppsf && c.sold?.ppsf12 && e?.kind !== 'condo' && <Section title="$/sq ft">   {/* sold $/sq ft is houses only */}
       <Pair rows={[{ label: 'Asking', value: ppsf, text: `$${Math.round(ppsf)}`, asking: true },
         { label: 'Sold here', value: c.sold.ppsf12, text: `$${c.sold.ppsf12}` }]} /></Section>}
-    {(c.lastSale || detail?.record?.assessed) && <Section title="This address">
-      {c.lastSale && <p className="lc-small">Last recorded sale <b>{usd(c.lastSale.price)}</b>, {monthYear(c.lastSale.date)}</p>}
+    {addressFacts && <Section title="This address">
+      <LastSoldLines c={c} cityId={cityId} />
       {detail?.record?.assessed && <p className="lc-small">City assessment <b>{usd(detail.record.assessed)}</b></p>}
     </Section>}
     {detail?.comps?.length ? <Section title="Recently sold nearby">
@@ -244,7 +301,7 @@ function Price({ c, detail, priced }: { c: Card; detail: Detail | null; priced: 
   </>
 }
 
-function AreaTab({ c, area, areas, city, tier, ramp, cityGrowth }: { c: Card; area: Area | null; areas: Area[]; city: City; tier: Tier | undefined; ramp: Ramp; cityGrowth: number | null }) {
+function AreaTab({ c, area, areas, city, tier, tierTitle, naTip, ramp, cityGrowth }: { c: Card; area: Area | null; areas: Area[]; city: City; tier: Tier | undefined; tierTitle: string; naTip?: string | null; ramp: Ramp; cityGrowth: number | null }) {
   const top = useMemo(() => {
     const q95 = (f: (a: Area) => number | null | undefined) => {
       const v = areas.map(f).filter((x): x is number => x != null).map(Math.abs).sort((a, b) => a - b)
@@ -279,7 +336,8 @@ function AreaTab({ c, area, areas, city, tier, ramp, cityGrowth }: { c: Card; ar
   ])
   return <>
     <div className="lp-area-head">
-      {tier && <span className="f-tier mid" style={tierStyle(tier, ramp)}>{tier}</span>}
+      {tier && <span className="f-tier mid" style={tierStyle(tier, ramp)} title={tierTitle}>{tier}</span>}
+      {!tier && naTip && <InfoTip tip={naTip} label="Tier not available"><span className="f-tier mid na">N/A</span></InfoTip>}
       <b>{c.area.name}</b>
       {zipsBeside(c.area.name, area.zips).length > 0 && <span className="muted lp-zip">ZIP {zipsBeside(c.area.name, area.zips).join(', ')}</span>}
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>

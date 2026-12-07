@@ -47,9 +47,14 @@
 .lc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .lc-price { font: 700 19px var(--font); font-variant-numeric: tabular-nums; }
 .lc-price small { font: 600 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); vertical-align: 2px; }
-/* the asking price with the address's latest recorded sale beside it (wraps under it on a narrow card) */
-.lc-price-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.lc-sold { font: 500 12px var(--font); letter-spacing: 0; }
+/* the asking price, and under it the address's latest recorded sale: a small caps label like ASKING, then the value */
+.lc-price-row { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+/* right column: the estimate, the neighbourhood, then how long ago the home was listed */
+.lc-listed { white-space: nowrap; }
+.lc-sold { display: block; margin-top: -2px; font: 400 13px/1.5 var(--font); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lc-sold-k { font: 600 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-right: 6px; }
+.lc-sold-v { font-weight: 500; color: var(--text-2); }
+.lc-sold-why { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 /* a listing fact the city record states differently: the record's value, small and muted, right after it */
 .lc-rec { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .lc-rec-line { color: var(--muted); font-size: 11.5px; margin-top: 1px; }
@@ -90,6 +95,17 @@
 .lc-checks { display: flex; flex-direction: column; gap: 2px; }
 .lc-sub { font-weight: 600; font-size: 12.5px; color: var(--text-2); margin: 2px 0 0; }
 .lc-photos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+/* the card summary (engine/listing_summary.py): a quiet label, then up to three lines of slightly brighter text, set
+   apart from the meta lines above and the photo line below by a little extra space */
+.lc-summary { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; max-width: 70ch; }
+.lc-summary-k { font: 600 10px var(--mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.lc-summary p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lc-summary.look-a { padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--brand-ink) 45%, transparent); }
+.lc-summary.none { border-left-color: var(--line); }
+.lc-summary.none p { color: var(--muted); }
+.lc-summary .lc-photos { margin-top: 2px; }
+.lc-summary .lc-photos .lc-small { font-size: 13.5px; }
 .lc-cond.thin { opacity: .6; }   /* a condition read from a few photos: greyed, no words */
 .lc-crops { display: inline-flex; gap: 4px; align-items: center; }
 .lc-crops img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); display: block; }
@@ -202,6 +218,9 @@
 .lp-crop { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface-2); cursor: zoom-in; aspect-ratio: 1; }
 .lp-crop img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .lp-crop:hover { border-color: var(--brand); }
+/* a photo inconsistency's crop pair: the two crops side by side, one from each photo */
+.lp-crops.lp-pair { grid-template-columns: repeat(2, minmax(0, 132px)); gap: 8px; margin-top: 4px; }
+.lp-low-toggle { align-self: flex-start; color: var(--muted); margin: 2px 0 6px; }   /* "Show low confidence (N)": quiet, off by default */
 .lp-comps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .lp-comps li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; }
 .lp-comps li span.muted { grid-column: 1 / -1; font-size: 12px; }
@@ -241,6 +260,19 @@
 }
 .few-mark:hover::after, .few-mark:focus::after { display: block; }
 .lc-photos .few-mark, .lp-find .few-mark { width: 16px; height: 16px; font-size: 11px; }
+/* A photo inconsistency's mark: a purple line triangle (var(--odd)), the size of the yellow mark, its words as tooltip */
+.odd-mark {
+  position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0;
+  background: none; color: var(--odd); cursor: help; vertical-align: -3px;
+}
+.odd-mark::after {
+  content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: -6px; width: max-content; max-width: 220px;
+  padding: 7px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--odd); color: var(--text);
+  font: 500 12px/1.4 var(--font); text-align: left; white-space: normal; display: none; z-index: 20;
+}
+.odd-mark:hover::after, .odd-mark:focus::after { display: block; }
+.lp-find .odd-mark { margin-right: 6px; }
+.lc-photos .odd-mark { margin-left: -6px; }   /* beside the count, closer than the crops */
 
 /* Defect crops: an arrow pointing at the model's box (decorative), and a short caption chip */
 .lc-cropbox { position: relative; display: inline-block; line-height: 0; max-width: 100%; }
@@ -278,12 +310,12 @@
   .lc-filters .lc-weights { grid-column: 1 / -1; }
 }
 
-/* Description tags (components/listingTags.tsx): chips, highlights in the description, and their popover.
+/* Description tags (components/listingTags.tsx): chips and their popover.
    The +/−/• mark always carries the meaning; colour only repeats it. */
-.lc-tagchips, .lp-desc-wrap, .lc-tip { --tone-plus: var(--good-ink); --tone-minus: var(--bad); --tone-note: var(--brand-ink); }
-:is(.lc-tagchip, .lp-hl, .lc-tip).tone-plus { --tone: var(--tone-plus); }
-:is(.lc-tagchip, .lp-hl, .lc-tip).tone-minus { --tone: var(--tone-minus); }
-:is(.lc-tagchip, .lp-hl, .lc-tip).tone-note { --tone: var(--tone-note); }
+.lc-tagchips, .lc-tip { --tone-plus: var(--good-ink); --tone-minus: var(--bad); --tone-note: var(--brand-ink); }
+:is(.lc-tagchip, .lc-tip).tone-plus { --tone: var(--tone-plus); }
+:is(.lc-tagchip, .lc-tip).tone-minus { --tone: var(--tone-minus); }
+:is(.lc-tagchip, .lc-tip).tone-note { --tone: var(--tone-note); }
 .lc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .lc-tiptrig { font: inherit; color: inherit; border: 0; padding: 0; background: none; text-align: inherit; cursor: help; }
 .lc-tiptrig:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
@@ -299,24 +331,18 @@
 .lc-tip { position: fixed; z-index: 1250; width: max-content; max-width: min(260px, calc(100vw - 16px)); box-sizing: border-box;
   background: var(--surface); color: var(--text-2); border: 1px solid var(--line-strong); border-top: 2px solid var(--tone); border-radius: 8px;
   padding: 7px 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); font: 400 12.5px/1.45 var(--font); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
-.lc-tip q { color: var(--text); font-style: italic; }
 .lc-tip-head { display: flex; gap: 6px; color: var(--text); font-size: 13px; }
 .lc-tip-head i { font-style: normal; font-weight: 800; color: var(--tone); }
 @media (prefers-reduced-motion: no-preference) { .lc-tip { animation: lc-tip-in 0.12s ease-out; } }
 @keyframes lc-tip-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 
-/* the publisher's description: quiet secondary text, folded to five lines */
-.lp-desc-wrap { display: flex; flex-direction: column; gap: 6px; }
-.lp-desc { position: relative; --lh: 1.6; max-width: 70ch; font-size: 13px; line-height: var(--lh); color: var(--text-2); overflow-wrap: anywhere; }
-.lp-desc p { margin: 0 0 0.55em; }
-.lp-desc ul { margin: 0 0 0.55em; padding-left: 1.2em; }
-.lp-desc li::marker { color: var(--muted); }
-.lp-desc > :last-child { margin-bottom: 0; }
-.lp-desc.is-folded { max-height: calc(13px * var(--lh) * 5); overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
-.lp-hl { color: var(--text); padding: 0 1px; border-radius: 2px; background: color-mix(in srgb, var(--tone) 14%, transparent);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--tone) 70%, transparent); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.lp-hl.lc-tiptrig:hover, .lp-hl.is-open { background: color-mix(in srgb, var(--tone) 28%, transparent); }
+/* "Listing summary" (ListingPanel.tsx): facts from the listing text, short bullets under quiet group headings, one
+   neutral colour throughout */
+.lp-factgroup { display: flex; flex-direction: column; gap: 2px; }
+.lp-factgroup-k { margin: 0; font: 600 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.lp-factlist { margin: 0; padding-left: 1em; max-width: 70ch; font-size: 13px; line-height: 1.4; color: var(--text); list-style: none; }
+.lp-factlist li { position: relative; margin: 0 0 1px; overflow-wrap: anywhere; }
+.lp-factlist li::before { content: ""; position: absolute; left: -0.75em; top: 0.62em; width: 3px; height: 3px; border-radius: 50%; background: var(--muted); }
 .lp-fold { width: fit-content; text-decoration: none; font-weight: 600; }
 .lp-credit { margin: 0; font-size: 12px; color: var(--muted); }
 .lp-credit a { color: var(--brand-ink); }
@@ -338,3 +364,35 @@
 .lc-add-pop li button.none { color: var(--muted); }
 .lc-add-empty { padding: 6px 8px; font-size: 12.5px; }
 .lc-more-chip { padding: 3px 9px; font-weight: 600; }
+
+/* the card's estimate with the tier and neighbourhood under it, right-aligned; under the address on a phone */
+.lc-card .lk-right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; max-width: 48%; }
+.lc-card .lk-area { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); text-decoration: none; min-width: 0; }
+.lc-card .lk-area > a { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-decoration: none; min-width: 0; }
+.lc-card .lk-area > .info-trig { flex: none; }
+.lc-card .lk-area-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-card .lk-area i { font-style: normal; color: var(--muted); }
+.lc-card .lk-area > a:hover .lk-area-name { text-decoration: underline; }
+.lc-card .lk-area-r { max-width: 100%; justify-content: flex-end; }
+.lc-card .lk-area-l { display: none; }
+/* the address sits in the left column, straight under the list date, so the taller right column leaves no gap */
+.lc-card .lc-top-l { min-width: 0; flex: 1; }
+.lc-card .lc-top-l .lc-addr { margin-top: 3px; }
+/* the home's own facts sit tight together; the analysis under them starts after a small gap */
+.lc-card .lc-top { margin-bottom: 5px; }
+.lc-card .lc-top-l .lc-facts { margin-top: 2px; }
+.lc-card .lc-top-l .lc-rec-chip-row { margin-top: 5px; }
+.lc-card .lc-top-l .lk-area-l { margin-top: 3px; }
+/* a long address wraps beside the right column: tidy line height, and the ↗ sits on the last line */
+.lc-card .lc-top-l .lc-addr { align-items: flex-end; }
+.lc-card .lc-top-l .lc-open { line-height: 1.35; }
+.lc-card .lc-top-l .lc-ext { line-height: 1.35; padding-bottom: 1px; }
+@media (max-width: 760px) { .lc-card .lk-area-r { display: none; } .lc-card .lk-area-l { display: inline-flex; } }
+/* phone: the price lines beside the right column; the address gets the card's full width under both */
+@media (max-width: 760px) {
+  .lc-card .lc-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: start; }
+  .lc-card .lc-top-l { display: contents; }
+  .lc-card .lc-top-l > * { grid-column: 1 / -1; }
+  .lc-card .lc-top-l > .lc-price-row { grid-column: 1; grid-row: 1; }
+  .lc-card .lk-right { grid-column: 2; grid-row: 1; max-width: none; gap: 2px; margin-bottom: -4px; }
+}

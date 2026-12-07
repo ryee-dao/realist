@@ -100,12 +100,12 @@ export function geoMean(parts: { p: number; w: number }[]): number {
   return den ? Math.exp(num / den) : 0
 }
 
-/** Even-weight blend used for the Areas page tier: geometric mean of the available percentiles. */
+/** Even-weight blend for areaStandings' fixed tier (no page shows it now): geometric mean of the available percentiles. */
 export const blendOf = (pcts: number[]): number => geoMean(pcts.map((p) => ({ p, w: 1 })))
 
 // ---- what tiers, grades and the figures behind them say, in plain words (shared by Areas, Find areas, Market) ----
 
-// ---- the Areas page tier, shared so a listing never shows a different tier from the Areas page ----
+// ---- the per-measure grades (Find areas) and the fixed even-weight tier (kept for the research tests; no page shows it) ----
 
 /** The figures an area needs for its tier (a subset of lib/data.ts Area). */
 export interface TierArea extends YieldIn {
@@ -228,9 +228,6 @@ export function hollowWhy(a: TierArea & { change1ySales?: number | null; change5
 /** A hollow grade's popover, one short line: "Rough grade: only 36 sales". */
 export const hollowTip = (a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, g: Grade, cityFlat = false) =>
   (void g, hollowWhy(a, id, cityFlat))
-/** A hollow grade's tap line (area detail): "Rough grade: only 36 sales. Could be +35% to +64%." */
-export const hollowLine = (a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, range?: string | null, cityFlat = false) =>
-  `${hollowWhy(a, id, cityFlat)}.${range ? ` Could be ${range}.` : ''}`
 /** Real spread at or below this (log sd; engine stats.SPREAD_FLOOR is 0.01²) means the city's areas differ no more
  *  than chance in that change: every weight is near 0 and every grade N/A. */
 export const SPREAD_FLOOR_SD = 0.0101
@@ -266,7 +263,7 @@ export function areaStandings(areas: TierArea[]): Map<string, Standing> {
 }
 
 /** What goes into the Areas page tier. */
-export const TIER_PARTS = 'Tier (S to D) blends three figures with equal weight: 5-year price change, homes sold, rent yield. A price change on few sales counts for less. Incidents are shown beside it, not in it.'
+export const TIER_PARTS = 'Tier (S to D) blends three figures with equal weight: 5-year price change, homes sold, rent yield. Price changes on few sales count for less. Incidents are shown beside it, not in it.'
 /** Every tier and grade: a description of today, not a prediction. */
 export const NOT_FORECAST = 'Not a forecast'
 /** The blind back-test in one line: tiers built with sales up to Dec 2023 and Dec 2024 only, then the next 12 months'
@@ -295,7 +292,7 @@ export const buyerMore = (a: { buyerViews?: number | null; buyerRank?: number | 
 export const buyerLevel = (a: { buyerCompetition?: string | null }) => (a.buyerCompetition ? BUYER_WORD[a.buyerCompetition] ?? null : null)
 
 /** The tier's hover text, wherever a tier is shown. */
-export const TIER_TIP = 'Tier S–D: this area against the rest of the city'
+export const TIER_TIP = 'Tier S–D: where this area ranks in its city on price change, homes sold and rent against price (S is the top 10%). The rank is not a rating of the area.'
 
 // ---- reported incidents, in plain words (Areas, Crime, Find areas, listing panel) ----
 

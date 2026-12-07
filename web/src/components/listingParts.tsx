@@ -3,8 +3,9 @@ import { InfoTip } from './InfoTip'
 import { CSSProperties, useState } from 'react'
 import { usdCompact } from '../lib/format'
 import { dataPath } from '../lib/safeUrl'
+import { clearCount, ODD_MSG } from '../lib/findings'
 import { placeTip } from './bits'
-import { cardTags, DescTag } from './listingTags'
+import { cardTags, DescTag, LISTING_SAYS } from './listingTags'
 
 
 // ---- engine/listing_cards.py output ----
@@ -35,11 +36,19 @@ export type Card = {
   estimate?: Estimate
   noEstimate?: string   // why there is no estimate, one short line
   lastSale?: { date: string; price: number; recentResale?: boolean }
+  /** the latest recorded transfer when it is not an ordinary sale (engine/last_sales.py); price only for a sheriff's sale
+   *  with a real price and a sale of several properties (the whole deed's); `before`: the ordinary sale before it */
+  lastTransfer?: { date: string; price?: number; kind: string; before?: { date: string; price: number } }
+  lastSaleNone?: string   // why there is neither: a code worded by components/LastSold.tsx
   plus: Item[]; minus: Item[]; tags?: string[]; signals?: string[]
-  quotes?: Record<string, string>   // signal -> the listing's words behind it
+  /** one or two sentences from the listing's checked facts (engine/listing_summary.py); absent when there is none */
+  summary?: string
   detail?: string   // <city>/listing-detail/<detail>.json
-  photo?: { findings: number; crops: CropRef[]; credit: string | null; creditUrl: string | null; allLow?: boolean
-    condition: string | null; coverage: string | null; seen: string | null; possiblyEdited: boolean }
+  /** findings: every published finding; clearFindings: those not low confidence, the count shown (lib/findings.ts) */
+  photo?: { findings: number; clearFindings?: number; crops: CropRef[]; credit: string | null; creditUrl: string | null; allLow?: boolean
+    condition: string | null; coverage: string | null; seen: string | null
+    /** how many of the clear findings are photo inconsistencies (lib/findings.ts); absent in files built before them */
+    inconsistencies?: number }
 }
 export type CardsDoc = {
   city: string; asOf: string | null; from: string | null; through: string | null
@@ -52,22 +61,24 @@ export type CardsDoc = {
 
 /** Where the model's box sits inside a crop, as fractions of the crop (engine crop_mark); null: the box is the crop. */
 export type Mark = { x: number; y: number; w: number; h: number } | null
-/** The exact spot of the damage inside a crop, as fractions of the crop (engine locate pass); null: not pinpointed. */
+/** The exact spot of the finding inside a crop, as fractions of the crop (engine locate pass); null: not pinpointed. */
 export type Point = { x: number; y: number } | null
 export type CropRef = { src: string; label: string; caption?: string; low?: boolean; mark?: Mark; point?: Point }
 
+/** The one marker for a low-confidence finding (listed only when asked for): the same words everywhere. */
 export const LOW_MSG = 'Low confidence'
-/** The photos' overall condition (the model's label), in the words engine/photo_condition.py uses. */
+/** The photos' overall condition (the model's label), in the words engine/photo_condition.py uses: what is seen, good
+ *  or bad, with no prescription ("needs repair") or verdict ("distressed"). The codes stay the model's. */
 const CONDITION_WORDS: Record<string, string> = {
   new_or_fully_renovated: 'Renovated', updated: 'Updated', maintained_original: 'Well kept', dated: 'Dated',
-  needs_repair: 'Needs repair', distressed: 'Distressed',
+  needs_repair: 'Damage visible in photos', distressed: 'Heavy damage visible in photos',
 }
 export const conditionWord = (v: string | null | undefined) => (v ? CONDITION_WORDS[v] ?? null : null)
 /** "Updated" as a small chip; greyed where few rooms were shown (coverage thin). */
 export function ConditionChip({ value, coverage }: { value: string | null | undefined; coverage?: string | null }) {
   const w = conditionWord(value)
   if (!w) return null
-  return <span className={`chip lc-cond ${coverage === 'thin' ? 'thin' : ''}`} title={coverage === 'thin' ? 'From a few photos' : 'From the listing photos'}>{w}</span>
+  return <span className={`chip lc-cond ${coverage === 'thin' ? 'thin' : ''}`} title={coverage === 'thin' ? 'From a few of the listing photos' : 'From the listing photos'}>{w}</span>
 }
 
 /** The one estimate the page shows: the house model's or the condo rule's, with an asking price. */
@@ -130,6 +141,10 @@ export const rangeLine = (e: Estimate) => (e.low && e.high ? `8 in 10 similar ${
 const outside = (e: Estimate | undefined) => e?.position === 'under' || e?.position === 'over'
 
 export const NOT_SHOWN = 'Not shown in photos: '
+/** The photo findings' words (card, panel, filter): each states what a photo shows, good or bad, without a conclusion. */
+export const PHOTO_METHOD = 'Automated reading of the listing’s photos.'
+export const NONE_SEEN = 'No findings in photos'
+export const seenCount = (n: number) => `${n} ${n === 1 ? 'finding' : 'findings'} in photos`
 
 /** For a home asking outside the usual range: what our records can't see about this home, from facts the card
  *  already has (the detail panel's Price tab). Empty when there are none; nothing is made up to fill it. */
@@ -137,12 +152,12 @@ export type Check = { key: string; text: string; tag?: DescTag }
 export function checks(c: Card): Check[] {
   if (!c.price || !outside(c.estimate)) return []
   const out: Check[] = []
-  const n = c.photo?.findings ?? 0
-  if (n) out.push({ key: 'defects', text: `${n} ${n === 1 ? 'defect' : 'defects'} in photos` })
+  const n = clearCount(c.photo)
+  if (n) out.push({ key: 'defects', text: seenCount(n) })
   const miss = c.minus.find((x) => x.kind === 'photo' && x.text.startsWith(NOT_SHOWN))
   if (miss) out.push({ key: 'missing', text: miss.text })
   if ([...c.minus, ...c.plus].some((x) => x.kind === 'photo' && x.text.startsWith('Photos virtually staged'))) out.push({ key: 'staged', text: 'Photos virtually staged' })
-  for (const t of cardTags(c)) if (t.tone === 'minus') out.push({ key: t.signal, text: t.label, tag: t })
+  for (const t of cardTags(c)) if (t.tone === 'minus') out.push({ key: t.signal, text: `${LISTING_SAYS}: ${t.label}`, tag: t })
   return out
 }
 
@@ -250,7 +265,15 @@ export function WarnMark({ tip = LOW_MSG }: { tip?: string }) {
   return <button type="button" className="few-mark" aria-label={tip} data-tip={tip} onFocus={placeTip} onPointerEnter={placeTip} onPointerDown={placeTip}>!</button>
 }
 
-/** A defect crop with an arrow pointing at the model's box (decorative) and, when given, a short caption chip.
+/** The purple mark of a photo inconsistency (lib/findings.ts): a line-drawn triangle with "!", its words as label and
+ *  tooltip. Never on the seller's own "virtually staged" label, which is a disclosure. */
+export function OddMark({ tip = ODD_MSG }: { tip?: string }) {
+  return <button type="button" className="odd-mark" aria-label={tip} data-tip={tip} onFocus={placeTip} onPointerEnter={placeTip} onPointerDown={placeTip}>
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.5 2.8 19.5h18.4Z" /><path d="M12 10v4.2" /><path d="M12 17.1v.1" /></svg></button>
+}
+
+/** A finding's crop with an arrow pointing at the model's box (decorative) and, when given, a short caption chip.
  *  ``cover``: the image fills a square box (object-fit: cover), so the arrow is mapped into what is visible. */
 export function CropImage({ src, alt, mark, point, low, caption, cover, marks = true, style, onSize }: {
   src: string; alt: string; mark?: Mark; point?: Point; low?: boolean; caption?: string; cover?: boolean; marks?: boolean

@@ -5,15 +5,20 @@ Also writes <city>/listings-intake.json for the pipeline page (engine/listings_i
     python3 -m engine.listing_cards --city philadelphia --store store
     python3 -m engine.listing_cards --listings harvested-listings   listings.json read from another folder
 
-Reads files already on disk, and fetches only one thing (Philadelphia, skipped with --offline): the property record
-of a listed home whose address matches no recorded sale, by street address from the city's OPA table, a few batched
-queries per run, cached in the store as _lookups/<city>_address_records.json for 30 days (AddressRecords):
+Reads files already on disk, and fetches only two things (both skipped with --offline): the property record of a
+listed home whose address matches no recorded sale (Philadelphia), by street address from the city's OPA table, a few
+batched queries per run, cached in the store as _lookups/<city>_address_records.json for 30 days (AddressRecords); and
+the latest recorded sale of each listed address in the city's older sale records (Philadelphia, New York, Chicago;
+engine/last_sales.py), for the "Last sold" line only, cached as _lookups/<city>_last_sales.json:
 
 - <city>/listings.json (engine/live_listings.py): one row per home, with asking price, list date, publishers and facts;
 - <city>/listing-tags.json (engine/listing_analysis.py, optional): description signals, photo findings, defect crops;
 - <city>/areas.json, overview.json, sales.json (engine/analytics.py): recorded sales by area, 12 complete months;
 - <city>/model-predictor.json (engine/model.py, optional): the price model's coefficients and backtest error;
-- the store (optional): the city's area boundaries, and the parcel records the model prices a home from.
+- the store (optional): the city's area boundaries, and the parcel records the model prices a home from;
+- <store>/listing-analysis/summaries/<city>.json (engine/listing_summary.py, optional): the short fact lists an AI
+  model wrote from each description. The detail panel shows those facts; the publisher's description itself, and any
+  word-for-word phrase of it, is published nowhere.
 
 Each home is placed in an area with the boundary file (point in polygon) when it has coordinates (the publisher's, else
 in Philadelphia its recorded sale's or parcel's, marked on the card as pinFrom "sale" / "parcel") and the city has
@@ -51,6 +56,8 @@ from tempfile import NamedTemporaryFile
 from .analytics import area_label
 from .cities import CITIES as CITY_CFG
 from . import condos as condo_rule
+from . import last_sales
+from . import listing_summary
 from . import listings_intake
 from . import photo_condition
 
@@ -58,8 +65,8 @@ from . import photo_condition
 # under $100k), most of its shift is the fit's level and price slope rather than the photos, and its own range is
 # untested. Turn on only after a pre-registered test on fresh homes.
 SHOW_PHOTO_ESTIMATE = False
-from .listing_analysis import _SIGNAL_RE, AreaIndex, infer_type, normalize_address, redact, text_of
-from .schema import MULTI, SINGLE
+from .listing_analysis import AreaIndex, _publishable, infer_type, normalize_address
+from .schema import MULTI, ROLL_PRICE, SINGLE
 
 CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
 # Places with no per-home city records yet (no price model): their listings are placed and pinned from the recorded
@@ -115,10 +122,14 @@ PPSF_PLAUSIBLE = (1 / 3, 3.0)  # asking $/sq ft outside this multiple of the are
 RESALE_YEARS = 3              # a recorded sale this recent, well under the asking price, suggests work since
 RESALE_RATIO = 1.5
 
-DESCRIPTION_DAYS = 30         # a listing's description is published until its list date is this old (photo crops: same)
-DESCRIPTION_MAX = 8000        # characters; longer text is cut at a sentence end before this
-# Takedowns: one listing URL or publisher name per line ("#" comments). Listed homes get no description or highlights.
+DESCRIPTION_DAYS = 30         # a listing's facts are published until its list date is this old (photo crops: same)
+# Takedowns: one listing URL or publisher name per line ("#" comments). Listed homes get no facts from their text.
 DESCRIPTION_REMOVALS = Path(__file__).with_name("description-removals.txt")
+# Places whose recorded sale prices are inferred from the assessor's roll, not recorded (schema.ROLL_PRICE): never shown
+# as a last sale, also not from the tagger's match when there is no store to tell.
+INFERRED_SALE_PRICES = ("san-francisco",)
+SUMMARY_DIR = "listing-analysis"
+FACTS_SHOWN = 8               # facts in the panel; more only when the extra ones are problems or sale terms   # under the store: <store>/listing-analysis/summaries/<city>.json (listing_summary)
 
 SIGNAL_ITEMS = {   # description signal -> (+1 plus, -1 minus, 0 tag only), short text
     "renovated": (1, "Renovated"), "new_construction": (1, "New construction"), "new_roof": (1, "New roof"),
@@ -132,12 +143,12 @@ SIGNAL_ITEMS = {   # description signal -> (+1 plus, -1 minus, 0 tag only), shor
     "tenant_occupied": (0, "Tenant-occupied"), "income_property": (0, "Income property"),
     "development_opportunity": (0, "Development"), "coming_soon_or_off_market": (0, "Coming soon"),
 }
-DEFECTS = {
-    "water_stain_ceiling": "Water-stained ceiling", "water_stain_wall": "Water-stained wall", "visible_mould": "Visible mould",
+DEFECTS = {   # finding type -> what the photo shows, stated plainly, good or bad: no inferred cause, diagnosis or verdict
+    "water_stain_ceiling": "Stain on ceiling", "water_stain_wall": "Stain on wall", "visible_mould": "Mould-like spots",
     "peeling_paint": "Peeling paint", "damaged_flooring": "Damaged floor", "damaged_ceiling_or_drywall": "Damaged ceiling or wall",
     "missing_kitchen_or_bath_fixtures": "Missing fixtures", "broken_windows_or_doors": "Broken window or door",
-    "exposed_wiring": "Exposed wiring", "pest_signs": "Signs of pests", "fire_or_smoke_damage": "Fire or smoke damage",
-    "roof_damage": "Roof damage", "structural_cracks": "Structural crack", "debris_or_cleanout_needed": "Debris",
+    "exposed_wiring": "Exposed wiring", "pest_signs": "Droppings, nests or insects", "fire_or_smoke_damage": "Charring or smoke marks",
+    "roof_damage": "Roof damage", "structural_cracks": "Visible crack", "debris_or_cleanout_needed": "Debris",
     "other_damage": "Other damage",
 }
 
@@ -787,34 +798,39 @@ def model_estimate(predictor, features, area_key, area_name):
 # ---------------------------------------------------------------------------- one card
 
 def signal_items(signals):
+    """The description tags as card items. Only our own label (and a stated roof year) is published: never the
+    listing's words that matched."""
     plus, minus, tags = [], [], []
     for name, quote in (signals or {}).items():
+        quote = quote if isinstance(quote, str) else ""      # {tag: True} or a bare roof year: no phrase is kept
         sign, text = SIGNAL_ITEMS.get(name, (0, name.replace("_", " ")))
         year = re.search(r"\((\d{4})\)", quote or "") or re.search(r"\b(19[89]\d|20[0-4]\d)\b", quote or "")
         if name == "new_roof" and year:
             text += f" {year[1]}"
-        item = {"text": text, "kind": "description", "why": f"Description says: “{quote}”"}
+        item = {"text": text, "kind": "description"}
         (plus if sign > 0 else minus if sign < 0 else tags).append(item)
     return plus, minus, [t["text"] for t in tags]
 
 
-CAPTIONS = {   # defect type -> (caption without an item, caption with one); 2-4 words, drawn on the crop
+CAPTIONS = {   # finding type -> (caption without an item, caption with one); 2-4 plain words, drawn on the crop
     "water_stain_ceiling": ("Ceiling stain", "{item} stain"), "water_stain_wall": ("Wall stain", "{item} stain"),
-    "visible_mould": ("Visible mould", "Mould on {item}"), "peeling_paint": ("Peeling paint", "{item} peeling"),
+    "visible_mould": ("Mould-like spots", "Spots on {item}"), "peeling_paint": ("Peeling paint", "{item} peeling"),
     "damaged_flooring": ("Damaged floor", "{item} damaged"),
     "damaged_ceiling_or_drywall": ("Damaged ceiling", "{item} damaged"),
     "missing_kitchen_or_bath_fixtures": ("Missing fixture", "{item} missing"),
     "broken_windows_or_doors": ("Broken window", "{item} broken"), "exposed_wiring": ("Exposed wiring", "Exposed {item}"),
-    "pest_signs": ("Signs of pests", "Pests: {item}"), "fire_or_smoke_damage": ("Fire damage", "{item} fire damage"),
+    "pest_signs": ("Droppings, nests or insects", "Droppings, nests or insects"), "fire_or_smoke_damage": ("Charring or soot", "{item} blackened"),
     "roof_damage": ("Roof damage", "{item} damaged"), "structural_cracks": ("Crack", "{item} crack"),
     "debris_or_cleanout_needed": ("Debris", "Debris"), "other_damage": ("Damage", "{item} damaged"),
 }
+# A finding whose tagging confidence (the model's own, the best of its detections) is under this is "low confidence"
+# (listing_analysis.LOW_CONFIDENCE). It passed the same crop check as any other; the site hides it unless asked for.
 LOW_CONFIDENCE = 0.6
 
 
 def finding_caption(f):
     """Short caption for a crop, e.g. "Faucet missing", "Ceiling stain": 2-4 words, never the evidence sentence."""
-    plain, with_item = CAPTIONS.get(f.get("type"), ("Defect", "{item} damaged"))
+    plain, with_item = CAPTIONS.get(f.get("type"), ("Finding", "Finding: {item}"))
     text = with_item.format(item=f["item"]) if f.get("item") else plain
     if len(text.split()) > 4:
         text = plain
@@ -825,6 +841,116 @@ def _low(f):
     if "lowConfidence" in f:
         return bool(f["lowConfidence"])
     return type(f.get("confidence")) in (int, float) and f["confidence"] < LOW_CONFIDENCE
+
+
+def clear_finding_count(photo):
+    """Findings the photo reading is sure of (not ``_low``), counted as findingCount counts: one per room."""
+    return sum(f.get("rooms") or 1 for f in (photo or {}).get("findings") or [] if not _low(f))
+
+
+# ---- photo inconsistencies: what the photo reading saw that does not fit, never what it makes of it ----
+# listing_analysis records, per photo it suspects, a short evidence phrase ("sofa casts no shadow on floor"). The site
+# shows only the plain physical observation, as a finding (clear or low confidence like any other), with nothing that
+# names, implies or judges editing. A clause is dropped when it uses one of these words (or quotes a printed label, or
+# points at a photo by its code); a clause with no observed detail left (an impression such as "looks unnatural") is
+# dropped; an item with nothing left is not shown. The seller's own label is a separate line (photo_summary).
+INCONSISTENCY_BANNED = (
+    r"virtual\w*", r"stag(?:ed|ing|e)", r"ai", r"a\.i\.", r"generat\w*", r"render\w*", r"cgi", r"computer\w*",
+    r"digital\w*", r"alter\w*", r"edit\w*", r"photoshop\w*", r"manipulat\w*", r"composit\w*", r"synthetic\w*",
+    r"artificial\w*", r"fake\w*", r"mock-?ups?", r"3d", r"replac\w*", r"insert\w*", r"add(?:ed|s|ing)?", r"plac(?:ed|ing)",
+    r"past(?:ed|e|ing)", r"clon\w*", r"retouch\w*", r"enhanc\w*", r"doctor\w*", r"tamper\w*", r"styled", r"look\w*",
+    r"appear\w*", r"seem\w*", r"likely", r"probabl\w*", r"possibl\w*", r"suspect\w*", r"suggest\w*", r"too perfect",
+    r"unnatural\w*", r"unreal\w*", r"not a photo\w*", r"not real", r"illustrat\w*", r"paint(?:ed|ing)",
+    r"watercolou?r\w*", r"watermark\w*", r"label\w*", r"logo\w*", r"printed", r"reads?", r"says?", r"sparkle\w*",
+    r"\w*-like", r"like", r"fabricat\w*", r"simulat\w*", r"montage")
+_INCONSISTENCY_BANNED = re.compile(r"(?<![\w-])(?:" + "|".join(INCONSISTENCY_BANNED) + r")(?![\w])", re.I)
+# an observed detail: light, shadow, sky, colour, a match or mismatch, a repeat, a distortion
+_OBSERVED = re.compile(r"\b(?:shadow\w*|light\w*|glow\w*|sky|skies|dusk|sunset|saturat\w*|desaturat\w*|grayscale|greyscale|"
+                       r"colou?r\w*|grading|tone\w*|uniform\w*|even\w*|match\w*|mismatch\w*|differ\w*|inconsistent|"
+                       r"repeat\w*|identical|duplicat\w*|warp\w*|edges?|blur\w*|float\w*|reflect\w*|perspective|scale|"
+                       r"textures?|empty|bare|vacant|clutter|wear|seams?|halos?|distort\w*|bent|curved|cut off|overlap\w*)\b", re.I)
+_QUOTE = re.compile(r"['\"‘’“”]")
+_PHOTO_CODE = re.compile(r"\b(?:photo|image)\s+\d+\b|\b[A-Z]{4}\b")
+_PHOTO_REF = re.compile(r"\s+(in|from)\s+(?:photo\s+\d+|[A-Z]{4})\b")
+_SAME_ROOM_CLAUSE = re.compile(r"\b(?:match\w*|same room)\b.*\b(?:empty|bare|vacant)\b", re.I)
+SAME_ROOM = "Same room shown empty and furnished"
+INCONSISTENCY_CAP = 100            # characters of one published line
+
+
+def inconsistency_lines(evidence):
+    """The plain observations in one evidence phrase, each a short line ("Sofa casts no shadow on floor"); [] when
+    none is left. A clause saying a furnished photo matches an empty room becomes SAME_ROOM."""
+    out = []
+    for clause in re.split(r"\s*[;:]\s*|\s+[—–]\s+|\s+-\s+", evidence or ""):
+        clause = _PHOTO_REF.sub(r" \1 another photo", re.sub(r"\s+", " ", clause).strip(" .,"))
+        if not clause or _INCONSISTENCY_BANNED.search(clause) or _QUOTE.search(clause):
+            continue
+        if _SAME_ROOM_CLAUSE.search(clause):
+            clause = SAME_ROOM
+        elif _PHOTO_CODE.search(clause) or not _OBSERVED.search(clause) or len(clause) > INCONSISTENCY_CAP:
+            continue
+        if not _publishable(clause):
+            continue
+        clause = clause[:1].upper() + clause[1:]
+        if clause not in out:
+            out.append(clause)
+    return out
+
+
+# Only lines comparing two photos are kept from the older reading: a single-photo impression (sky, lighting, saturation,
+# styling, grading) is not a photo inconsistency.
+_CROSS_PHOTO = re.compile(r"\b(?:another photo|other photo|differs? from|same room)\b", re.I)
+# The two crops of a difference pair, as captioned on the site.
+PAIR_CAPTIONS = ("Photo A", "Photo B")
+# Counting switch (owner's choice, 2026-12-07: "mix them in findings"): True (now) counts each clear photo
+# inconsistency as a finding in "N findings in photos", the Findings tab's (N) and the "Findings in photos" filter; a
+# low-confidence one is behind the low-confidence toggle and never counted, as for any finding. Either way it keeps
+# the purple mark, its own group in the Findings tab, and never enters the condition score, the condition chip or the
+# minus list (those read the damage findings only). False would count damage findings only.
+INCONSISTENCIES_COUNT_AS_FINDINGS = True
+
+
+def _pair_crops(d):
+    """The crop pair of a difference, [{"src", "mark", "caption", "share"}], or [] (none, not exactly two, or a crop
+    over listing_analysis.DIFF_CROP_MAX_SHARE of its photo: never published; photo_hold's guard checks "share")."""
+    from .listing_analysis import DIFF_CROP_MAX_SHARE, DIFF_SHARE_SLACK
+    crops, marks, shares = d.get("crops") or [], (d.get("marks") or []) + [None, None], d.get("shares") or []
+    if len(crops) != 2 or not all(isinstance(c, str) and c for c in crops) or len(shares) != 2 or not all(
+            type(x) in (int, float) and 0 < x <= DIFF_CROP_MAX_SHARE + DIFF_SHARE_SLACK for x in shares):
+        return []
+    return [{"src": c, "mark": m, "caption": cap, "share": x} for c, m, cap, x in zip(crops, marks, PAIR_CAPTIONS, shares)]
+
+
+def photo_inconsistencies(photo):
+    """The photo inconsistencies, [{"text", "confidence", "lowConfidence", "room"?, "crops"?}]: clear ones first, low
+    confidence under LOW_CONFIDENCE (or none given), as for any finding.
+
+    Only a difference with its checked crop pair (``crops``: two {"src", "mark", "caption", "share"}) is published
+    (owner's rule, 2026-12-07: never a line the reader has to go and find in the photos). A difference that could not
+    be cropped within the limits, and the older readings' unpaired lines (records compared before photo differences
+    existed: "Same room shown empty and furnished", "... differs from another photo"), are not published or counted."""
+    from .listing_analysis import DIFF_DROPPED_KINDS, diff_is_treatment
+    photo = photo or {}
+    if photo.get("differencesChecked"):
+        out = []
+        for d in photo.get("differences") or []:
+            text = d.get("text") if isinstance(d.get("text"), str) else ""
+            if not text or _INCONSISTENCY_BANNED.search(text) or _PHOTO_CODE.search(text) or not _publishable(text):
+                continue
+            if diff_is_treatment(text) or d.get("kind") in DIFF_DROPPED_KINDS:
+                continue   # photo treatment or another building, not the home (listing_analysis.diff_is_treatment)
+            conf = d.get("confidence") if type(d.get("confidence")) in (int, float) else None
+            item = {"text": text, "confidence": conf, "lowConfidence": conf is None or conf < LOW_CONFIDENCE,
+                    "room": str(d.get("room") or "").replace("_", " ") or None}
+            pair = _pair_crops(d)
+            if not pair:
+                continue   # no checked crop pair: not published
+            item["crops"] = pair
+            out.append(item)
+    else:
+        out = []           # read before photo differences existed: unpaired lines only, never published
+    out.sort(key=lambda x: (x["lowConfidence"], -(x["confidence"] or 0)))
+    return out
 
 
 def finding_places(f):
@@ -844,7 +970,7 @@ def finding_places(f):
 
 
 def finding_label(f):
-    """"Missing fixtures (faucet)" when the finding names its specific thing, else the plain defect label."""
+    """"Missing fixtures (faucet)" when the finding names its specific thing, else the plain label (DEFECTS)."""
     label = DEFECTS.get(f.get("type"), str(f.get("type", "")).replace("_", " ").capitalize())
     return f"{label} ({f['item']})" if f.get("item") else label
 
@@ -859,12 +985,14 @@ def photo_summary(photo):
         by_type.setdefault(f.get("type"), []).append(f)
     crops = []
     for kind, found in by_type.items():
-        rooms = sum(f.get("rooms") or 1 for f in found)
-        label = DEFECTS.get(kind, str(kind).replace("_", " ").capitalize())
-        items = list(dict.fromkeys(f["item"] for f in found if f.get("item")))
-        named = f"{label} ({', '.join(items[:3])})" if items else label
-        minus.append({"text": f"{named} · {_plural(rooms, 'room')}", "kind": "photo",
-                      "why": "; ".join(f"{str(f.get('room', '')).replace('_', ' ')}: {f.get('evidence', '')}" for f in found)})
+        clear = [f for f in found if not _low(f)]     # the headline items: findings the reading is sure of
+        if clear:
+            rooms = sum(f.get("rooms") or 1 for f in clear)
+            label = DEFECTS.get(kind, str(kind).replace("_", " ").capitalize())
+            items = list(dict.fromkeys(f["item"] for f in clear if f.get("item")))
+            named = f"{label} ({', '.join(items[:3])})" if items else label
+            minus.append({"text": f"{named} · {_plural(rooms, 'room')}", "kind": "photo",
+                          "why": "; ".join(f"{str(f.get('room', '')).replace('_', ' ')}: {f.get('evidence', '')}" for f in clear)})
         crops += [{"src": c, "label": finding_label(f), "caption": finding_caption(f), "low": _low(f), "mark": m, "point": p}
                   for f in found for c, m, p in zip(f.get("crops") or [], (f.get("marks") or []) + [None] * 99,
                                                     (f.get("points") or []) + [None] * 99)]
@@ -877,11 +1005,20 @@ def photo_summary(photo):
         minus.append({"text": f"Not shown in photos: {', '.join(missing)}", "kind": "photo",
                       "why": "Expected for this home type but not in the photos analysed"})
     found_all = photo.get("findings") or []
-    out = {"findings": photo.get("findingCount") or 0, "crops": crops, "credit": photo.get("credit"),
-           "allLow": bool(found_all) and all(_low(f) for f in found_all),
+    odd = photo_inconsistencies(photo)
+    clear_odd = sum(1 for x in odd if not x["lowConfidence"])
+    # "findings" counts every published finding; "clearFindings" only those not lowConfidence, the count the site
+    # shows (a low-confidence finding is hidden unless asked for, and never counted in a headline). The photo
+    # inconsistencies are in both while INCONSISTENCIES_COUNT_AS_FINDINGS is on (now); "inconsistencies" is how many
+    # clear ones there are either way (the card's purple mark).
+    counted, counted_clear = (odd, clear_odd) if INCONSISTENCIES_COUNT_AS_FINDINGS else ([], 0)
+    out = {"findings": (photo.get("findingCount") or 0) + len(counted),
+           "clearFindings": clear_finding_count(photo) + counted_clear,
+           "crops": crops, "credit": photo.get("credit"),
+           "allLow": bool(found_all or counted) and all(_low(f) for f in found_all) and not counted_clear,
            "creditUrl": photo.get("creditUrl"), "condition": photo.get("condition"),
            "coverage": (photo.get("coverage") or {}).get("rating"), "seen": (photo.get("seenClean") or {}).get("text"),
-           "possiblyEdited": bool(editing.get("suspected") or editing.get("emptyAndFurnished")) and not editing.get("labelled")}
+           "inconsistencies": clear_odd}
     return out, minus
 
 
@@ -1015,13 +1152,30 @@ def card_for(row, ctx):
     if area is None and tag and (tag.get("compare") or {}).get("area"):
         area, mapping = ctx["areas_by_name"].get(tag["compare"]["area"]), tag["compare"].get("mapping", "tags")
     plus, minus, notes = [], [], []
-    last = None   # the home's latest recorded sale (never mixed with the asking price, only shown beside it)
-    if sale:
+    # the home's latest recorded sale, however old (never mixed with the asking price, only shown beside it): the
+    # matched parcel's, else the same address among the store's recorded sales (StoreSales), else, with no store,
+    # the tagger's same-address match among the published recent sales; then the address's latest qualifying sale in
+    # the city's own records (below). Never a price inferred from a tax roll.
+    last = None
+    store_sale = ctx["storeSales"].match(row, point) if not sale and ctx.get("storeSales") is not None else None
+    if sale and sale.get("price_source") != ROLL_PRICE:
         last = {"date": sale["date"], "price": _to_int(sale.get("price"))}
-    elif ((tag or {}).get("compare") or {}).get("priorSale", {}).get("price"):
+    elif store_sale:
+        last = {"date": store_sale["date"], "price": _to_int(store_sale.get("price"))}
+    elif (ctx.get("storeSales") is None and city not in INFERRED_SALE_PRICES
+          and ((tag or {}).get("compare") or {}).get("priorSale", {}).get("price")):
         last = {k: tag["compare"]["priorSale"].get(k) for k in ("date", "price")}
-    if last and last.get("price") and last.get("date"):
-        card["lastSale"] = last
+    # the city's records, read for this address alone (engine/last_sales.py): the sale when the store has none (the
+    # store starts in 2019), or when the source has recorded a later one since the store's last pull
+    older = ctx["history"].match(row, point) if ctx.get("history") is not None else None
+    if older and (not last or not last.get("date") or older["date"] > last["date"]):
+        last = older
+    # a later recorded transfer that is not an ordinary sale (a sheriff's sale...) is shown as what it is, with the sale
+    # before it; with neither, the card says why in "lastSaleNone" (engine/last_sales.py card_fields)
+    card.update(last_sales.card_fields(row, city, last if last and last.get("price") and last.get("date") else None,
+                                       ctx.get("history"), ctx.get("saleReasons"), point))
+    if card.get("lastSale"):
+        last = card["lastSale"]
         if price and price >= RESALE_RATIO * last["price"] and last["date"] >= f"{int(ctx['today'][:4]) - RESALE_YEARS}{ctx['today'][4:]}":
             card["lastSale"]["recentResale"] = True
     if area:
@@ -1095,9 +1249,6 @@ def card_for(row, ctx):
     # description and photos
     if tag:
         card["signals"] = sorted(tag.get("signals") or {})
-        quotes = {k: q for k, q in (tag.get("signals") or {}).items() if isinstance(q, str)}
-        if quotes:
-            card["quotes"] = quotes          # the listing's words behind each tag (the chips' popovers)
         p, m, t = signal_items(tag.get("signals"))
         plus += p
         minus += m
@@ -1110,6 +1261,9 @@ def card_for(row, ctx):
     if notes:
         card["tags"] = notes
     card["_detail"] = detail_for(card, row, tag, sale, ctx)
+    summary = card_summary(card, row, ctx, card["_detail"].get("facts"))
+    if summary:
+        card["summary"] = summary        # one to three sentences from the listing's checked facts (listing_summary)
     return card
 
 
@@ -1165,17 +1319,18 @@ class SoldIndex:
 
 
 def detail_for(card, row, tag, sale, ctx):
-    """What only the detail panel needs: quoted description phrases, every finding with its crops, coverage and editing
-    notes, this address's record, and nearby recorded sales. Asking and sold figures stay in separate fields."""
+    """What only the detail panel needs: the facts taken from the listing text, every finding with its crops, coverage
+    and editing notes, this address's record, and nearby recorded sales. Asking and sold figures stay in separate
+    fields. Never the publisher's description or any phrase copied from it."""
     out = {"id": card["id"]}
-    signals = (tag or {}).get("signals") or {}
-    if signals:
-        out["quotes"] = [{"signal": k, "label": SIGNAL_ITEMS.get(k, (0, k.replace("_", " ")))[1], "quote": q}
-                         for k, q in signals.items() if isinstance(q, str)]
-    text = published_description(card, row, ctx)
-    if text:
-        out["description"] = text
-        out["matches"] = description_matches(text, card.get("signals") or [])
+    year_built = None
+    if sale:
+        yb = _to_int(sale.get("year_built"))
+        if yb and 1700 <= yb <= int(ctx["today"][:4]) + 1:
+            year_built = yb
+    facts, _ = published_facts(card, row, ctx, year_built)
+    if facts:
+        out["facts"] = facts
     photo = (tag or {}).get("photo") if ctx["photoCity"] else None
     if photo:
         out["photo"] = {
@@ -1191,14 +1346,14 @@ def detail_for(card, row, tag, sale, ctx):
             "coverage": (photo.get("coverage") or {}).get("rating"),
             "analysed": photo.get("photosAnalysed") or (photo.get("coverage") or {}).get("photosAnalysed"),
             "labelled": [x.get("text") for x in (photo.get("editing") or {}).get("labelled") or [] if x.get("text")],
-            "possiblyEdited": bool((photo.get("editing") or {}).get("suspected") or (photo.get("editing") or {}).get("emptyAndFurnished")),
+            # what does not fit in a photo, as plain observations, each a finding (photo_inconsistencies)
+            "inconsistencies": photo_inconsistencies(photo),
             "condition": photo.get("condition"), "credit": photo.get("credit"), "creditUrl": photo.get("creditUrl"),
         }
     record = {}
     if sale:
-        yb = _to_int(sale.get("year_built"))
-        if yb and 1700 <= yb <= int(ctx["today"][:4]) + 1:
-            record["yearBuilt"] = yb
+        if year_built:
+            record["yearBuilt"] = year_built
         assessed = _to_int(sale.get("assessed"))
         if assessed and assessed >= 10_000:
             record["assessed"] = assessed       # the city's assessed value on the stored record
@@ -1220,52 +1375,186 @@ def read_removals(path=None):
     return {ln.split("#", 1)[0].strip().lower() for ln in lines} - {""}
 
 
-def published_description(card, row, ctx):
-    """The publisher's description as the detail panel shows it, or None: only for listings within DESCRIPTION_DAYS
-    of their list date, never for a removed URL or publisher, credential-like runs redacted, at most DESCRIPTION_MAX
-    characters. Only the site's detail files carry it; the stores, tag history and the other site files do not."""
-    text = row.get("description")
-    if not isinstance(text, str) or not text.strip() or not card.get("date"):
-        return None
+def text_published(card, ctx):
+    """Whether anything taken from this listing's text may be published: only within DESCRIPTION_DAYS of its list
+    date, and never for a URL or publisher on the takedown list."""
+    if not card.get("date"):
+        return False
     try:
         age = (datetime.fromisoformat(ctx["today"]) - datetime.fromisoformat(str(card["date"])[:10])).days
     except ValueError:
-        return None
+        return False
     if age > DESCRIPTION_DAYS:
-        return None
+        return False
     removed = ctx.get("removals") or set()
     names = {str(x).lower() for x in [card.get("url"), card.get("source")]
              + [v for link in card.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
-    if names & removed:
+    return not names & removed
+
+
+# Facts that only repeat what the card already shows from its own fields. A fact is dropped only when every part of
+# it ("3 beds, 2 baths") is one of these with the card's own value; anything more ("1,700 sq ft above grade", "3 beds
+# plus den", another number) keeps it.
+_ABOUT = r"(?:about |approx\.? |approximately |around |nearly |~)?"
+_DUP_PARTS = {
+    "beds": re.compile(r"(?P<n>\d+|[a-z]+)[- ]?(?:bed(?:room)?s?|br|bd)"),
+    "baths": re.compile(r"(?P<n>\d+(?:\.\d+)?|[a-z]+)(?: full)?[- ]?(?:bath(?:room)?s?|ba)"),
+    "sqft": re.compile(_ABOUT + r"(?P<n>\d[\d,]*)[- ]?(?:sq\.? ?ft\.?|square[- ]f(?:ee|oo)t|sf)"
+                       r"(?: (?:of )?(?:living|interior)(?: space| area)?)?(?: total)?"),
+    "year": re.compile(r"(?:built|constructed|year built:?)(?: in)? (?P<n>\d{4})|(?P<m>\d{4}) (?:build|construction)"),
+    "zip": re.compile(r"(?:zip(?: code)?:? )?(?P<n>\d{5})"),
+    "price": re.compile(r"(?:asking(?: price)?:? |list(?:ed)?(?: price)?(?: at)?:? |priced at |price:? )?"
+                        r"\$(?P<n>\d[\d,]*(?:\.\d+)?)(?: ?(?P<u>k|m|million))?"),
+}
+_TYPE_WORDS = re.compile(r"\b(?:home|house|residence|property|dwelling|unit)\b")
+_TYPE_SAME = {"condominium": "condo", "townhome": "townhouse", "row home": "rowhouse", "row house": "rowhouse",
+              "single family detached": "single family", "sfr": "single family"}
+
+
+def _type_key(text):
+    t = re.sub(r"[^a-z0-9]+", " ", str(text or "").lower())
+    t = re.sub(r"\s+", " ", _TYPE_WORDS.sub(" ", t)).strip()
+    return _TYPE_SAME.get(t, t)
+
+
+def _fact_number(text):
+    text = (text or "").replace(",", "")
+    try:
+        return float(text)
+    except ValueError:
+        return listing_summary._NUMBER_WORDS.get(text)
+
+
+def shown_values(card, row, year_built=None, city=None):
+    """What the card and panel already show from structured fields, for the duplicate check."""
+    f = card.get("facts") or {}
+    city = (CITY_CFG.get(city or "") or {}).get("name") or ""
+    area = str((card.get("area") or {}).get("name") or "")
+    places = {_place_key(x) for x in (area, *re.split(r"[·/]", area), city, *_address_places(card.get("address"))) if x}
+    return {"beds": _num(f.get("beds")), "baths": _num(f.get("baths")), "sqft": _num(f.get("sqft")),
+            "year": year_built, "zip": _listing_zip(row) or None, "price": _num(card.get("price")),
+            "types": {_type_key(t) for t in (f.get("type"), f.get("homeType")) if t}, "places": places - {""}}
+
+
+_PLACE_WORDS = re.compile(r"\b(?:in|located|located in|the|of|neighbou?rhood|area|section|city|town|part|heart)\b")
+
+
+def _place_key(text):
+    """A place name for the repeat check: "In Graduate Hospital neighborhood" -> "graduate hospital"; names joined
+    with "·" or "/" ("Rockridge · Oakland") are split by the caller's split, not here."""
+    t = re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower())
+    return re.sub(r"\s+", " ", _PLACE_WORDS.sub(" ", t)).strip()
+
+
+def _address_places(address):
+    """The town in an address ("..., Oakland, CA 94611" -> "Oakland")."""
+    parts = [p.strip() for p in str(address or "").split(",")]
+    return [p for p in parts[1:] if p and not re.match(r"^[A-Z]{2}\b|\d", p)]
+
+
+def _part_repeats(part, shown):
+    part = part.strip(" .:-").lower()
+    if not part:
+        return True
+    if shown["types"] and _type_key(part) in shown["types"]:
+        return True
+    if shown.get("places") and _place_key(part) in shown["places"]:
+        return True
+    for name, rx in _DUP_PARTS.items():
+        m = rx.fullmatch(part)
+        value = shown.get(name)
+        if not m or value in (None, ""):
+            continue
+        n = _fact_number(m.group("n") or (m.groupdict().get("m") or ""))
+        if n is None:
+            continue
+        if name == "price":
+            n *= {"k": 1e3, "m": 1e6, "million": 1e6}.get(m.group("u") or "", 1)
+            return abs(n - value) < 1
+        if name == "sqft":
+            return abs(n - value) <= max(1, 0.005 * value)
+        if name == "zip":
+            return m.group("n") == str(value)
+        return n == float(value)
+    return False
+
+
+def repeats_card(text, shown):
+    """True when the fact only repeats the card's own fields: every part of it (split at commas, "and", "&", "/",
+    "·", ";") is a bed or bath count, floor area, year built, ZIP code, asking price or home type equal to the card's."""
+    parts = re.split(r",(?!\d{3})|;|/|·|&|\band\b|\bwith\b", text or "")   # not the comma in "1,712"
+    if shown.get("places"):   # a place name holding a split word ("Fishtown / Kensington", "Rockridge · Oakland")
+        if _place_key(text) in shown["places"]:
+            return True
+    return bool(text and text.strip()) and all(_part_repeats(p, shown) for p in parts)
+
+
+def published_facts(card, row, ctx, year_built=None):
+    """([{text, kind}], how many the duplicate check dropped) for the detail panel: the listing's fact list
+    (listing_summary) while its description is unchanged, within the publishing window and not taken down, minus
+    facts that only repeat the card's own fields (or the place names the header shows) and facts under the importance
+    bar (listing_summary.is_trivia, for records made before the summariser dropped them), in KINDS order (issue,
+    update, terms, location, feature), at most FACTS_SHOWN unless the extra ones are sale terms or problems."""
+    summaries = ctx.get("summaries") or {}
+    if not summaries or not text_published(card, ctx):
+        return [], 0
+    facts = listing_summary.summary_for(summaries, row) or []
+    shown = shown_values(card, row, year_built, ctx.get("city"))
+    out, dropped = [], 0
+    for f in facts:
+        text = re.sub(r"\s+", " ", str((f or {}).get("text") or "")).strip() if isinstance(f, dict) else ""
+        if (not text or len(text) > listing_summary.FACT_CHARS or len(text.split()) > listing_summary.FACT_WORDS
+                or f.get("kind") not in listing_summary.KINDS):
+            continue
+        if repeats_card(text, shown) or listing_summary.is_trivia(text, f.get("kind")):
+            dropped += 1
+            continue
+        out.append({"text": text, "kind": f["kind"]})
+    out.sort(key=lambda x: listing_summary.KINDS.index(x["kind"]))
+    # the ceiling: problems and sale terms are always kept; updates, location and features fill up to FACTS_SHOWN
+    room = FACTS_SHOWN - sum(1 for x in out if x["kind"] in ("issue", "terms"))
+    kept = []
+    for x in out:
+        if x["kind"] in ("issue", "terms"):
+            kept.append(x)
+        elif room > 0:
+            kept.append(x)
+            room -= 1
+        else:
+            dropped += 1
+    return kept, dropped
+
+
+def card_summary(card, row, ctx, facts=None):
+    """The card's one-to-three-sentence summary, under the same window and takedowns as the facts, or None: the stored
+    one (the model's own, or the second pass's sentences from the facts; listing_summary checked both) unless it names
+    the street, the neighbourhood or the city the card already shows. A listing with no stored summary gets none: never
+    a list of facts."""
+    summaries = ctx.get("summaries") or {}
+    if not summaries or not text_published(card, ctx):
         return None
-    text = redact(text.strip())
-    if len(text) > DESCRIPTION_MAX:
-        cut = text.rfind(". ", 0, DESCRIPTION_MAX)
-        text = text[:cut + 1 if cut > DESCRIPTION_MAX // 2 else DESCRIPTION_MAX].rstrip() + " …"
-    return text
+    key = normalize_address(card.get("address"), ctx.get("city") or "")
+    street = re.sub(r"\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|ct|pl|ter|way|n|s|e|w)\b", " ",
+                    str(key[1] if key else "").lower()).strip()
+    area = str((card.get("area") or {}).get("name") or "")
+    names = [n.strip().lower() for n in re.split(r"[·/]", area) if len(n.strip()) > 3] + ([street] if len(street) > 3 else [])
+    names += [n.lower() for n in listing_summary.CITY_NAMES.get(ctx.get("city") or "", ())]
+    s = listing_summary.card_summary_for(summaries, row)
+    if s and len(s) <= listing_summary.SUMMARY_CHARS and len(s.split()) <= listing_summary.SUMMARY_WORDS and not any(
+            re.search(r"\b" + re.escape(n) + r"\b", s.lower()) for n in names):
+        return s
+    return None
 
 
-def _utf16(text, i):
-    """A Python string index as a JavaScript (UTF-16) one: they differ after characters outside the BMP (emoji)."""
-    return len(text[:i].encode("utf-16-le")) // 2
-
-
-def description_matches(text, signals):
-    """[{signal, label, start, end}]: where each of the card's text signals matched in ``text`` (first match, the same
-    pattern that made the tag), as UTF-16 offsets for the browser, in reading order."""
-    out = []
-    for name in signals:
-        rx = _SIGNAL_RE.get(name)
-        m = rx.search(text) if rx else None
-        if m:
-            out.append({"signal": name, "label": SIGNAL_ITEMS.get(name, (0, name.replace("_", " ")))[1],
-                        "start": _utf16(text, m.start()), "end": _utf16(text, m.end())})
-    return sorted(out, key=lambda x: x["start"])
+# What a detail file may carry from a listing's text: only "facts". The others are what earlier builds wrote (the
+# description, its highlight offsets, the matched phrases) and are stripped on a takedown too.
+TEXT_FIELDS = ("facts", "description", "matches", "quotes")
 
 
 def remove_description(root, entry, path=None, log=print):
-    """Takedown: add a listing URL or publisher to the removal list and strip the description and highlights from the
-    detail files already written under ``root`` (the next build leaves them out as well). Returns files changed."""
+    """Takedown: add a listing URL or publisher to the removal list and strip what was taken from its text (the card
+    summary and the detail file's facts) from the files already written under ``root`` (the next build leaves them out
+    as well). Returns files changed."""
     path = Path(path or DESCRIPTION_REMOVALS)
     entry = entry.strip()
     if entry.lower() not in read_removals(path):
@@ -1274,17 +1563,24 @@ def remove_description(root, entry, path=None, log=print):
     key, changed = entry.lower(), 0
     for city in CITY_IDS:
         doc = read_json(Path(root) / city / "listing-cards.json") or {}
+        cards_changed = False
         for c in doc.get("cards") or []:
             names = {str(x).lower() for x in [c.get("url"), c.get("source")]
                      + [v for link in c.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
+            if key in names and "summary" in c:
+                c.pop("summary")
+                cards_changed = True
             detail = Path(root) / city / "listing-detail" / f"{c.get('detail')}.json"
             d = read_json(detail) if key in names and c.get("detail") else None
-            if d and ("description" in d or "matches" in d):
-                d.pop("description", None)
-                d.pop("matches", None)
+            if d and any(k in d for k in TEXT_FIELDS):
+                for k in TEXT_FIELDS:
+                    d.pop(k, None)
                 write_json(detail, d)
                 changed += 1
-    log(f"description removal: {entry} recorded in {path.name}; {changed} detail files changed")
+        if cards_changed:
+            write_json(Path(root) / city / "listing-cards.json", doc)
+            changed += 1
+    log(f"takedown: {entry} recorded in {path.name}; {changed} files changed")
     return changed
 
 
@@ -1298,6 +1594,46 @@ def _locator(store, city):
         return None
     from .geo import Locator
     return Locator(path, spec["name"])
+
+
+class StoreSales:
+    """The latest recorded sale of a listing's own address among the store's sales (every year the store holds), for
+    the card's "Last sold" line. The rule is the tagger's same-address match (listing_analysis.AreaIndex.locate), made
+    strict on units: the same house number on the same street and ZIP code and the same unit, or no unit on either
+    side (a co-op or building sale recorded without a unit is not any one apartment's). All the matched sales must be
+    one home (one parcel where the records name it), and with the publisher's coordinates a sale recorded further
+    than MATCH_NEAR_KM away is not this home. Sales are the store's: at least schema.MIN_PRICE,
+    residential, each source's own deed-type rules; a price inferred from a tax roll (ROLL_PRICE) is left out."""
+
+    def __init__(self, store, city, rows):
+        self.city, self.by_street = city, {}
+        wanted = set()
+        for r in rows:
+            key = normalize_address(r.get("address"), city)
+            if key and key[0].isdigit():
+                wanted.add((key[1], str(r.get("zip") or "")[:5] or key[3] or ""))
+        streets = {w[0] for w in wanted}
+        for r in store.iter_rows(city) if wanted else ():
+            if r.get("price_source") == ROLL_PRICE or not r.get("date") or not _to_int(r.get("price")):
+                continue
+            key = normalize_address(r.get("address"), city)
+            if not key or not key[0].isdigit() or key[1] not in streets:
+                continue
+            zip_code = (r.get("zip") or "")[:5] or key[3] or ""
+            self.by_street.setdefault((key[1], zip_code), []).append((key[0], key[2], r))
+
+    def match(self, row, point=None):
+        key = normalize_address(row.get("address"), self.city)
+        if not key or not key[0].isdigit():
+            return None
+        zip_code = str(row.get("zip") or "")[:5] or key[3] or ""
+        exact = [(u, r) for n, u, r in self.by_street.get((key[1], zip_code), []) if n == key[0] and u == key[2]]
+        if not exact or len({u for u, _ in exact}) > 1 or len({r.get("parcel") for _, r in exact if r.get("parcel")}) > 1:
+            return None
+        latest = max((r for _, r in exact), key=lambda r: r["date"])
+        if _far({"lat": _float(latest.get("lat")), "lon": _float(latest.get("lon"))}, point):
+            return None
+        return latest
 
 
 class StorePlaces:
@@ -1387,11 +1723,21 @@ def lookup_client():
     return Client(min_interval=0.5, retries=2, timeout=60, log=lambda *_: None)
 
 
-def build(root, city, store=None, now=None, listings_root=None, client=None, log=print):
+def summary_dir_for(store, summary_dir=None):
+    """Where listing_summary's store is: ``summary_dir`` if given, else <store>/listing-analysis; None without either."""
+    if summary_dir:
+        return Path(summary_dir)
+    root = getattr(store, "root", None)
+    return Path(root) / SUMMARY_DIR if root else None
+
+
+def build(root, city, store=None, now=None, listings_root=None, client=None, log=print, summary_dir=None,
+          sales_client=None):
     """The listing-cards document for one city, or None when the city has no merged listings.
 
     With a `client` (engine/http.py), listings whose address matches no recorded sale have their property record
-    looked up by address (AddressRecords); without one nothing is fetched and only cached answers are used."""
+    looked up by address (AddressRecords); without one nothing is fetched and only cached answers are used. With a
+    `sales_client` (last_sales.history_client), addresses not yet in the last-sale cache are looked up the same way."""
     root = Path(root)
     now = now or datetime.now(timezone.utc)
     listings = read_json(Path(listings_root or root) / city / "listings.json")
@@ -1430,10 +1776,14 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
            "sold": SoldIndex(sales_doc, areas_doc.get("areas") or []),
            "cityFigures": city_figures(root, city), "photoCity": bool(tags_doc.get("photoTagging")),
            "removals": read_removals(),
+           # the fact lists listing_summary wrote from each description (the detail panel's "From the listing")
+           "summaries": (listing_summary.load_store(summary_dir_for(store, summary_dir), city)
+                         if summary_dir_for(store, summary_dir) else {}),
            "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None,
            # condo units, values and sales (engine/condos.py); None without them: condos then get no estimate
            "condo": _condos(store, city, log) if parcels is not None else None,
-           "places": StorePlaces(store, city) if store is not None and city in STORE_PLACED and parcels is None else None}
+           "places": StorePlaces(store, city) if store is not None and city in STORE_PLACED and parcels is None else None,
+           "storeSales": None, "history": None, "saleReasons": None}
     rows = [r for r in listings["rows"] if isinstance(r, dict) and r.get("url")]
     seen = {u for r in rows for u in [r["url"]] + [s.get("url") for s in r.get("sources") or []]}
     # homes kept by the tag store past the 7-day snapshot (photo findings live 30 days) still get a card
@@ -1451,6 +1801,12 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
                     or (lat is None and not sale_position(sale, _listing_zip(r), ctx["bounds"]))):
                 asked.append((r.get("address"), r.get("zip")))
         ctx["addresses"] = AddressRecords(store, city, client, ctx["today"], log).prepare(asked)
+    if store is not None and hasattr(store, "iter_rows"):
+        ctx["storeSales"] = StoreSales(store, city, rows)
+    if store is not None and city in last_sales.CITIES:
+        ctx["history"] = last_sales.LastSales(store, city, sales_client, ctx["today"], log).prepare(rows)
+    if store is not None and hasattr(store, "iter_rows") and city == "alameda":
+        ctx["saleReasons"] = last_sales.StoreReasons(store, city, rows)
     cards = [card_for(r, ctx) for r in rows]
     details = {}
     for c in cards:
@@ -1477,7 +1833,12 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
                     "estimates": {"model": len(models), "rough": sum(1 for c in models if c["estimate"].get("rough")),
                                   "withRange": sum(1 for c in models if c["estimate"].get("low"))},
                     "modelled": len(models), "withPhotoEstimate": sum(1 for c in models if c["estimate"].get("photo")),
-                    "withFindings": sum(1 for c in cards if (c.get("photo") or {}).get("findings")),
+                    "withFacts": sum(1 for d in details.values() if d.get("facts")),
+                    "withSummary": sum(1 for c in cards if c.get("summary")),
+                    # listings with a finding the site shows (clear); those whose findings are all low confidence
+                    "withFindings": sum(1 for c in cards if (c.get("photo") or {}).get("clearFindings")),
+                    "withLessClearOnly": sum(1 for c in cards if (c.get("photo") or {}).get("findings")
+                                             and not c["photo"].get("clearFindings")),
                     "position": {k: sum(1 for c in models if c["estimate"].get("position") == k)
                                  for k in ("in", "under", "over")},
                     "rough": dict(Counter(c["estimate"]["roughReason"] for c in models if c["estimate"].get("rough"))),
@@ -1495,8 +1856,9 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
     }
 
 
-def publish(root, city, store=None, now=None, log=print, listings_root=None, client=None):
-    doc = build(root, city, store, now, listings_root, client, log)
+def publish(root, city, store=None, now=None, log=print, listings_root=None, client=None, summary_dir=None,
+            sales_client=None):
+    doc = build(root, city, store, now, listings_root, client, log, summary_dir, sales_client)
     if doc is None:
         return None
     details = doc.pop("_details")
@@ -1523,9 +1885,10 @@ def refresh(root, cities=CITY_IDS, store_dir="store", log=print):
     from .store import Store
     store = Store(store_dir) if store_dir and os.path.isdir(store_dir) else None
     client = lookup_client() if store is not None else None
+    sales_client = last_sales.history_client() if store is not None else None
     for city in cities:
         try:
-            publish(root, city, store, log=log, client=client)
+            publish(root, city, store, log=log, client=client, sales_client=sales_client)
         except Exception as exc:   # noqa: BLE001  the cards are a derived view; the next run rebuilds them
             log(f"{city}: listing cards not rebuilt ({type(exc).__name__}: {exc})")
 
@@ -1539,8 +1902,11 @@ def main(argv=None):
                                                        "file itself need not be published with the site)")
     parser.add_argument("--offline", action="store_true", help="do not look up property records by address; "
                                                                "use only the store and the cached lookups")
+    parser.add_argument("--summaries", type=Path, help="the folder holding summaries/<city>.json (engine/listing_summary.py; "
+                                                       "default <store>/listing-analysis)")
     parser.add_argument("--remove-description", metavar="URL_OR_PUBLISHER",
-                        help="takedown: stop publishing this listing's (or publisher's) description, now and on rebuilds")
+                        help="takedown: stop publishing the facts taken from this listing's (or publisher's) text, now "
+                             "and on rebuilds")
     args = parser.parse_args(argv)
     if args.remove_description:
         remove_description(args.output, args.remove_description)
@@ -1548,8 +1914,10 @@ def main(argv=None):
     from .store import Store
     store = Store(args.store) if os.path.isdir(args.store) else None
     client = lookup_client() if store is not None and not args.offline else None
+    sales_client = last_sales.history_client() if client is not None else None
     for city in [args.city] if args.city else CITY_IDS:
-        if publish(args.output, city, store, listings_root=args.listings, client=client) is None:
+        if publish(args.output, city, store, listings_root=args.listings, client=client,
+                   summary_dir=args.summaries, sales_client=sales_client) is None:
             print(f"{city}: no listings.json, skipped")
     return 0
 

@@ -3,7 +3,7 @@ import math
 import random
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from engine import listing_cards as lc
@@ -210,6 +210,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual([c["url"] for c in doc["cards"]], ["https://x/2", "https://x/3", "https://x/4", "https://x/1", "https://x/old"])
         self.assertNotIn("lat", by["https://x/2"])
         self.assertEqual(doc["summary"]["withPin"], 3)
+        self.assertEqual((doc["summary"]["withFindings"], doc["summary"]["withLessClearOnly"]), (1, 0))
         self.assertEqual(by["https://x/old"]["inSnapshot"], False)
         self.assertEqual(by["https://x/old"]["area"]["key"], "Fishtown|")
 
@@ -260,13 +261,14 @@ class BuildTests(unittest.TestCase):
         plus, minus = [i["text"] for i in c["plus"]], [i["text"] for i in c["minus"]]
         self.assertIn("Renovated", plus)
         self.assertIn("Sold as-is", minus)
-        self.assertIn("Water-stained ceiling · 2 rooms", minus)
+        self.assertIn("Stain on ceiling · 2 rooms", minus)
         self.assertIn("Not shown in photos: basement", minus)
         self.assertFalse(any(i["kind"] == "area" for i in c["plus"] + c["minus"]))   # incidents and price trend: Area tab only
         self.assertFalse(any("incidents" in t.lower() or t.startswith("Prices here") for t in plus + minus))
         self.assertFalse(any("$/sq ft" in t for t in plus + minus))      # dropped: no implied bargain
         self.assertEqual(c["signals"], ["as_is", "renovated"])
         self.assertEqual(c["photo"]["findings"], 3)
+        self.assertEqual(c["photo"]["clearFindings"], 3)          # no finding here is low confidence
         self.assertEqual([x["src"] for x in c["photo"]["crops"]], ["analysis/crops/philadelphia/a.jpg", "analysis/crops/philadelphia/b.jpg"])
         self.assertEqual([x["point"] for x in c["photo"]["crops"]], [{"x": 0.3, "y": 0.6}, None])   # parallel to src
         fish = by["https://x/1"]
@@ -281,7 +283,7 @@ class BuildTests(unittest.TestCase):
         write(self.root, "philadelphia/listing-tags.json", tags)
         _, by = self.cards()
         self.assertNotIn("photo", by["https://x/2"])
-        self.assertNotIn("Water-stained ceiling · 2 rooms", [i["text"] for i in by["https://x/2"]["minus"]])
+        self.assertNotIn("Stain on ceiling · 2 rooms", [i["text"] for i in by["https://x/2"]["minus"]])
 
     def test_model_estimate_for_a_matched_parcel(self):
         write(self.root, "philadelphia/model-predictor.json", PREDICTOR)
@@ -327,7 +329,7 @@ class BuildTests(unittest.TestCase):
         for k in ("value", "low", "high", "position", "vsPct", "rough", "roughReason"):
             self.assertEqual(e.get(k), before.get(k))         # the current estimate and its tested range untouched
         self.assertNotIn("photo", before)
-        self.assertEqual(e["photo"]["condition"], "needs repair")
+        self.assertEqual(e["photo"]["condition"], "damage visible in photos")
         self.assertEqual(e["photo"]["pct"], round((math.exp(0.05 * -4) - 1) * 100, 1))
         self.assertLess(e["photo"]["value"], e["value"])
         self.assertEqual(doc["summary"]["withPhotoEstimate"], 1)
@@ -349,7 +351,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual((by["https://x/1"]["firstSeen"], by["https://x/1"]["lastSeen"]), ("2026-11-01", "2026-11-05"))
         self.assertNotIn("lastSeen", by["https://x/2"])
 
-    def test_detail_files_hold_findings_quotes_and_nearby_sales(self):
+    def test_detail_files_hold_findings_facts_and_nearby_sales(self):
         write(self.root, "philadelphia/sales.json", {"typeNames": ["Single family", "Condo"], "columns": {
             "date": ["2026-06-01", "2026-07-01", "2026-05-01"], "price": [240000, 260000, 500000],
             "address": ["102 Main St", "100 Main St", "9 Far Rd"], "type": [0, 0, 0], "area": [0, 0, 1],
@@ -365,7 +367,14 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(d2["photo"]["findings"][0]["points"], [{"x": 0.3, "y": 0.6}, None])
         self.assertEqual(d2["photo"]["findings"][1]["points"], [])                    # no crops, no points
         self.assertEqual(d2["photo"]["missing"], ["basement"])
-        self.assertIn({"signal": "as_is", "label": "Sold as-is", "quote": "AS-IS"}, d2["quotes"])
+        # the tags stay on the card; the listing's words behind them are published nowhere
+        self.assertEqual(by["https://x/2"]["signals"], ["as_is", "renovated"])
+        self.assertTrue(all("why" not in x for x in by["https://x/2"]["minus"] + by["https://x/2"]["plus"]
+                            if x["kind"] == "description"))
+        for key in ("quotes", "description", "matches"):
+            self.assertNotIn(key, d2)
+            self.assertNotIn(key, by["https://x/2"])
+        self.assertNotIn("AS-IS", Path(self.root, "philadelphia/listing-cards.json").read_text())
         self.assertEqual(d2["comps"][0]["address"], "9 Far Rd")                       # no pin: the area's latest sales
         self.assertNotIn("_details", json.loads(Path(self.root, "philadelphia/listing-cards.json").read_text()))
         (folder / "stale.json").write_text("{}")
@@ -1021,36 +1030,195 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class DescriptionTests(unittest.TestCase):
-    def test_description_and_matches(self):
-        from engine import listing_cards as lc
-        ctx = {"today": "2026-11-26", "removals": set()}
-        card = {"id": "k", "url": "https://m.test/a", "source": "Movoto", "date": "2026-11-20", "links": [],
-                "signals": ["as_is", "new_roof"]}
-        row = {"description": "  Home 🏡 sold as-is. New roof (2021). Token sk-abcdefghijklmnopqrstuvwxyz0123 here. "}
-        text = lc.published_description(card, row, ctx)
-        self.assertTrue(text.startswith("Home") and "[redacted]" in text and "sk-" not in text)
-        ms = lc.description_matches(text, card["signals"])
-        self.assertEqual([m["signal"] for m in ms], ["as_is", "new_roof"])
-        utf16 = text.encode("utf-16-le")
-        self.assertEqual(utf16[2 * ms[0]["start"]:2 * ms[0]["end"]].decode("utf-16-le"), "as-is")   # browser offsets
-        # older than 30 days, removed by URL or publisher, or no text: nothing
-        self.assertIsNone(lc.published_description({**card, "date": "2026-10-01"}, row, ctx))
-        self.assertIsNone(lc.published_description(card, row, {**ctx, "removals": {"https://m.test/a"}}))
-        self.assertIsNone(lc.published_description(card, row, {**ctx, "removals": {"movoto"}}))
-        self.assertIsNone(lc.published_description(card, {"description": "  "}, ctx))
+class StoreSalesTests(unittest.TestCase):
+    """The card's last sale: the same address among the store's recorded sales, however old; one home only; never a
+    price inferred from a tax roll."""
 
-    def test_remove_description(self):
-        from engine import listing_cards as lc
+    def test_latest_sale_of_the_same_home(self):
+        sales = [{"date": "2014-03-02", "price": 185000, "address": "12 Pine St", "zip": "60614", "parcel": "P1"},
+                 {"date": "2021-06-01", "price": 240000, "address": "12 Pine St", "zip": "60614", "parcel": "P1"},
+                 {"date": "2022-01-01", "price": 300000, "address": "14 Pine St", "zip": "60614", "parcel": "P2"},
+                 {"date": "2023-01-01", "price": 410000, "address": "20 Oak St Unit 2", "zip": "60614"},
+                 {"date": "2023-02-01", "price": 420000, "address": "20 Oak St Unit 3", "zip": "60614"},
+                 {"date": "2024-01-01", "price": 900000, "address": "30 Elm St", "zip": "60614", "price_source": "tax roll"},
+                 {"date": "2023-10-03", "price": 1230000, "address": "48 Stanhope St", "zip": "60614"}]
+        rows = [{"address": "12 Pine St, Chicago, IL 60614", "zip": "60614"}, {"address": "20 Oak St, Chicago, IL 60614"},
+                {"address": "20 Oak St #3, Chicago, IL 60614"}, {"address": "30 Elm St, Chicago, IL 60614"},
+                {"address": "99 Nowhere Rd, Chicago, IL 60614"}, {"address": "48 Stanhope St #1F, Chicago, IL 60614"}]
+        idx = lc.StoreSales(FakeStore({}, sales), "chicago", rows)
+        self.assertEqual(idx.match(rows[0])["price"], 240000)                  # the latest of its sales
+        self.assertIsNone(idx.match(rows[1]))                                  # no unit: not any one unit's sale
+        self.assertEqual(idx.match(rows[2])["price"], 420000)                  # its own unit
+        self.assertIsNone(idx.match(rows[3]))                                  # a tax-roll price is not a sale
+        self.assertIsNone(idx.match(rows[4]))
+        self.assertIsNone(idx.match(rows[5]))                                  # a building sale is not this unit's
+        # the publisher's coordinates far from the recorded sale: another home
+        sales[1].update(lat=41.92, lon=-87.65)
+        self.assertIsNone(lc.StoreSales(FakeStore({}, sales), "chicago", rows).match(rows[0], (41.80, -87.60)))
+
+
+class FactTests(unittest.TestCase):
+    """The detail panel's "From the listing": listing_summary's facts, within 30 days of the list date, not taken down,
+    minus facts that only repeat the card's own fields; never the description or a phrase of it."""
+    CARD = {"id": "K", "url": "https://m.test/a", "source": "Movoto", "date": "2026-11-20", "links": [], "price": 450000,
+            "facts": {"beds": 3, "baths": 2, "sqft": 1712, "type": "Single Family", "homeType": "Single family"}}
+    ROW = {"key": "K", "url": "https://m.test/a", "zip": "19125",
+           "description": "Sold as-is. New roof 2023. 3 beds, 2 baths, 1,712 sq ft, built 1925. Cash only."}
+
+    def ctx(self, facts, **extra):
+        from engine import listing_summary as ls
+        results = {"K": {"hash": ls.text_hash(ls.description_of(self.ROW)), "facts": facts}}
+        return {"today": "2026-11-26", "removals": set(), "summaries": results, **extra}
+
+    def test_facts_in_kind_order_with_card_repeats_dropped(self):
+        facts = [{"text": "Two-car garage", "kind": "feature"}, {"text": "3 beds, 2 baths", "kind": "feature"},
+                 {"text": "1,712 sq ft", "kind": "feature"}, {"text": "About 1,700 sq ft above grade", "kind": "feature"},
+                 {"text": "Built 1925", "kind": "feature"}, {"text": "Single-family home", "kind": "feature"},
+                 {"text": "ZIP 19125", "kind": "location"}, {"text": "Asking $450,000", "kind": "terms"},
+                 {"text": "New roof 2023", "kind": "update"}, {"text": "Sold as-is", "kind": "issue"},
+                 {"text": "3 beds plus den", "kind": "feature"}, {"text": "4 bedrooms", "kind": "feature"}]
+        out, dropped = lc.published_facts(self.CARD, self.ROW, self.ctx(facts), year_built=1925)
+        self.assertEqual([f["text"] for f in out], ["Sold as-is", "New roof 2023", "Two-car garage",
+                                                    "About 1,700 sq ft above grade", "3 beds plus den", "4 bedrooms"])
+        self.assertEqual(dropped, 6)
+        # a bare year built is under the importance bar either way (the building's age as context)
+        out, _ = lc.published_facts(self.CARD, self.ROW, self.ctx([{"text": "Built 1925", "kind": "feature"}]))
+        self.assertEqual(out, [])
+        out, _ = lc.published_facts(self.CARD, self.ROW, self.ctx([{"text": "Built 1925, gut renovated 2020", "kind": "update"}]), 1925)
+        self.assertEqual(len(out), 1)
+
+    def test_ceiling_keeps_problems_and_terms(self):
+        facts = ([{"text": f"Term {i} fee ${i}0", "kind": "terms"} for i in range(1, 7)]
+                 + [{"text": "Fire damage in kitchen", "kind": "issue"}]
+                 + [{"text": f"Feature number {i} garage", "kind": "feature"} for i in range(1, 6)]
+                 + [{"text": "Stainless appliances", "kind": "feature"}])
+        out, dropped = lc.published_facts(self.CARD, self.ROW, self.ctx(facts))
+        self.assertEqual([f["kind"] for f in out], ["issue"] + ["terms"] * 6 + ["feature"])
+        self.assertEqual(dropped, 5)                  # 4 features over the ceiling, 1 trivia
+
+    def test_window_takedown_changed_text_and_limits(self):
+        facts = [{"text": "Sold as-is", "kind": "issue"}]
+        self.assertEqual(len(lc.published_facts(self.CARD, self.ROW, self.ctx(facts))[0]), 1)
+        self.assertEqual(lc.published_facts({**self.CARD, "date": "2026-10-01"}, self.ROW, self.ctx(facts))[0], [])
+        self.assertEqual(lc.published_facts(self.CARD, self.ROW, self.ctx(facts, removals={"movoto"}))[0], [])
+        self.assertEqual(lc.published_facts(self.CARD, self.ROW, self.ctx(facts, removals={"https://m.test/a"}))[0], [])
+        changed = {**self.ROW, "description": self.ROW["description"] + " Price improved."}
+        self.assertEqual(lc.published_facts(self.CARD, changed, self.ctx(facts))[0], [])    # asked again first
+        self.assertEqual(lc.published_facts(self.CARD, self.ROW, {**self.ctx(facts), "summaries": {}})[0], [])
+        bad = [{"text": "word " * 17, "kind": "feature"}, {"text": "x" * 111, "kind": "feature"},
+               {"text": "Odd kind", "kind": "opinion"}, {"text": "", "kind": "issue"}, "Sold as-is"]
+        self.assertEqual(lc.published_facts(self.CARD, self.ROW, self.ctx(bad))[0], [])
+
+    def test_signal_items_from_names_only(self):
+        plus, minus, _ = lc.signal_items({"new_roof": "2019", "as_is": True})
+        self.assertEqual([x["text"] for x in plus + minus][:1], ["New roof 2019"])
+        self.assertEqual(len(plus + minus), 2)
+
+    def test_card_summary_is_the_stored_one_or_none(self):
+        from engine import listing_summary as ls
+        card = {**self.CARD, "address": "1641 Conlyn St, Philadelphia, PA 19141", "area": {"name": "Germantown"}}
+        facts = [{"text": "Sold as-is", "kind": "issue"}, {"text": "New roof 2023", "kind": "update"}]
+        ctx = self.ctx(facts, city="philadelphia")
+        key = ls.text_hash(ls.description_of(self.ROW))
+        ok = "House sold as-is with a new roof from 2023."
+        ctx["summaries"]["K"] = {"hash": key, "facts": facts, "summary": ok}
+        self.assertEqual(lc.card_summary(card, self.ROW, ctx, facts), ok)
+        # a stored summary naming the neighbourhood, the street or the city is not shown, and none is built from the facts
+        for named in ("House in Germantown sold as-is.", "House on Conlyn sold as-is.", "Philadelphia house, as-is."):
+            ctx["summaries"]["K"]["summary"] = named
+            self.assertIsNone(lc.card_summary(card, self.ROW, ctx, facts))
+        ctx["summaries"]["K"].pop("summary")                           # none stored: none shown, never a list of facts
+        self.assertIsNone(lc.card_summary(card, self.ROW, ctx, facts))
+        written = "This house is sold as-is. It had a new roof in 2023."  # the second pass's sentences are shown as stored
+        ctx["summaries"]["K"].update(summary=written, summaryFrom="facts")
+        self.assertEqual(lc.card_summary(card, self.ROW, ctx, facts), written)
+        ctx["summaries"]["K"].pop("summary")
+        self.assertIsNone(lc.card_summary(card, self.ROW, ctx, []))     # no published fact: no summary
+        self.assertIsNone(lc.card_summary({**card, "date": "2026-10-01"}, self.ROW, ctx, facts))   # past the window
+
+    def test_repeats_card_is_conservative(self):
+        shown = lc.shown_values(self.CARD, self.ROW, 1925)
+        for text in ("3 bedrooms", "Three beds", "2 baths", "3 bed / 2 bath", "1,712 square feet", "Built in 1925",
+                     "Single family", "$450K", "19125"):
+            self.assertTrue(lc.repeats_card(text, shown), text)
+        places = lc.shown_values({**self.CARD, "area": {"name": "Rockridge · Oakland"}}, self.ROW, None, "philadelphia")
+        for text in ("In Rockridge neighborhood", "Located in Philadelphia", "Oakland"):
+            self.assertTrue(lc.repeats_card(text, places), text)
+        self.assertFalse(lc.repeats_card("Two blocks from Rockridge BART", places))
+        for text in ("4 beds", "2 full baths, 1 half bath", "1,712 sq ft plus basement", "Built 1925, gut renovated 2020",
+                     "Lot 2,000 sq ft", "Price cut to $430,000", "Two-family home", "Garage", "Corner lot"):
+            self.assertFalse(lc.repeats_card(text, shown), text)
+
+    def test_detail_file_gets_facts_from_the_store(self):
+        from engine import listing_summary as ls
+        with tempfile.TemporaryDirectory() as tmp:
+            root, summaries = Path(tmp, "site"), Path(tmp, "store", "listing-analysis")
+            text = "Sold as-is. Cash only. Tenant in place until June."
+            rows = [row("https://x/1", "100 Main Street, Philadelphia, PA 19125", "2026-11-20", 250000, sqft=1200, beds=3,
+                        description=text)]
+            write(root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": rows})
+            ls.save_store(summaries, "philadelphia", {rows[0]["key"]: {"hash": ls.text_hash(text), "facts": [
+                {"text": "Tenant in place until June", "kind": "terms"}, {"text": "Sold as-is", "kind": "issue"},
+                {"text": "3 bedrooms", "kind": "feature"}], "summary": "Three-bedroom home sold as-is with a tenant in place."}})
+            doc = lc.publish(root, "philadelphia", now=NOW, log=lambda *_: None, summary_dir=summaries)
+            d = json.loads((root / "philadelphia" / "listing-detail" / f"{doc['cards'][0]['detail']}.json").read_text())
+            self.assertEqual(d["facts"], [{"text": "Sold as-is", "kind": "issue"},
+                                          {"text": "Tenant in place until June", "kind": "terms"}])
+            self.assertNotIn("description", d)
+            self.assertEqual(doc["summary"]["withFacts"], 1)
+            self.assertEqual(doc["cards"][0]["summary"], "Three-bedroom home sold as-is with a tenant in place.")
+            self.assertEqual(doc["summary"]["withSummary"], 1)
+            # past the 30-day window: neither facts nor summary
+            late = lc.build(root, "philadelphia", now=NOW + timedelta(days=40), summary_dir=summaries)
+            self.assertNotIn("summary", late["cards"][0])
+            self.assertFalse(any(d.get("facts") for d in late["_details"].values()))
+            published = "".join(p.read_text() for p in root.rglob("*.json") if p.name != "listings.json")
+            self.assertNotIn("Cash only", published)
+            # the default place: <store>/listing-analysis
+            self.assertEqual(lc.summary_dir_for(RootedStore(str(Path(tmp, "store")))), summaries)
+
+    def test_remove_description_strips_facts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root, removals = Path(tmp, "site"), Path(tmp, "removals.txt")
             (root / "philadelphia" / "listing-detail").mkdir(parents=True)
             lc.write_json(root / "philadelphia" / "listing-cards.json",
-                          {"cards": [{"id": "k", "url": "https://m.test/a", "links": [], "detail": "d1"}]})
-            lc.write_json(root / "philadelphia" / "listing-detail" / "d1.json", {"id": "k", "description": "x", "matches": []})
-            self.assertEqual(lc.remove_description(root, "https://m.test/a", path=removals, log=lambda *_: None), 1)
+                          {"cards": [{"id": "k", "url": "https://m.test/a", "links": [], "detail": "d1", "summary": "Sold as-is."}]})
+            lc.write_json(root / "philadelphia" / "listing-detail" / "d1.json",
+                          {"id": "k", "facts": [{"text": "Sold as-is", "kind": "issue"}], "description": "x", "matches": []})
+            self.assertEqual(lc.remove_description(root, "https://m.test/a", path=removals, log=lambda *_: None), 2)
             self.assertEqual(json.loads((root / "philadelphia" / "listing-detail" / "d1.json").read_text()), {"id": "k"})
+            self.assertNotIn("summary", json.loads((root / "philadelphia" / "listing-cards.json").read_text())["cards"][0])
             self.assertEqual(lc.read_removals(removals), {"https://m.test/a"})
+
+
+class ClearFindingTests(unittest.TestCase):
+    """A low-confidence finding (lowConfidence, or confidence under LOW_CONFIDENCE) stays in the files with its flag but
+    never counts in a headline: clearFindings, the minus items and summary.withFindings use clear findings only."""
+    PHOTO = {"findingCount": 4, "credit": "Movoto", "coverage": {"rating": "good"}, "editing": {},
+             "findings": [{"type": "water_stain_ceiling", "room": "bedroom", "rooms": 2, "confidence": 0.8,
+                           "lowConfidence": False, "evidence": "ring", "crops": ["c/a.jpg"]},
+                          {"type": "water_stain_ceiling", "room": "kitchen", "rooms": 1, "confidence": 0.4,
+                           "lowConfidence": True, "evidence": "faucet", "crops": ["c/b.jpg"]},
+                          {"type": "peeling_paint", "room": "kitchen", "rooms": 1, "confidence": 0.5,
+                           "evidence": "paint", "crops": ["c/c.jpg"]}]}   # no flag: told by its confidence
+
+    def test_counts_and_items_use_clear_findings(self):
+        out, minus = lc.photo_summary(self.PHOTO)
+        self.assertEqual(out["findings"], 4)                     # every published finding, as before
+        self.assertEqual(out["clearFindings"], 2)                # the bedroom stain, seen in two rooms
+        self.assertFalse(out["allLow"])
+        self.assertEqual([x["low"] for x in out["crops"]], [False, True, True])   # crops keep the flag
+        texts = [m["text"] for m in minus]
+        self.assertIn("Stain on ceiling · 2 rooms", texts)
+        self.assertFalse(any(t.startswith("Peeling paint") for t in texts))
+        self.assertNotIn("faucet", json.dumps(minus))
+
+    def test_all_less_clear_counts_none(self):
+        photo = dict(self.PHOTO, findings=self.PHOTO["findings"][1:], findingCount=2)
+        out, minus = lc.photo_summary(photo)
+        self.assertEqual((out["findings"], out["clearFindings"], out["allLow"]), (2, 0, True))
+        self.assertFalse([m for m in minus if m["text"].startswith(("Stain", "Peeling"))])
+        self.assertEqual(lc.clear_finding_count(None), 0)
 
 
 class FindingPlacesTests(unittest.TestCase):

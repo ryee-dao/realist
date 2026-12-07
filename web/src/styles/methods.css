@@ -1,39 +1,72 @@
-/* Methods page: one plain question per card, the workings behind Details. Tokens only, so both themes follow. */
-.methods { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+/* Methods page: four topic cards of plain questions, each with a Yes / Partly / No / Too early chip, one evidence line
+   and a closed "Method" drop-down (plain box over a technical box). Tokens only, so both themes follow. */
+.methods { display: flex; flex-direction: column; gap: 16px; max-width: 780px; }
 .methods h2 { font: 600 15px var(--font); color: var(--text); margin: 0; }
-.mt-intro { display: flex; flex-direction: column; gap: 6px; max-width: 68ch; }
-.mt-intro p { margin: 0; color: var(--text-2); line-height: 1.55; font-size: 15px; }
-.mt-intro p.muted { font-size: 13px; }
+.mt-intro p { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.55; max-width: 64ch; }
+.mt-intro p + p { margin-top: 6px; }
+.mt-intro .muted { font-size: 13px; color: var(--muted); }
+.mt-sub { color: var(--muted); font-size: 13px; line-height: 1.45; }
 
-/* headline takeaways: one line each, tap to jump to the card */
-.mt-sum { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 16px 6px; }
-.mt-sum ul { list-style: none; margin: 6px 0 0; padding: 0; }
-.mt-sum li + li { border-top: 1px solid var(--line); }
-.mt-sum a { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; color: var(--text); text-decoration: none; line-height: 1.4; font-size: 14px; }
-.mt-sum a:hover span { color: var(--accent); text-decoration: underline; }
+/* answer chips: the site's .chip, plus a dashed one for "not graded yet" */
+.mt-chip { justify-content: center; }
+.chip.wait { background: transparent; color: var(--text-2); border: 1px dashed var(--line-strong); }
+.mt-key { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--text-2); align-items: center; }
+.mt-key span { display: inline-flex; gap: 6px; align-items: center; }
+.mt-key + .mt-sub { margin: -8px 0 0; }
 
-.mt-mark { display: inline-block; flex: none; font: 600 10.5px var(--mono); letter-spacing: 0.04em; padding: 2px 7px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
-.mt-mark.holds { color: var(--good-ink); border-color: var(--good); }
-.mt-mark.partly { color: var(--warn-ink); border-color: var(--warn); }
-.mt-mark.fail { color: var(--bad); border-color: var(--bad); }
-.mt-mark.progress { color: var(--muted); border-color: var(--line-strong); border-style: dashed; }
+.mt-jump { display: flex; flex-wrap: wrap; gap: 8px; }
+.mt-jump a { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); text-decoration: none; }
+.mt-jump a:hover { border-color: var(--line-strong); color: var(--text); }
 
-.mt-card { scroll-margin-top: 12px; padding-block: 18px; }
-.mt-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
-.mt-card-head h2 { font-size: 17px; line-height: 1.3; }
-.mt-card-head .mt-mark { margin-top: 3px; }
-.mt-answer p { margin: 0; color: var(--text); font-size: 15px; line-height: 1.6; }
-.mt-answer p + p { margin-top: 8px; }
-.mt-line { margin: 10px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.55; }
-.mt-line b { display: block; font: 600 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
+/* topic cards */
+.mt-topic { padding: 0; overflow: hidden; border-top: 3px solid var(--brand); scroll-margin-top: 12px; }
+.mt-topic-head { display: flex; gap: 12px; align-items: center; padding: 14px 18px 12px; border-bottom: 1px solid var(--line); }
+.mt-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); }
+.mt-topic-head h2 { font-size: 17px; }
+.mt-topic-head p { margin: 1px 0 0; color: var(--text-2); font-size: 13.5px; }
+.mt-topic ul { list-style: none; margin: 0; padding: 0 18px 2px; }
+.mt-topic li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; padding: 14px 0; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
+.mt-topic li:first-child { border-top: 0; }
+.mt-topic li > h3 { grid-column: 1; grid-row: 1; margin: 0; font: 600 15px/1.35 var(--font); color: var(--text); }
+.mt-topic li > .chip { grid-column: 2; grid-row: 1; min-width: 70px; font-size: 12px; padding: 3px 8px; align-self: start; }
+.mt-topic li > .mt-body { grid-column: 1 / -1; }
+.mt-body > p { margin: 3px 0 0; font-size: 14px; color: var(--text); line-height: 1.5; }
+.mt-body > .mt-sub { margin-top: 3px; }
 
-.mt-tech { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
-.mt-tech summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--accent); padding: 4px 0; }
-.mt-tech ul { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
-.mt-tech li + li { margin-top: 4px; }
+/* the Method drop-down: plain box on top, technical box below, at every width */
+.mt-method { margin-top: 6px; }
+.mt-method summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--font); color: var(--accent); padding: 3px 0; border-radius: 4px; }
+.mt-method summary::-webkit-details-marker { display: none; }
+.mt-method summary::before { content: "▸"; font-size: 10px; transition: transform 0.12s; }
+.mt-method[open] summary::before { transform: rotate(90deg); }
+.mt-two { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
+.mt-two h4 { margin: 0 0 6px; font: 600 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.mt-plain { padding: 12px 14px; border-radius: 10px; background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent); }
+.mt-plain h4 { color: var(--brand-ink); }
+.mt-plain p { margin: 0; max-width: 72ch; font: 400 14px/1.6 var(--font); color: var(--text); }
+.mt-tech { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.mt-tech p { margin: 0 0 8px; max-width: 72ch; }
+.mt-tech var { font-family: "STIX Two Text", "Latin Modern Roman", "Cambria", "DejaVu Serif", Georgia, serif; font-style: italic; font-size: 1.08em; color: var(--text); }
+.mt-eq { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "DejaVu Serif", Georgia, serif; font-size: 14.5px; color: var(--text); text-align: center;
+  padding: 8px 6px; margin: 0 0 8px; overflow-x: auto; border-bottom: 1px dashed var(--line); }
+.mt-eq sub, .mt-eq sup, .mt-tech sub, .mt-tech sup { font-size: 0.72em; }
+.mt-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; max-width: 72ch; }
+.mt-kv dt { font: 500 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.mt-kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 
-.mt-gloss { margin: 14px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 18px; }
-.mt-gloss > div:first-child { grid-column: 1 / -1; }
-.mt-gloss dt { font-weight: 600; color: var(--text); font-size: 12.5px; }
-.mt-gloss dd { margin: 0; color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
+/* closing cards */
+.mt-words summary { font: 600 15px var(--font); color: var(--text); cursor: pointer; border-radius: 4px; }
+.mt-words dl { margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 22px; }
+.mt-words dt { font-weight: 600; font-size: 13.5px; color: var(--text); }
+.mt-words dd { margin: 2px 0 0; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
 .mt-ask p { margin: 0; color: var(--text-2); }
+.mt-ask a { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+@media (max-width: 600px) {
+  .mt-topic-head, .mt-topic ul { padding-inline: 14px; }
+  .mt-topic li > .chip { min-width: 60px; }
+  .mt-tech { padding: 10px 11px; }
+  .mt-kv { grid-template-columns: minmax(0, 1fr); gap: 1px 0; }
+  .mt-kv dd { margin-bottom: 6px; }
+  .mt-eq { font-size: 13.5px; text-align: left; }
+}

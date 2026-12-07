@@ -1,0 +1,26 @@
+/* New listings: the area tier goal and weights (components/ListingGoal.tsx), kept to a short block above the cards. */
+.lc-goal { flex: 1 1 100%; order: 2; display: grid; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.lc-goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lc-goal-k { font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
+.lc-goal-row .segmented > * { padding: 3px 10px; font-size: 12.5px; }
+.lc-goal-btn { padding: 3px 10px; font-size: 12px; }
+.lc-goal-note { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+/* every slider on one row where there is room */
+.weights.f-weights.lc-goal-w { gap: 4px 16px; }
+.lc-goal-w .weight { font-size: 12px; gap: 1px; }
+.lc-goal-w .weight-top span { font-size: 10.5px; }
+@media (min-width: 1000px) {
+  .weights.f-weights.lc-goal-w.n5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .weights.f-weights.lc-goal-w.n6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .weights.f-weights.lc-goal-w.n7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .lc-goal-w .f-lg { display: none; }
+  .lc-goal-w .f-sm { display: inline; }
+}
+@media (max-width: 760px) {
+  .lc-goal-row .segmented { width: 100%; flex-wrap: nowrap; }
+  .lc-goal-row .segmented > * { padding: 4px 5px; font-size: 12px; min-width: 0; }
+  .lc-goal-k { flex: 1 1 auto; }
+  .lc-goal-row { gap: 6px; }
+  .lc-goal-btn { order: -1; margin-left: auto; }
+  .lc-goal-k { order: -2; }
+}

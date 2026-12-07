@@ -216,8 +216,9 @@ jobs:
               xvfb-run -a python -m engine.live_listings --city "$city" --output harvested-listings || echo "::warning::Could not refresh $city listings"
             fi
             # The raw snapshot holds publishers' photo links (and every publisher's copy of each description), so
-            # it is never copied into the site. The pages read listing-cards.json (our own figures and short quotes)
-            # and one listing-detail file per home, which carries the description for 30 days after the list date.
+            # it is never copied into the site. The pages read listing-cards.json (our own figures and, for 30 days
+            # after the list date, a short AI summary) and one listing-detail file per home (the AI fact list for the
+            # same 30 days, from store/listing-analysis/summaries); no description text is published.
             mkdir -p "web/public/data/$city"
             rm -f "web/public/data/$city/new-listings.json" "web/public/data/$city/listings.json"
           done
@@ -273,7 +274,8 @@ jobs:
           fi
 
       # Keep a durable, slim copy of the live listings on the data branch. Raw snapshots (descriptions and photo
-      # links) stay in the sealed cache; this seed holds only facts the site already shows, and no images.
+      # links) stay in the sealed cache; this seed holds only facts the site already shows, and no images. The
+      # last-sale cache the cards step wrote rides along (store/_lookups/<city>_last_sales.json).
       # The pull is --autostash: the tags step above may have changed store/listing-analysis (expired records), which
       # this step does not commit, and a plain rebase refuses to run over uncommitted changes.
       - name: Save the listing seed
@@ -285,6 +287,9 @@ jobs:
             || echo "::warning::Could not export the listing seed"
           cd store
           git add listing-seed
+          # the cards' last-sale cache (engine/last_sales.py): public recorded sale dates and prices per listed address,
+          # kept so each run asks the city records only about addresses not answered yet
+          for f in _lookups/*_last_sales.json; do if [ -e "$f" ]; then git add "$f"; fi; done
           if [ "$WATCH_OK" = true ] && [ -d listing-watch ]; then git add listing-watch; fi
           if git diff --cached --quiet; then
             echo "Listing seed unchanged."

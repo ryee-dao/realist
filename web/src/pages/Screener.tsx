@@ -1,10 +1,13 @@
 import '../styles/finder.css'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
-import { rentLines, yieldOn, yieldRange } from '../lib/rent'
-import { activityPercentiles, change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, shrunkGrowth, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradedYield, gradeOf, weightLink, gradeStyle, percentiles, rankPool, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
+import { rentLines, yieldRange } from '../lib/rent'
+import { change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
+import { effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
+import { useGoal } from '../lib/useGoal'
+import { GoalPicker, WeightSliders } from '../components/GoalWeights'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
 import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
@@ -12,55 +15,16 @@ import { listingsHref, useWatchlist } from '../lib/areaPick'
 import { noRanking, periods, Periods, spanNote } from '../lib/period'
 import DatedAreas from '../components/DatedAreas'
 
-// The 1-year change is a weightable data point, off (0) in every goal: much of an area's one-year change in median is
-// the luck of which homes sold (tools/area_stress.py), so it is shrunk toward the middle by its engine weight
-// (change1yWeight) as the 5-year change is. It is never part of the Areas tier.
-// Property incidents are weightable and part of every goal, offered where the city publishes them (elsewhere their
-// weight counts as 0). Below their floor an area counts at the city middle (50).
-// An old ?w= link that matches no goal opens as Custom with its own weights.
-type Factor = 'yield' | 'growth5' | 'growth1' | 'price' | 'activity' | 'crime' | 'property'
-type Weights = Record<Factor, number>
-
-const FACTORS: { id: Factor; label: string; short: string; hint: string }[] = [
-  { id: 'yield', label: 'Rental yield', short: 'Yield', hint: 'A year of ZIP-wide rent divided by the typical sale price' },
-  { id: 'growth5', label: '5-yr growth', short: '5-yr growth', hint: 'Change in the median sale price over five years' },
-  { id: 'growth1', label: '1-yr growth', short: '1-yr growth', hint: 'Change in the median sale price over one year' },
-  { id: 'price', label: 'Lower price', short: 'Price', hint: 'A lower median sale price scores higher' },
-  { id: 'activity', label: 'Active market', short: 'Sold', hint: 'Homes sold in the last 12 months (3 parts) and homes listed now (1 part)' },
-  { id: 'crime', label: 'Fewer violent incidents', short: 'Violent', hint: 'Police-recorded, per 1,000 residents; fewer scores higher' },
-  { id: 'property', label: 'Fewer property incidents', short: 'Property', hint: PROPERTY_DEF },
-]
-const PRESETS: { id: string; label: string; w: Weights }[] = [
-  { id: 'rental', label: 'Rental income', w: { yield: 5, growth5: 1, growth1: 0, price: 1, activity: 2, crime: 1, property: 1 } },
-  { id: 'hold', label: 'Buy and hold', w: { yield: 1, growth5: 4, growth1: 0, price: 0, activity: 2, crime: 1, property: 1 } },
-  { id: 'home', label: 'Homebuyer', w: { yield: 0, growth5: 2, growth1: 0, price: 2, activity: 1, crime: 3, property: 2 } },
-  { id: 'balanced', label: 'Balanced', w: { yield: 2, growth5: 2, growth1: 0, price: 2, activity: 2, crime: 2, property: 1 } },
-]
-// Where no incident weight is offered (Alameda County's all-areas view), the lead factor of Rental income and Buy and
-// hold would take 56% and 57% of the weight; one point less keeps it near its share with incidents (45%, 44%): 43%, 50%.
+// The goals, factors, weights, pool and ranking are shared with New listings (lib/goal.ts), so a tier means the same
+// on both pages; the chosen goal and weights are kept in this browser (lib/useGoal.ts).
 /** Shown where a county's areas carry property incidents only (Alameda County). */
 const VIOLENT_NONE = 'No violent incident figures: the published files don’t match official counts.'
-const PRESETS_NO_INC = PRESETS.map((p) => (p.id === 'rental' ? { ...p, w: { ...p.w, yield: 3 } }
-  : p.id === 'hold' ? { ...p, w: { ...p.w, growth5: 3 } } : p))
 
 // one method for every area: the change in the median sale price
 const g5 = (a: Area) => a.change5y
 const sgn = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(0)}%`
 /** "−8% to +12%": where a 1-year change likely lies; null without a range. */
 const range1 = (a: Area) => (a.medianYoYLow != null && a.medianYoYHigh != null ? `${sgn(a.medianYoYLow)} to ${sgn(a.medianYoYHigh)}` : null)
-
-/** The raw number behind each factor, oriented so that higher is better. */
-function raw(a: Area, f: Factor): number | null {
-  switch (f) {
-    case 'yield': return gradedYield(a)          // none where many sales are homes needing work
-    case 'growth5': return g5(a)
-    case 'growth1': return a.medianYoY
-    case 'price': return a.median12 == null ? null : -a.median12
-    case 'activity': return a.sales12
-    case 'crime': return a.violentRate == null ? null : -a.violentRate
-    case 'property': return a.propertyRate == null ? null : -a.propertyRate
-  }
-}
 
 /** Short display value for a factor. */
 function value(a: Area, f: Factor): string | null {
@@ -81,27 +45,16 @@ const GRADED_OF: Partial<Record<Factor, Graded>> = { growth5: 'change5y', growth
 const THIN: Partial<Record<Factor, Thin>> = { growth1: 'change1y', growth5: 'change5y', crime: 'violent', property: 'property' }
 
 interface Scored { area: Area; score: number; pctl: Partial<Record<Factor, number>>; missing: Factor[]; rank: number; tier: Tier; demoted: boolean }
-const IDS = FACTORS.map((f) => f.id)
 const INC: Factor[] = ['crime', 'property']
-/** The factors as one city's period names them: growth by its years where the data is old (lib/period.ts). */
-const factorsFor = (P: Periods) => (!P.dated ? FACTORS : FACTORS.map((f) => f.id === 'growth5' ? { ...f, label: P.growth5, short: P.span5, hint: `Change in the median sale price, ${P.span5}` }
-  : f.id === 'growth1' ? { ...f, label: P.growth1, short: P.span1, hint: `Change in the median sale price, ${P.span1}` }
-  : f.id === 'activity' ? { ...f, hint: `Homes sold ${P.in12} (3 parts) and homes listed now (1 part)` } : f))
 const howFor = (P: Periods) => [
   P.dated ? `Each area is ranked against the city on each factor, on ${P.tag12} figures.` : 'Each area is ranked against the city on each factor, today.',
   'A weak result on a heavily weighted factor pulls hard.',
   'Tiers S to D: closest to your weights first.',
 ]
+/** Under "By tier": what a tier is, in plain words (lib/grades.ts tierOf). */
+const TIER_LINE = 'Tiers are percentile ranks on the measures above, weighted for your goal: S top 10%, then A 20%, B 30%, C 25%, D the last 15%. The rank is not a rating of the area.'
 
-/** Order of the weights in a ?w= link: the six-number order of the older links (1-year weight second), then property
- *  incidents seventh. A six-number link reads that weight as 0; a five-number link (no 1-year weight) reads
- *  both as 0. */
-const LINK_ORDER: Factor[] = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime', 'property']
-/** Optional URL seeds for screenshots and sharing: ?w=5,0,1,1,2,1,0 (LINK_ORDER) and ?must=crime,yield. */
-function parseWeights(text: string): Weights | null {
-  const nums = weightLink(text)
-  return nums ? Object.fromEntries(LINK_ORDER.map((id, i) => [id, nums[i]])) as Weights : null
-}
+/** Optional URL seeds for screenshots and sharing: ?w=5,0,1,1,2,1,0 (lib/goal.ts LINK_ORDER) and ?must=crime,yield. */
 function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   const q = new URLSearchParams(window.location.search)
   const h = new URLSearchParams(window.location.hash.split('?')[1] ?? '')   // ?inc=1 also works after the hash route
@@ -110,7 +63,6 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-const presetFor = (w: Weights, list = PRESETS) => list.find((p) => IDS.every((id) => p.w[id] === w[id]))?.id ?? 'custom'
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
 export default function ScreenerPage({ city, theme }: { city: City; theme: Theme }) {
@@ -121,8 +73,6 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const { data } = useData<Areas>(`${city.id}/areas.json`)
   const P = periods(city, data?.through ?? city.through)
   const FACTORS_HERE = factorsFor(P)
-  const [w, setW] = useState<Weights>(SEED.w ?? PRESETS[0].w)
-  const [preset, setPreset] = useState(() => presetFor(SEED.w ?? PRESETS[0].w))
   const [must, setMust] = useState<Factor[]>(SEED.must)
   const [budget, setBudget] = useState('')
   const [minSales, setMinSales] = useState(30)
@@ -142,48 +92,25 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const incPool = partial && incOnly
   // The controls answer at once; the scoring, tier list, map and table follow from these deferred copies, so a slider
   // drag or typing a price skips the in-between results instead of queueing a full re-render for each.
-  const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
   // incidents and rent yield are offered where the city has them; elsewhere their weight counts as 0. With partial
   // incident coverage, incidents are offered only when the pool is the areas with incident data.
   // activity is not offered where counts are sales seen in tax records, not market volume (San Francisco)
-  const hasYield = useMemo(() => (data?.areas ?? []).some((a) => a.yield != null), [data])
-  const offered = (f: Factor) => f === 'property' ? city.context.propertyRate != null && (!partial || incPool)
-    : f === 'crime' ? city.context.violentRate != null && (!partial || incPool) : f === 'yield' ? yieldOn(city.context) && hasYield
-    : f === 'activity' ? !city.countsNotVolume : true
+  // (lib/goal.ts goalScope; its presets are rebalanced where no incident weight is offered)
+  const { offered, presets } = useMemo(() => goalScope(city, data?.areas ?? [], incPool), [city, data, incPool])
+  const goal = useGoal(presets, SEED.w)
+  const { w } = goal
+  const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
   const shown = FACTORS_HERE.filter((f) => offered(f.id))
-  // the goal presets for this view: rebalanced where no incident weight is offered (PRESETS_NO_INC)
-  const noInc = !offered('crime') && !offered('property')
-  const presets = noInc ? PRESETS_NO_INC : PRESETS
-  useEffect(() => {
-    const p = presets.find((x) => x.id === preset)
-    if (p && !IDS.every((id) => p.w[id] === w[id])) setW(p.w)
-  }, [noInc])   // eslint-disable-line react-hooks/exhaustive-deps
   // tiers in the incident-data view rank only the covered towns' areas: said so wherever the tier shows
   const amongTowns = incPool && city.context.incidentTowns?.length ? `among ${city.context.incidentTowns.join(' and ')}` : null
-  const ew = useMemo(() => Object.fromEntries(IDS.map((id) => [id, offered(id) ? dw[id] : 0])) as Weights, [dw, city, incPool, hasYield])   // eslint-disable-line react-hooks/exhaustive-deps
+  const ew = useMemo(() => effectiveWeights(dw, offered), [dw, offered])
 
-  // percentile of each area within the pool, per factor (mid-rank, ties share a percentile)
-  const pool = useMemo(() => {
-    const max = parseFloat(dbudget) || Infinity
-    const list = (data?.areas ?? []).filter((a) => a.median12 != null && a.median12 <= max && a.sales12 >= dmin && !(incPool && noIncidentData(a)))
-    const pc = FACTORS.map((f) => f.id === 'activity'
-      ? activityPercentiles(list, (a) => a.key, (a) => a.sales12, [(a) => a.listings?.active ?? null, (a) => a.listings?.newListings ?? null])
-      : percentiles(list, (a) => a.key, (a) => raw(a, f.id)))
-    // the 5-year and 1-year changes are pulled toward the middle by their noise, as in the Areas grades (lib/grades.ts shrunkGrowth)
-    const g5i = IDS.indexOf('growth5'), g1i = IDS.indexOf('growth1')
-    // incidents (violent and property) enter with the percentile of the engine's rate, already shrunk toward the city
-    // rate: below the count floor too (the same principle as the shrunk growth figures)
-    for (const a of list) {
-      const p5 = pc[g5i].get(a.key), p1 = pc[g1i].get(a.key)
-      if (p5 != null) pc[g5i].set(a.key, shrunkGrowth(p5, a.change5yWeight))
-      if (p1 != null) pc[g1i].set(a.key, shrunkGrowth(p1, a.change1yWeight))
-    }
-    return list.map((a) => ({ area: a, key: a.key, pctl: Object.fromEntries(IDS.flatMap((id, i) => (pc[i].has(a.key) ? [[id, pc[i].get(a.key)]] : []))) as Partial<Record<Factor, number>> }))
-  }, [data, dbudget, dmin, incPool])
+  // percentile of each area within the pool, per factor (lib/goal.ts goalPool)
+  const pool = useMemo(() => goalPool(data?.areas ?? [], { max: parseFloat(dbudget) || Infinity, minSales: dmin, incPool }), [data, dbudget, dmin, incPool])
 
   const { scored, hidden } = useMemo(() => {
     const byKey = new Map(pool.map((r) => [r.key, r]))
-    const r = rankPool(pool, IDS, ew, dmust.filter(offered))
+    const r = goalRank(pool, ew, dmust.filter(offered))
     return {
       scored: r.ranked.map((x): Scored => ({ area: byKey.get(x.key)!.area, pctl: byKey.get(x.key)!.pctl, score: x.score, rank: x.rank, tier: x.tier, missing: x.incomplete, demoted: x.demoted })),
       hidden: r.hidden.map((h) => ({ area: byKey.get(h.key)!.area, reasons: h.reasons })),
@@ -233,7 +160,6 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   if (!data) return <div className="loading">Loading areas…</div>
 
   const active = shown.filter((f) => ew[f.id] > 0)
-  const apply = (id: string) => { setPreset(id); setW(presets.find((p) => p.id === id)!.w); setMust([]) }
   const toggleMust = (f: Factor) => setMust((m) => (m.includes(f) ? m.filter((x) => x !== f) : [...m, f]))
   const short = (f: Factor) => FACTORS_HERE.find((x) => x.id === f)!.short.toLowerCase()
   const missingWord = (a: Area, f: Factor) => (f === 'yield' && a.yield != null ? 'yield grade' : `${short(f)} data`)
@@ -271,7 +197,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
     <div className="finder">
       <section className="card f-controls">
         <div className="f-row">
-          <Segmented label="Goal" value={preset} onChange={apply} options={[...PRESETS.map((p) => ({ id: p.id, label: p.label })), ...(preset === 'custom' ? [{ id: 'custom', label: 'Custom' }] : [])]} />
+          <GoalPicker goal={{ ...goal, choose: (id) => { goal.choose(id); setMust([]) } }} presets={presets} />
           <div className="f-inputs">
             <label className="field f-inline"><span>Max price ($)</span>
               <input id="scr-budget" inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d]/g, ''))} placeholder="No limit" /></label>
@@ -279,18 +205,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
               <select id="scr-min" value={minSales} onChange={(e) => setMinSales(+e.target.value)}>{[12, 30, 60, 120, 250].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
           </div>
         </div>
-        <div className={`weights f-weights n${shown.length}`}>
-          {shown.map((f) => (
-            <div className="weight" key={f.id}>
-              <label className="weight-top" htmlFor={`w-${f.id}`} title={f.hint}><b><span className="f-lg">{f.label}</span><span className="f-sm">{f.short}</span></b><span>{w[f.id] === 0 ? 'ignored' : `weight ${w[f.id]}`}</span></label>
-              <div className="f-slide">
-                <input id={`w-${f.id}`} type="range" min={0} max={5} step={1} value={w[f.id]} onChange={(e) => { const nw = { ...w, [f.id]: +e.target.value }; setW(nw); setPreset(presetFor(nw, presets)) }} />
-                <button className={`f-must ${must.includes(f.id) ? 'on' : ''}`} aria-pressed={must.includes(f.id)} onClick={() => toggleMust(f.id)}
-                  title={`Must: hide areas graded D or E on ${f.label.toLowerCase()} (bottom ${WEAK_BELOW}%)`}>must</button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <WeightSliders factors={shown} goal={goal} must={{ on: must, toggle: toggleMust }} />
         <p className="f-goal">0 ignores a factor · must hides its bottom {WEAK_BELOW}%</p>
         {partial && <div className="f-ranked">
           <span className="f-ranked-label">Ranked:</span>
@@ -308,7 +223,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
       {scored.length > 0 && (
         <section className="card f-tierlist">
           <header className="card-head">
-            <div><h3>By tier{amongTowns && <span className="f-among"> {amongTowns}</span>}</h3>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
+            <div><h3>By tier{amongTowns && <span className="f-among"> {amongTowns}</span>}</h3><p>{TIER_LINE}</p>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
               {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}</div>
             {watchlist.length === 0 && <span className="f-watch-hint">☆ Watch areas to see their listings</span>}
             {scored.length > 60 && <button className="ghost small" aria-expanded={allTiers} onClick={() => setAllTiers(!allTiers)}>{allTiers ? 'Show less' : 'Show all'}</button>}

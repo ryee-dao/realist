@@ -18,6 +18,8 @@
   /* heat (reported incidents): kept apart from the green price ramp so the two sides of a compare differ */
   --heat-1: #4a2a12; --heat-2: #7a4318; --heat-3: #b5621f; --heat-4: #e8893a; --heat-5: #ffc98f;
   --good: #a3d65c; --good-ink: #b9e27f; --warn: #f2b33d; --warn-ink: #f5c060; --bad: #ef6b6b;
+  /* a visual inconsistency seen in a listing photo (the purple mark): apart from warn yellow and bad red */
+  --odd: #b48cf5;
   --map-filter: invert(1) hue-rotate(180deg) saturate(0.2) brightness(0.82) contrast(0.92);
   --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -33,6 +35,7 @@
   --div-1: #1c5cab; --div-2: #86b6ef; --div-3: #c9ceca; --div-4: #f1a9a8; --div-5: #c93a39;
   --heat-1: #fde0c2; --heat-2: #f9b678; --heat-3: #f08a3c; --heat-4: #d2601a; --heat-5: #8f3b0a;
   --good: #5a8f16; --good-ink: #456f0f; --warn: #d79a06; --warn-ink: #7a5200; --bad: #b83232;
+  --odd: #7038c0;
   --map-filter: saturate(0.3) brightness(1.02);
 }
 
@@ -401,6 +404,7 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 @media (max-width: 600px) {
   html body .card-head .few-mark { position: relative; }
   html body .few-mark.few-mark::after { left: calc(16px - var(--tip-x, 16px)); right: auto; top: calc(100% + 8px); width: calc(100vw - 32px); max-width: 420px; box-sizing: border-box; z-index: 1200; }
+  html body .odd-mark.odd-mark::after { left: calc(16px - var(--tip-x, 16px)); right: auto; top: calc(100% + 8px); width: calc(100vw - 32px); max-width: 420px; box-sizing: border-box; z-index: 1200; }
 }
 @media (min-width: 361px) and (max-width: 600px) {
   .main .ticker small { font-size: 10.5px; letter-spacing: 0.02em; }

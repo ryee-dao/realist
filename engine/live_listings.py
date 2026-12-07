@@ -1206,21 +1206,20 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
 # ---- seed: carry homes already harvested elsewhere into the hosted store ----------------------------------------
 
 # Only what the site already shows about a home. No description, summary, broker text or photo URLs: the seed is
-# stored on a public branch. `signals` are the description's tags (engine.listing_analysis.text_signals: tag -> the
-# short phrase it matched, the same chips and quotes the site's cards show), so a seeded home keeps its description
-# tags before the harvest reads its page again; never the description itself.
+# stored on a public branch. `signals` are the description's tags by name only ({tag: True}; never the phrase that
+# matched, however short), so a seeded home keeps its description tags before the harvest reads its page again.
 SEED_FIELDS = ("key", "url", "address", "price", "date", "beds", "baths", "sqft", "type", "lat", "lon", "zip",
                "firstSeen", "lastSeen")
-SEED_SIGNAL_CHARS = 120   # longest phrase kept per tag (text_signals' snippets are shorter)
 SEED_SOURCE_FIELDS = ("provider", "source", "url", "asOf")
 
 
 def seed_signals(row):
-    """The description's tags for the seed: from the row's own text when it has one, else those a seeded row carried."""
-    from .listing_analysis import text_of, text_signals   # late import: listing_analysis is the heavier module
+    """The description's tags for the seed, by name only ({tag: True}, never the phrase they matched): from the row's
+    own text when it has one, else those a seeded row carried."""
+    from .listing_analysis import signal_names, text_of, text_signals   # late import: the heavier module
     text = text_of(row)
     found = text_signals(text) if text else (row.get("signals") if isinstance(row.get("signals"), dict) else {})
-    return {str(k): (v[:SEED_SIGNAL_CHARS] if isinstance(v, str) else None) for k, v in (found or {}).items()}
+    return signal_names(found)
 
 
 def seed_row(row):

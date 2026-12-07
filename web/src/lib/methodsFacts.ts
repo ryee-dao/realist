@@ -95,7 +95,7 @@ export const TIER = {
   // sampling noise as a share of the spread (variance) of 1-yr changes, split-half, areas with 20+ sales each year
   noiseShare: { philadelphia: 68, nyc: 66, chicago: 107 },
   noiseShareCuts: { philadelphia: [47, 85], nyc: [28, 66], chicago: [48, 105] },
-  mix5Corr: [0.47, 0.69], mix5Gap: [12.9, 20.3],       // 5-yr median vs same-home: rank correlation; mean gap, points
+  mix5Corr: [0.47, 0.69], mix5Gap: [12.9, 20.3],       // 5-yr median vs same-home: Pearson correlation (not rank); mean gap, points; 101 areas
   mix5GapOver10: [65, 71],                             // % of areas where they differ by over 10 points
   rebuilt: 444,                                        // areas rebuilt exactly from the store (131 + 236 + 77)
 }
@@ -109,7 +109,8 @@ export const GROWTH5 = { minSales: 10 }
 /** context/context_stress.txt (tools/context_stress.py, 2026-11-26). */
 export const CONTEXT = {
   tierMovedWithoutIncidents: 277, tierAreas: 444,      // 76/131, 145/236, 56/77 areas change tier when incidents leave
-  violentSameNextYear: [70, 92],                       // % of areas with the same violent grade the next year
+  violentSameNextYear: [67, 92],                       // % of areas with the same violent grade the next year (yearToYear: raw
+                                                       // rates, four adjacent 12-month pairs to Oct 2026; was [70, 92], whose low end matched no pair)
   changesBefore: 179, beyondSwing: 19,                 // 1-yr incident changes shown before the swing rule / beyond it
   swing: [10, 14],                                     // usual yearly move beyond chance and the city, %, engine/context.py (tools/incident_swing.py)
   rentRank: { philadelphia: 0.75, nyc: 0.49, chicago: 0.79 },   // asking vs tenant-reported rent, rank correlation
@@ -165,14 +166,16 @@ export const LISTING_POWER = {
 export const BLIND_FRAGILE = { under100k: 33, diff: -1.3, lo: -3.7, hi: 0.7, trim5: [-1.95, -4.1, 0.4] }
 
 /** Live forward test (tools/scorecard.py): the site's figures frozen on `frozen`, graded against sales that had not
- *  happened yet, by a rule written that day. Snapshot and rule: /home/node/.devstate/realist-scorecard/2026-11-28/
- *  (snapshot.json, preregistration.txt). Update `status` when a final result is in; the card reads from here. */
+ *  happened yet, by a rule written that day. Snapshot and rule: /home/node/.devstate/realist-scorecard/2026-12-01/
+ *  (snapshot.json, preregistration.txt, rule version 2; it replaced the 2026-11-28 snapshot, kept as
+ *  superseded-2026-11-28, before any grading). Horizons 2027-06-01 and 2027-12-01. `listings`: estimates shown with an
+ *  in / under / over position (102 + 26 + 4 of 263 snapshot listings). Update `status` when a final result is in. */
 export const SCORECARD = {
-  frozen: '28 Nov 2026', firstResults: 'May 2027', finalLagDays: 90,
+  frozen: '1 Dec 2026', firstResults: 'Jun 2027', finalLagDays: 90,
   status: 'progress' as 'progress' | 'holds' | 'partly' | 'fail',
-  listings: 114, areas: 444, statedError: 19.4,
+  listings: 132, areas: 444, statedError: 19.4,
   tierExpected: 61, minSold: 30, slopeBar: 0.25, growthSure: 0.7,
-  snapshotSha: 'd1aa8d17ecccfa76', ruleSha: 'b7ab3644ac17dceddafcab0c',
+  snapshotSha: '7a1599a968a895eb', ruleSha: 'd61fa60ee36e5f98cce0e70d',
 }
 
 /** A comparison point, not ours: Zillow's Zestimate accuracy page as reported in November 2026 (zillow.com/zestimate).

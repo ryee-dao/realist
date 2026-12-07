@@ -1,12 +1,13 @@
-// Description tags (engine text signals) on the New listings cards and in the detail panel: what each means, a small
-// popover on hover, focus or tap, and the publisher's description with each tag's phrase highlighted in place.
-import { FocusEvent, ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+// Description tags (engine text signals) on the New listings cards and in the detail panel: what each means, in a
+// small popover on hover, focus or tap. Only our own label is shown, never the listing's words that matched.
+import { ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Block, formatDescription, Match } from '../lib/describe'
 import type { Card } from './listingParts'
 
 export type Tone = 'plus' | 'minus' | 'note'
-/** Signal names: engine/listing_analysis.py SIGNALS; tones as engine/listing_cards.py SIGNAL_ITEMS. */
+/** Signal names: engine/listing_analysis.py SIGNALS; labels and tones as engine/listing_cards.py SIGNAL_ITEMS. Each tag is
+ *  the listing's own claim, shown under "Listing says"; ``means`` explains the phrase without judging the home. */
+export const LISTING_SAYS = 'Listing says'
 export const TAGS: Record<string, { label: string; tone: Tone; means: string }> = {
   renovated: { label: 'Renovated', tone: 'plus', means: 'Seller says it was redone. Less work up front.' },
   new_construction: { label: 'New construction', tone: 'plus', means: 'Newly built. Few repairs expected soon.' },
@@ -16,15 +17,15 @@ export const TAGS: Record<string, { label: string; tone: Tone; means: string }> 
   updated_bath: { label: 'Updated bath', tone: 'plus', means: 'Less to redo in the bathroom.' },
   tax_abatement: { label: 'Tax abatement', tone: 'plus', means: 'Lower property tax for some years. Check how many are left.' },
   vacant_delivery: { label: 'Delivered vacant', tone: 'note', means: 'Empty at closing: move in or rent it out right away.' },
-  as_is: { label: 'Sold as-is', tone: 'minus', means: 'Seller won’t fix anything. Budget for repairs.' },
-  needs_work: { label: 'Needs work', tone: 'minus', means: 'Seller says it needs repairs. Expect costs.' },
-  disclosed_damage: { label: 'Damage disclosed', tone: 'minus', means: 'Mentions water, fire, mould or structural damage.' },
-  investor_special: { label: 'Investor special', tone: 'minus', means: 'Aimed at investors. Often needs repairs.' },
+  as_is: { label: 'Sold as-is', tone: 'minus', means: 'Sold in its current state, with no repairs by the seller.' },
+  needs_work: { label: 'Needs work', tone: 'minus', means: 'The listing says work is needed.' },
+  disclosed_damage: { label: 'Damage disclosed', tone: 'minus', means: 'The listing mentions water, fire, mould or structural damage.' },
+  investor_special: { label: 'Investor special', tone: 'minus', means: 'Marketed to investors.' },
   cash_only: { label: 'Cash only', tone: 'minus', means: 'A regular mortgage won’t work.' },
   financing_limited: { label: 'Financing limits', tone: 'minus', means: 'Some loans, like FHA or VA, may not work.' },
-  no_repairs_or_inspections: { label: 'No seller repairs', tone: 'minus', means: 'Seller won’t fix what an inspection finds.' },
+  no_repairs_or_inspections: { label: 'No seller repairs', tone: 'minus', means: 'The seller makes no repairs after an inspection.' },
   distressed_sale: { label: 'Short sale / REO / auction', tone: 'minus', means: 'Bank or court sale. Often slower, fewer protections.' },
-  estate_sale: { label: 'Estate sale', tone: 'note', means: 'Sold by an estate. Often older and sold as it is.' },
+  estate_sale: { label: 'Estate sale', tone: 'note', means: 'Sold by an estate.' },
   motivated_seller: { label: 'Motivated seller', tone: 'note', means: 'Seller wants a quick sale. May be room to negotiate.' },
   price_reduced: { label: 'Price reduced', tone: 'note', means: 'The price came down. May be room to negotiate.' },
   tenant_occupied: { label: 'Tenant-occupied', tone: 'note', means: 'Rented now. You take over the lease; no move-in yet.' },
@@ -36,20 +37,13 @@ const TONE_ORDER: Tone[] = ['minus', 'plus', 'note']
 export const toneMark = (t: Tone) => (t === 'plus' ? '+' : t === 'minus' ? '−' : '•')
 const toneWord = (t: Tone) => (t === 'plus' ? 'plus' : t === 'minus' ? 'minus' : 'note')
 
-export type DescTag = { signal: string; label: string; tone: Tone; means: string; quote: string | null }
+export type DescTag = { signal: string; label: string; tone: Tone; means: string }
 
-/** A card's description tags, minus first. Quotes: the card's ``quotes``, else the detail file's, else the
- *  quote kept in the matching +/− item's ``why``. */
-export function cardTags(c: Card, detailQuotes?: { signal: string; quote: string }[] | null): DescTag[] {
-  const fromWhy = new Map<string, string>()
-  for (const it of [...c.plus, ...c.minus]) {
-    const q = it.kind === 'description' && it.why?.match(/“(.+)”/)?.[1]
-    if (q) fromWhy.set(it.text.replace(/ \d{4}$/, ''), q)
-  }
+/** A card's description tags, minus first. */
+export function cardTags(c: Card): DescTag[] {
   return (c.signals ?? []).map((s) => {
     const info = TAGS[s] ?? { label: s.replace(/_/g, ' '), tone: 'note' as Tone, means: 'A phrase in the listing text.' }
-    const quote = c.quotes?.[s] ?? detailQuotes?.find((q) => q.signal === s)?.quote ?? fromWhy.get(info.label) ?? null
-    return { signal: s, ...info, quote }
+    return { signal: s, ...info }
   }).sort((a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone))
 }
 
@@ -82,13 +76,13 @@ export function TagTip({ tone, tip, className = '', children }: { tone: Tone; ti
     if (!open) return
     const other = (e: Event) => { if ((e as CustomEvent).detail !== id) hide() }
     const away = (e: PointerEvent) => { if (!btn.current?.contains(e.target as Node) && !pop.current?.contains(e.target as Node)) hide() }
-    // scrolling (also a focused highlight being brought into view) moves the popover along; it closes only once its
+    // scrolling (also a focused chip being brought into view) moves the popover along; it closes only once its
     // trigger has left the screen
     const opened = performance.now()
     const follow = () => {
       const r = btn.current?.getBoundingClientRect()
       const gone = !r || r.bottom < 0 || r.top > document.documentElement.clientHeight
-      if (gone && performance.now() - opened > 800) hide()   // not while the highlight is still being scrolled to
+      if (gone && performance.now() - opened > 800) hide()   // not while the chip is still being scrolled to
       else placeRef.current()
     }
     window.addEventListener(OPEN_EVT, other)
@@ -123,78 +117,19 @@ export function TagTip({ tone, tip, className = '', children }: { tone: Tone; ti
   </>
 }
 
-/** The popover of a highlighted phrase or panel chip: the tag and what it means. */
+/** The popover of a panel chip: the tag and what it means. */
 export const meaningTip = (t: DescTag) => <><b className="lc-tip-head"><i aria-hidden="true">{toneMark(t.tone)}</i>{t.label}
   <span className="lc-sr"> ({toneWord(t.tone)})</span></b><span>{t.means}</span></>
 
-/** A row of tag chips. On the card each opens the listing's own words; in the panel, what the tag means. */
-export function TagChips({ tags, show, max, label }: { tags: DescTag[]; show: 'quote' | 'meaning'; max?: number; label?: string }) {
+/** A row of tag chips. In the panel each opens what the tag means; on the card ('plain') they are labels only. */
+export function TagChips({ tags, show, max, label }: { tags: DescTag[]; show: 'plain' | 'meaning'; max?: number; label?: string }) {
   if (!tags.length) return null
   const shown = max ? tags.slice(0, max) : tags
   return <div className="lc-tagchips">
     {label && <span className="lc-tagchips-k">{label}</span>}
     {shown.map((t) => <TagTip key={t.signal} tone={t.tone} className="lc-tagchip"
-      tip={show === 'meaning' ? meaningTip(t) : t.quote ? <q>{t.quote}</q> : null}>
+      tip={show === 'meaning' ? meaningTip(t) : null}>
       <i aria-hidden="true">{toneMark(t.tone)}</i>{t.label}<span className="lc-sr"> ({toneWord(t.tone)})</span></TagTip>)}
     {tags.length > shown.length && <span className="lc-tagchips-more">+{tags.length - shown.length}</span>}
-  </div>
-}
-
-// ---- the publisher's description, folded to about five lines, tags highlighted in place ----
-function renderBlocks(blocks: Block[], tag: (m: Match) => DescTag | undefined) {
-  const out: ReactNode[] = []
-  const piecesOf = (b: Block) => b.pieces.map((p, i) => {
-    const t = p.match && tag(p.match)
-    return t ? <TagTip key={i} tone={t.tone} tip={meaningTip(t)} className="lp-hl">{p.text}</TagTip> : <span key={i}>{p.text}</span>
-  })
-  for (let i = 0; i < blocks.length; i++) {
-    if (blocks[i].kind === 'li') {
-      const items: ReactNode[] = []
-      for (; i < blocks.length && blocks[i].kind === 'li'; i++) items.push(<li key={i}>{piecesOf(blocks[i])}</li>)
-      i--
-      out.push(<ul key={`u${i}`}>{items}</ul>)
-    } else out.push(<p key={i}>{piecesOf(blocks[i])}</p>)
-  }
-  return out
-}
-
-export function Description({ text, matches, tags, url, publisher }: { text: string; matches: Match[]; tags: DescTag[]; url: string | undefined; publisher: string }) {
-  const id = useId()
-  const box = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
-  const [fold, setFold] = useState<{ needed: boolean; hidden: number }>({ needed: true, hidden: 0 })
-  const bySignal = useMemo(() => new Map(tags.map((t) => [t.signal, t])), [tags])
-  // only the card's own tags are highlighted, so the chips and the highlights always agree
-  const blocks = useMemo(() => formatDescription(text, matches.filter((m) => bySignal.has(m.signal))), [text, matches, bySignal])
-  useEffect(() => setOpen(false), [text])
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el || open) return
-    const limit = el.clientHeight
-    const needed = el.scrollHeight > limit + 4
-    const hidden = needed ? [...el.querySelectorAll<HTMLElement>('.lp-hl')].filter((h) => h.offsetTop + h.offsetHeight > limit).length : 0
-    setFold((f) => (f.needed === needed && f.hidden === hidden ? f : { needed, hidden }))
-  }, [blocks, open])
-  if (!blocks.length) return null
-  const folded = fold.needed && !open
-  const total = blocks.reduce((n, b) => n + b.pieces.filter((p) => p.match && bySignal.has(p.match.signal)).length, 0)
-  const hiddenNote = !fold.hidden ? '' : ` · ${fold.hidden}${fold.hidden < total ? ' more' : ''} ${fold.hidden === 1 ? 'highlight' : 'highlights'}`
-  // keyboard focus on a highlight below the fold unfolds the text; one in view leaves it as it is
-  const onFocus = (e: FocusEvent) => {
-    const el = e.target as HTMLElement
-    const b = box.current
-    if (!folded || !b || el.offsetTop + el.offsetHeight <= b.clientHeight) return
-    setOpen(true)
-    // focus may have scrolled the clipped box itself; once unfolded, bring the highlight into view instead
-    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    requestAnimationFrame(() => { b.scrollTop = 0; el.scrollIntoView({ block: 'nearest', behavior: smooth ? 'smooth' : 'auto' }) })
-  }
-  return <div className="lp-desc-wrap">
-    <div ref={box} id={`${id}-desc`} className={`lp-desc ${folded ? 'is-folded' : ''}`} onFocusCapture={onFocus}>
-      {renderBlocks(blocks, (m) => bySignal.get(m.signal))}
-    </div>
-    {fold.needed && <button type="button" className="lc-link lp-fold" aria-expanded={open} aria-controls={`${id}-desc`} onClick={() => setOpen(!open)}>
-      {open ? 'Show less' : `Read more${hiddenNote}`}</button>}
-    <p className="lp-credit">From the listing · <a href={url} target="_blank" rel="noopener noreferrer">View on {publisher} ↗</a></p>
   </div>
 }

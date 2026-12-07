@@ -21,8 +21,8 @@ import math
 from pathlib import Path
 
 COEF_PATH = Path(__file__).with_name("photo_condition.json")
-WORDS = {"new_or_fully_renovated": "renovated", "updated": "updated", "maintained_original": "well kept",
-         "dated": "dated", "needs_repair": "needs repair", "distressed": "distressed"}
+WORDS = {"new_or_fully_renovated": "renovated", "updated": "updated", "maintained_original": "well kept", "dated": "dated",
+         "needs_repair": "damage visible in photos", "distressed": "heavy damage visible in photos"}   # as web/src/components/listingParts.tsx
 NEEDED = ("intercept", "slope", "centre", "perTenLog")
 
 

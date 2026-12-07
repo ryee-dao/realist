@@ -254,23 +254,72 @@ if __name__ == "__main__":
 
 
 class DescriptionGuardTests(unittest.TestCase):
-    def test_descriptions_only_in_detail_files(self):
+    def test_no_description_anywhere(self):
         from engine.photo_hold import check_published
         with tempfile.TemporaryDirectory() as tmp:
             site, store = Path(tmp, "site"), Path(tmp, "store")
             (site / "philadelphia" / "listing-detail").mkdir(parents=True)
             store.mkdir()
-            ok = {"id": "x", "description": "Sold as-is.", "matches": [{"signal": "as_is", "start": 5, "end": 10}]}
+            hold = Path(tmp, "hold")
+            ok = {"id": "x", "facts": [{"text": "Sold as-is", "kind": "issue"}, {"text": "New roof 2023", "kind": "update"}]}
             (site / "philadelphia" / "listing-detail" / "a.json").write_text(json.dumps(ok))
-            self.assertEqual(check_published(site, stores=[store], hold_root=Path(tmp, "hold")), [])
-            # anywhere else on the site, or in a store: a problem
+            (site / "philadelphia" / "listing-cards.json").write_text(json.dumps({"cards": [{"facts": {"beds": 3}}]}))
+            (store / "summaries").mkdir()
+            (store / "summaries" / "philadelphia.json").write_text(json.dumps({"results": {"k": ok}}))
+            self.assertEqual(check_published(site, stores=[store], hold_root=hold), [])
+            # a description: in a detail file too, on the site or in a store
+            (site / "philadelphia" / "listing-detail" / "b.json").write_text(json.dumps({"id": "y", "description": "Sold as-is."}))
             (site / "philadelphia" / "listing-cards.json").write_text(json.dumps({"cards": [{"description": "Sold as-is."}]}))
             (store / "philadelphia.json").write_text(json.dumps({"x": {"description": "Sold as-is."}}))
-            problems = check_published(site, stores=[store], hold_root=Path(tmp, "hold"))
-            self.assertEqual(sum("description" in p for p in problems), 2)
-            # a detail file with a photo URL is still a problem
-            (site / "philadelphia" / "listing-detail" / "b.json").write_text(json.dumps({"id": "y", "u": "https://img.test/1.jpg"}))
-            self.assertTrue(any("b.json" in p and "photo URLs" in p for p in check_published(site, hold_root=Path(tmp, "hold"))))
+            problems = check_published(site, stores=[store], hold_root=hold)
+            self.assertEqual(sum("description" in p for p in problems), 3)
+            # the harvester's raw snapshots (deleted before publishing) are not checked for it
+            (site / "philadelphia" / "listings.json").write_text(json.dumps({"rows": [{"description": "Sold as-is."}]}))
+            self.assertFalse(any("listings.json" in p for p in check_published(site, hold_root=hold)))
             # description statistics (an object, not text) are fine anywhere
             (site / "philadelphia" / "listing-cards.json").write_text(json.dumps({"description": {"words": 3}}))
-            self.assertFalse(any("listing-cards" in p for p in check_published(site, hold_root=Path(tmp, "hold"))))
+            self.assertFalse(any("listing-cards" in p for p in check_published(site, hold_root=hold)))
+            # a detail file with a photo URL is still a problem
+            (site / "philadelphia" / "listing-detail" / "b.json").write_text(json.dumps({"id": "y", "u": "https://img.test/1.jpg"}))
+            self.assertTrue(any("b.json" in p and "photo URLs" in p for p in check_published(site, hold_root=hold)))
+
+    def test_quotes_and_long_facts(self):
+        from engine.photo_hold import check_published
+        with tempfile.TemporaryDirectory() as tmp:
+            site, store = Path(tmp, "site"), Path(tmp, "store")
+            (site / "philadelphia" / "listing-detail").mkdir(parents=True)
+            store.mkdir()
+            hold = Path(tmp, "hold")
+            (site / "philadelphia" / "listing-detail" / "a.json").write_text(json.dumps(
+                {"id": "x", "quotes": [{"signal": "as_is", "quote": "AS-IS"}]}))
+            (store / "summaries.json").write_text(json.dumps({"results": {"k": {"facts": [
+                {"text": "Sold as-is", "kind": "issue", "quote": "sold strictly as-is"}]}}}))
+            problems = check_published(site, stores=[store], hold_root=hold)
+            self.assertEqual(sum("quote field" in p for p in problems), 2)
+            long_ = {"id": "x", "facts": [{"text": " ".join(["word"] * 17), "kind": "feature"},
+                                          {"text": "x" * 111, "kind": "issue"},
+                                          {"text": "Two-car garage", "kind": "feature"}]}
+            (site / "philadelphia" / "listing-detail" / "a.json").write_text(json.dumps(long_))
+            (store / "summaries.json").write_text("{}")
+            problems = check_published(site, stores=[store], hold_root=hold)
+            self.assertEqual(problems, [f"{site}/philadelphia/listing-detail/a.json: 2 listing facts longer than the summariser allows"])
+
+    def test_card_summary_only_on_cards(self):
+        from engine.photo_hold import check_published
+        with tempfile.TemporaryDirectory() as tmp:
+            site, store = Path(tmp, "site"), Path(tmp, "store")
+            (site / "philadelphia" / "listing-detail").mkdir(parents=True)
+            (store / "summaries").mkdir(parents=True)
+            hold = Path(tmp, "hold")
+            cards = {"summary": {"cards": 1}, "cards": [{"id": "x", "summary": "Row house sold as-is with a tenant in place."}]}
+            (site / "philadelphia" / "listing-cards.json").write_text(json.dumps(cards))
+            (store / "summaries" / "philadelphia.json").write_text(json.dumps({"results": {"x": {"summary": "Sold as-is."}}}))
+            self.assertEqual(check_published(site, stores=[store], hold_root=hold), [])
+            (site / "philadelphia" / "listing-detail" / "a.json").write_text(json.dumps({"id": "x", "summary": "Sold as-is."}))
+            (site / "status.json").write_text(json.dumps({"summary": "Sold as-is."}))
+            (store / "philadelphia.json").write_text(json.dumps({"x": {"summary": "Sold as-is."}}))
+            problems = check_published(site, stores=[store], hold_root=hold)
+            self.assertEqual(sum("text summary outside" in p for p in problems), 3)
+            cards["cards"][0]["summary"] = " ".join(["word"] * 60)
+            (site / "philadelphia" / "listing-cards.json").write_text(json.dumps(cards))
+            self.assertTrue(any("1 card summaries longer" in p for p in check_published(site, hold_root=hold)))

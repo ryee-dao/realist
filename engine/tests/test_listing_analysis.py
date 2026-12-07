@@ -271,7 +271,8 @@ class CityRunTests(unittest.TestCase):
             out = json.loads((root / "philadelphia" / "listing-tags.json").read_text())
             by = {r["url"]: r for r in out["listings"]}
             first = by["https://a.test/1"]
-            self.assertEqual(set(first["signals"]), {"as_is", "new_roof"})
+            self.assertEqual(first["signals"], {"as_is": True, "new_roof": "2023"})   # names (and a roof year) only
+            self.assertNotIn("as-is", json.dumps(out).lower())
             self.assertEqual(first["compare"]["mapping"], "address-match")
             self.assertEqual(first["compare"]["area"], "Northern Liberties")
             self.assertEqual((first["compare"]["sqft"], first["compare"]["sqftSource"]), (1000, "recorded sale"))
@@ -733,10 +734,23 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(la.condition_score(tags, "good"), {"score": 90, "evidence": "good"})
 
     def test_description_label(self):
-        self.assertEqual(la.staging_label_text("Some photos have been virtually staged."), "photos have been virtually staged")
-        self.assertEqual(la.staging_label_text("Virtual staging shown in living room"), "Virtual staging")
-        self.assertEqual(la.staging_label_text("Images digitally enhanced."), "digitally enhanced")
+        # our own label, never the description's words (it is stored with the photo tags on the data branch)
+        self.assertEqual(la.staging_label_text("Some photos have been virtually staged."), "virtually staged")
+        self.assertEqual(la.staging_label_text("Virtual staging shown in living room"), "virtually staged")
+        self.assertEqual(la.staging_label_text("Images digitally enhanced."), "digitally altered")
+        self.assertEqual(la.staging_label_text("Interior images are AI-generated."), "AI-generated")
         self.assertIsNone(la.staging_label_text("Professionally staged and freshly painted."))
+
+    def test_no_description_words_are_stored(self):
+        self.assertEqual(la.signal_names(la.text_signals("Sold as-is. New roof 2019.")), {"as_is": True, "new_roof": "2019"})
+        self.assertEqual(la.home_signals({"description": "Sold as-is."}), {"as_is": True})
+        self.assertEqual(la.home_signals({"signals": {"as_is": "AS-IS", "bogus": "x"}}), {"as_is": True})
+        old = {"signals": {"as_is": "sold strictly AS-IS", "new_roof": "new roof (2019)"},
+               "descriptionLabel": "Photos have been Virtually Staged", "tags": {}}
+        self.assertTrue(la.scrub_record(old))
+        self.assertEqual(old["signals"], {"as_is": True, "new_roof": "2019"})     # the roof year alone
+        self.assertEqual(old["descriptionLabel"], "virtually staged")
+        self.assertFalse(la.scrub_record(old))                       # already clean: nothing to write
 
     def test_new_field_validation(self):
         ok_ = la.validate_tags(good_tags(3, staging_labels=[{"photo_index": 1, "text": "Virtually Staged"}],
@@ -767,6 +781,11 @@ class CoverageTests(unittest.TestCase):
             tags = good_tags(12, defects=[], photos=rooms(*HOUSE_FULL)["photos"],
                              edit_suspicions=[{"photo_index": 8, "kind": "virtually_staged", "evidence": "furniture floats",
                                                "confidence": 0.6},
+                                              {"photo_index": 6, "kind": "heavily_edited",
+                                               "evidence": "boarded window differs from photo 2; looks photoshopped",
+                                               "confidence": 0.7},
+                                              {"photo_index": 5, "kind": "sky_replaced",
+                                               "evidence": "dusk sky differs from daytime exterior in photo 1", "confidence": 0.7},
                                               {"photo_index": 9, "kind": "ai_generated", "evidence": "odd", "confidence": 0.2}],
                              same_room_empty_and_furnished=[{"empty_photo": 7, "furnished_photo": 8, "confidence": 0.7}])
             now = datetime(2026, 11, 24, tzinfo=timezone.utc)
@@ -775,10 +794,20 @@ class CoverageTests(unittest.TestCase):
             photo = doc["listings"][0]["photo"]
             self.assertEqual(photo["coverage"]["rating"], "good")
             self.assertEqual(photo["seenClean"]["value"], "no_problems_seen")
-            self.assertEqual(photo["editing"]["labelled"], [{"photo": None, "text": "photos have been virtually staged",
+            self.assertEqual(photo["editing"]["labelled"], [{"photo": None, "text": "virtually staged",
                                                              "fromDescription": True}])
-            self.assertEqual([s["photo"] for s in photo["editing"]["suspected"]], [8])  # low-confidence one hidden
-            self.assertEqual(photo["editing"]["emptyAndFurnished"][0]["empty"], 7)
+            # the model's suspicions are never published as such (no kind, no evidence wording): only the plain
+            # cross-photo observation, with its photo and confidence; a sky (photo treatment) line and a single-photo
+            # impression are left out, the low-confidence one too
+            # and, without a crop pair, not even the plain line (owner's rule: never a line without its images):
+            # the edit suspicions and empty/furnished pairs stay in the store
+            self.assertEqual(set(photo["editing"]), {"labelled", "checked"})
+            published = json.dumps(doc)
+            for word in ("virtually_staged", "heavily_edited", "ai_generated", "sky_replaced", "photoshop", "floats",
+                         "Boarded window", "emptyAndFurnished", "suspected"):
+                self.assertNotIn(word, published)
+            from engine import listing_cards as lc
+            self.assertEqual(lc.photo_inconsistencies(photo), [])
             self.assertEqual(photo["promptVersion"], la.PROMPT_VERSION)
             # an entry made by the previous prompt stays valid and is shown, and is queued for re-tagging last
             path = root / "analysis" / "philadelphia.json"
@@ -1375,13 +1404,81 @@ class MarkAndBackfillTests(unittest.TestCase):
         from engine import listing_cards as lc
         self.assertEqual(lc.finding_caption({"type": "missing_kitchen_or_bath_fixtures", "item": "faucet"}), "Faucet missing")
         self.assertEqual(lc.finding_caption({"type": "water_stain_ceiling"}), "Ceiling stain")
-        self.assertEqual(lc.finding_caption({"type": "visible_mould", "item": "bath ceiling tile"}), "Visible mould")  # > 4 words
+        self.assertEqual(lc.finding_caption({"type": "visible_mould", "item": "bath ceiling tile"}), "Mould-like spots")  # > 4 words
         found = [{"type": "peeling_paint", "rooms": 1, "confidence": 0.4, "lowConfidence": True, "crops": ["a.jpg", "b.jpg"],
                   "marks": [{"x": 0.4, "y": 0.4, "w": 0.2, "h": 0.2}, None]}]
         summary, _ = lc.photo_summary({"findings": found, "findingCount": 1})
         self.assertTrue(summary["allLow"])
         self.assertEqual([(c["low"], c["mark"] is None, c["caption"]) for c in summary["crops"]],
                          [(True, False, "Peeling paint"), (True, True, "Peeling paint")])
+
+    def test_finding_words_state_facts_not_conclusions(self):
+        # A label states what the photo shows, good or bad ("Damaged floor", "Debris"), but draws no conclusion from it:
+        # no inferred cause (water, fire), no diagnosis (structural, mould, pests), no prescription (needs repair), no
+        # verdict on the home (distressed). Nor a euphemism that softens the fact ("worn" for a hole in a floor).
+        import re
+        from engine import listing_cards as lc, photo_condition
+        labels = [*lc.DEFECTS.values(), *(w for pair in lc.CAPTIONS.values() for w in pair),
+                  *photo_condition.WORDS.values(), lc.finding_caption({"type": "unknown"}),
+                  lc.finding_caption({"type": "unknown", "item": "sink"})]
+        text = " | ".join(labels).lower()
+        conclusions = (r"\bneeds?\b", r"\bdistress", r"\bstructural\b", r"\bwater\b", r"\bwater-", r"\bfire\b",
+                       r"\bfire damage\b", r"\bvisible mould\b", r"\bmould on\b", r"^mould\b(?!-like)", r"\bpests?\b",
+                       r"\bshould\b", r"\bmust\b", r"\brepairs?\b", r"\bfix\b")
+        euphemisms = (r"\bworn\b", r"\bwear\b", r"\bloose items\b", r"\bnot fitted\b", r"\bless clear\b")
+        for pattern in conclusions + euphemisms:
+            for label in labels:
+                self.assertIsNone(re.search(pattern, label.lower()), f"{pattern!r} in {label!r}")
+        self.assertIn("damaged floor", text)        # a bad fact, stated plainly, stays
+        self.assertIn("debris", text)
+
+    def test_photo_inconsistency_words_point_at_what_was_seen(self):
+        # A suspected edit is published only as the plain observation behind it: never a kind of edit, never a verdict
+        # or impression, never a printed label's words, never a photo's code. Nothing left: the item is not shown.
+        import re
+        from engine import listing_cards as lc
+        phrases = ["sofa casts no shadow on floor", "Printed 'Virtually Staged' label; sofa casts no shadow on floor",
+                   "furniture, rug and art appear digitally inserted; no consistent floor shadows",
+                   "Watermark reads 'Digitally Altered Image'; saturated sunset sky",
+                   "uniform purple dusk sky differs from daytime exterior in MNCC", "looks unnatural",
+                   "kitchen looks AI-generated", "fake furniture", "rendered furniture", "too perfect lighting",
+                   "Bed and decor added to bedroom", "Printed 'DIGITALLY ALTERED IMAGE' label; furnished living room",
+                   "sky replaced with sunset", "Painted watercolor-style illustration of the house, not a photograph",
+                   "furnished bedroom matches empty bedroom in ALQR; furniture and décor look placed",
+                   "same chair repeated", "warped door frame", "window view does not match exterior",
+                   "boarded window differs from photo 0", "lighting looks CGI-like", "x" * 200 + " shadow"]
+        lines = [t for p in phrases for t in lc.inconsistency_lines(p)]
+        banned = (r"edit", r"stag", r"virtual", r"alter", r"generat", r"render", r"retouch", r"fake", r"artificial",
+                  r"digital", r"manipulat", r"composit", r"\bai\b", r"cgi", r"computer", r"synthetic", r"insert",
+                  r"\badded\b", r"\bplaced\b", r"past", r"replac", r"possibl", r"suspect", r"look", r"appear", r"seem",
+                  r"too perfect", r"unnatural", r"illustrat", r"watermark", r"label", r"printed", r"photograph",
+                  r"\b[A-Z]{4}\b", r"photo \d")
+        for line in lines:
+            for pattern in banned:
+                self.assertIsNone(re.search(pattern, line, 0 if pattern.startswith(r"\b[A-Z]") else re.I),
+                                  f"{pattern!r} in {line!r}")
+            self.assertLessEqual(len(line), lc.INCONSISTENCY_CAP)
+            self.assertNotIn("possibly edited", line.lower())
+        self.assertEqual(lines, ["Sofa casts no shadow on floor", "Sofa casts no shadow on floor", "No consistent floor shadows",
+                                 "Saturated sunset sky", "Uniform purple dusk sky differs from daytime exterior in another photo",
+                                 lc.SAME_ROOM, "Same chair repeated", "Warped door frame",
+                                 "Window view does not match exterior", "Boarded window differs from another photo"])
+        # a record read before photo differences: its lines have no crop pair, so none is published or counted
+        # (owner's rule, 2026-12-07: never a line without its images)
+        photo = {"editing": {"labelled": [{"text": "virtually staged"}],
+                             "suspected": [{"evidence": "sofa casts no shadow on floor", "confidence": 0.8, "kind": "ai_generated"},
+                                           {"evidence": "boarded window differs from photo 0", "confidence": 0.8, "kind": "heavily_edited"},
+                                           {"evidence": "Boarded window differs from photo 2", "confidence": 0.5, "kind": "heavily_edited"},
+                                           {"evidence": "looks fake", "confidence": 0.9, "kind": "ai_generated"}],
+                             "emptyAndFurnished": [{"empty": 1, "furnished": 2, "confidence": 0.55}, {"empty": 3, "furnished": 4}]},
+                 "findings": [], "findingCount": 0}
+        odd = lc.photo_inconsistencies(photo)
+        self.assertEqual(odd, [])
+        card, minus = lc.photo_summary(photo)
+        self.assertEqual((card["findings"], card["clearFindings"], card["inconsistencies"], card["allLow"]), (0, 0, 0, False))
+        self.assertNotIn("possiblyEdited", card)
+        self.assertIn("Photos virtually staged (labelled)", [m["text"] for m in minus])    # the seller's own label stays
+        self.assertFalse(any(k in json.dumps(odd).lower() for k in ("ai_generated", "virtually_staged", "kind")))
 
 
 class ItemAndRepairTests(unittest.TestCase):

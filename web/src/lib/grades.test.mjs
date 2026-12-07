@@ -1,7 +1,7 @@
 // Run with: node src/lib/grades.test.mjs   (Node 22.18+ strips the TypeScript types in grades.ts)
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { activityPercentiles, areaStandings, blendOf, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, TIER_IDS, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, tiersForSorted, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, hollowLine, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
+import { activityPercentiles, areaStandings, blendOf, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, TIER_IDS, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, tiersForSorted, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
 
 const F = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime']
 
@@ -338,9 +338,8 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(gradeHollow(old, 'propertyRate'), false)
   assert.equal(gradeHollow({ ...old, violentCount: 60 }, 'violentRate'), false)
   assert.equal(hollowTip(a, 'change1y', 'C', true), FLAT_LINE)
-  assert.equal(hollowLine(a, 'change5y', '+35% to +64%'), 'Rough grade: only 36 sales. Could be +35% to +64%.')
   assert.equal(gradeTip('B', 'change5y', 'Philadelphia'), 'Top 40% of Philadelphia areas for 5-yr growth')
-  for (const t of [hollowTip(a, 'change5y', 'C'), hollowLine(a, 'violentRate'), FLAT_LINE]) assert.ok(!/pulled|shrunk|weighted toward|closer to average/i.test(t))
+  for (const t of [hollowTip(a, 'change5y', 'C'), hollowTip(a, 'violentRate', 'C'), FLAT_LINE]) assert.ok(!/pulled|shrunk|weighted toward|closer to average/i.test(t))
 }
 
 // 15. property labels: one header and one definition (per 1,000 residents) in every city

@@ -507,9 +507,16 @@ def check_published(*roots, stores=(), hold_root=HOLD_DIR):
     - no file byte-identical to a held photo.
     For ``stores`` also: no JSON mentions a publisher photo URL ("photoUrls" or an http(s) image link). The
     harvester's own listing snapshots carry photo URLs by design and are not checked for them.
-    Descriptions: a publisher's description text (a string-valued "description" field) may appear only in a published
-    ``<city>/listing-detail/*.json`` file; anywhere else in ``roots`` or in ``stores`` it is a problem, and a
-    listing-detail file must not carry a photo URL either.
+    Descriptions: a publisher's description text (a string-valued "description" field) must not appear in any file of
+    ``roots`` or ``stores``, listing-detail files included (only the harvester's raw snapshots, which the pipeline
+    deletes before publishing, are exempt). Nor may any JSON carry a "quote" field (the words of a description that
+    back a fact are for the summariser's checks only), or a listing fact ([{"text", "kind"}] under "facts", engine/
+    listing_summary.py) longer than the summariser's limits. A text "summary" (the card summary) may appear only on the
+    cards of a ``<city>/listing-cards.json`` and in a store's ``summaries/`` folder, within the summariser's limits.
+    A listing-detail file must not carry a photo URL either.
+    A published file (``roots``; a local run's own analysis store at analysis/<city>.json excepted) must not carry a
+    suspected photo edit: an edit-suspicion kind (heavily_edited, ai_generated, sky_replaced, virtually_staged) or a
+    "suspected" list of entries, nor a photo inconsistency without its two crops.
     """
     held = set()
     hold_root = Path(hold_root)
@@ -540,12 +547,127 @@ def check_published(*roots, stores=(), hold_root=HOLD_DIR):
                 detail = root not in store_roots and _is_detail(rel)
                 if (root in store_roots or detail) and ('"photoUrls"' in text or _has_image_url(text)):
                     problems.append(f"{root}/{rel}: contains publisher photo URLs")
-                if _DESCRIPTION.search(text) and not detail and not _is_snapshot(rel, root in store_roots):
-                    problems.append(f"{root}/{rel}: publisher description outside a listing-detail file")
+                snapshot = _is_snapshot(rel, root in store_roots)
+                if _DESCRIPTION.search(text) and not snapshot:
+                    problems.append(f"{root}/{rel}: publisher description")
+                if not snapshot and _QUOTE.search(text):
+                    problems.append(f"{root}/{rel}: a quote field (description words)")
+                if root not in store_roots and not _is_local_store(rel) and (_EDIT_KIND.search(text)
+                                                                         or _SUSPECTED.search(text)):
+                    problems.append(f"{root}/{rel}: a suspected photo edit (its kind or wording) in a published file")
+                if root not in store_roots and ('"inconsistencies"' in text or '"differences"' in text):
+                    bare = _unpaired(text)
+                    if bare:
+                        problems.append(f"{root}/{rel}: {bare} photo inconsistencies without their crop pair")
+                if '"shares"' in text or '"share"' in text:
+                    big = _oversize_pairs(text)
+                    if big:
+                        problems.append(f"{root}/{rel}: {big} photo-difference crops over the size limit")
+                if not snapshot and ('"facts"' in text or '"summary"' in text):
+                    long_, summaries = _ai_text(text)
+                    if long_:
+                        problems.append(f"{root}/{rel}: {long_} listing facts longer than the summariser allows")
+                    allowed = (rel.split("/")[0] == "summaries" if root in store_roots
+                               else len(rel.split("/")) == 2 and rel.endswith("/listing-cards.json"))
+                    if summaries and not allowed:
+                        problems.append(f"{root}/{rel}: a text summary outside the listing cards")
+                    elif summaries:
+                        from .listing_summary import SUMMARY_CHARS, SUMMARY_WORDS
+                        n = sum(len(x) > SUMMARY_CHARS or len(x.split()) > SUMMARY_WORDS for x in summaries)
+                        if n:
+                            problems.append(f"{root}/{rel}: {n} card summaries longer than the summariser allows")
     return problems
 
 
 _DESCRIPTION = re.compile(r'"description"\s*:\s*"')
+_QUOTE = re.compile(r'"quote"\s*:')
+# The model's suspicion that a photo was edited, staged, generated or had its sky replaced is never published (owner's
+# rule): a published file carries only checked crop pairs from the compare pass (listing_analysis._compact_photo).
+# The seller's own label ("editing.labelled") is a statement of the listing and may be repeated.
+_EDIT_KIND = re.compile(r'"kind"\s*:\s*"(?:heavily_edited|ai_generated|sky_replaced|virtually_staged)"')
+_SUSPECTED = re.compile(r'"suspected"\s*:\s*\[\s*\{')
+
+
+def _unpaired(text):
+    """How many published photo inconsistencies lack their two crops: a detail file's "inconsistencies" items and a
+    listing-tags file's "differences" items. Owner's rule (2026-12-07): never a line the reader has to go and find."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return 0
+    n, stack = 0, [data]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k in ("inconsistencies", "differences") and isinstance(v, list):
+                    n += sum(1 for d in v if isinstance(d, dict) and "text" in d
+                             and not (isinstance(d.get("crops"), list) and len(d["crops"]) == 2))
+                stack.append(v)
+        elif isinstance(x, list):
+            stack.extend(x)
+    return n
+
+
+def _is_local_store(rel):
+    """``analysis/<city>.json`` under a published root: the analysis store a local run keeps there by default
+    (``--cache-dir`` unset). Not part of the published output: CI keeps the store in store/listing-analysis and
+    writes only analysis/crops/ under the site's data folder."""
+    parts = rel.split("/")
+    return len(parts) == 2 and parts[0] == "analysis" and parts[1].endswith(".json")
+
+
+def _oversize_pairs(text):
+    """How many photo-difference crops in a JSON text are over listing_analysis.DIFF_CROP_MAX_SHARE of their photo,
+    or carry no share at all: a difference's "crops" with "shares" (the analysis store, listing-tags.json), and a
+    detail file's inconsistency crops ({"src", "share"}). The site never reproduces a photo; each crop is a small part."""
+    from .listing_analysis import DIFF_CROP_MAX_SHARE, DIFF_SHARE_SLACK
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return 0
+    ok = lambda v: type(v) in (int, float) and 0 < v <= DIFF_CROP_MAX_SHARE + DIFF_SHARE_SLACK
+    n, todo = 0, [doc]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            crops = x.get("crops")
+            if "shares" in x and isinstance(crops, list):
+                shares = x.get("shares") if isinstance(x.get("shares"), list) else []
+                n += sum(1 for i in range(len(crops)) if i >= len(shares) or not ok(shares[i]))
+            elif isinstance(crops, list) and any(isinstance(c, dict) and "share" in c for c in crops):
+                n += sum(1 for c in crops if isinstance(c, dict) and not ok(c.get("share")))
+            todo.extend(x.values())
+        elif isinstance(x, list):
+            todo.extend(x)
+    return n
+
+
+def _ai_text(text):
+    """(how many listing facts break listing_summary's FACT_CHARS / FACT_WORDS limits, every text-valued "summary")
+    in a JSON text. Facts are the items of a "facts" list that are objects with a "text" and a "kind" (a card's "facts"
+    object of beds and baths is not one); a listing-cards file's own "summary" counts object is not text."""
+    from .listing_summary import FACT_CHARS, FACT_WORDS
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return 0, []
+    n, todo, summaries = 0, [doc], []
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            facts = x.get("facts")
+            if isinstance(facts, list):
+                for f in facts:
+                    if isinstance(f, dict) and "text" in f and "kind" in f:
+                        t = str(f.get("text") or "")
+                        n += len(t) > FACT_CHARS or len(t.split()) > FACT_WORDS
+            if isinstance(x.get("summary"), str):
+                summaries.append(x["summary"])
+            todo.extend(x.values())
+        elif isinstance(x, list):
+            todo.extend(x)
+    return n, summaries
 
 
 def _is_detail(rel):

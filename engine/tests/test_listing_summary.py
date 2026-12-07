@@ -1,0 +1,631 @@
+import contextlib
+import io
+import json
+import re
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from engine import listing_summary as ls
+from engine.listing_analysis import BackendUnavailable, UsageLimit
+
+# Hand-made descriptions only: nothing here comes from a publisher.
+TEXT = ("Sold strictly as-is. New roof installed in 2023 and a newer gas furnace. Tenant in place paying $1,450 a "
+        "month, lease runs to June 2027. Two-car garage off the rear alley. HOA fee of $210 per month. Stunning "
+        "home on a quiet, family-friendly street, steps to the Route 15 trolley. Call Pat at 215-555-0100 today!")
+NOW = datetime(2026, 12, 7, tzinfo=timezone.utc)
+
+
+def item(fact, quote, kind="feature"):
+    return {"fact": fact, "kind": kind, "quote": quote}
+
+
+class Checks(unittest.TestCase):
+    def test_good_facts_are_kept_in_kind_order(self):
+        kept, dropped, spans = ls.check_facts([
+            item("Two-car garage", "Two-car garage"),
+            item("New roof 2023", "New roof installed in 2023", "update"),
+            item("Sold as-is", "Sold strictly as-is", "issue"),
+            item("HOA $210/month", "HOA fee of $210 per month", "terms")], TEXT)
+        self.assertEqual([f["text"] for f in kept], ["Sold as-is", "New roof 2023", "HOA $210/month", "Two-car garage"])
+        self.assertEqual(dropped, [])
+        self.assertEqual(len(spans), 4)
+        # nearby places are not facts about the house
+        _, dropped, _ = ls.check_facts([item("Near Route 15 trolley", "steps to the Route 15 trolley", "location")], TEXT)
+        self.assertEqual(dropped[0]["why"], "trivia or vague")
+
+    def test_quote_check_ignores_case_whitespace_and_quote_marks(self):
+        text = "Seller’s   estate sale.\nNO  access to the interior."
+        kept, _, _ = ls.check_facts([item("Estate sale", "seller's estate SALE", "issue"),
+                                     item("No interior access", "no access to the interior", "issue")], text)
+        self.assertEqual(len(kept), 2)
+
+    def test_a_fact_without_a_real_quote_is_dropped(self):
+        kept, dropped, _ = ls.check_facts([item("Basement waterproofed", "basement was waterproofed", "update"),
+                                           item("Fire damage", "", "issue"), item("Garage", "ga")], TEXT)
+        self.assertEqual(kept, [])
+        self.assertEqual({d["why"] for d in dropped}, {"quote not in description"})
+
+    def test_numbers_must_come_from_the_quote(self):
+        kept, dropped, _ = ls.check_facts([item("New roof 2022", "New roof installed in 2023", "update"),
+                                           item("Rent $1,450/month", "paying $1,450 a month", "terms"),
+                                           item("2-car garage", "Two-car garage")], TEXT)
+        self.assertEqual([f["text"] for f in kept], ["Rent $1,450/month", "2-car garage"])
+        self.assertEqual(dropped[0]["why"], "number not in quote")
+
+    def test_articles_in_a_quote_do_not_matter(self):
+        text = "Its best feature is the finished basement."
+        kept, _, _ = ls.check_facts([item("Finished basement", "a finished basement")], text)
+        self.assertEqual(len(kept), 1)
+        kept, _, _ = ls.check_facts([item("Basement", "the a an")], text)
+        self.assertEqual(kept, [])
+
+    def test_spelled_numbers_count(self):
+        text = "Tenant has twenty-four months left on the lease. The unit is on the ninth floor."
+        kept, _, _ = ls.check_facts([item("Lease has 24 months left", "twenty-four months left on the lease", "terms"),
+                                     item("9th floor", "the ninth floor")], text)
+        self.assertEqual(len(kept), 2)
+
+    def test_claims_must_be_in_the_description(self):
+        text = "Three-unit building, sold AS IS. Detached garage."
+        kept, dropped, _ = ls.check_facts([item("Three legal units", "Three-unit", "terms"),
+                                           item("Vacant at closing", "Three-unit building", "issue"),
+                                           item("Sold as-is", "sold AS IS", "issue"),
+                                           item("Detached garage", "Detached garage")], text)
+        self.assertEqual([f["text"] for f in kept], ["Sold as-is", "Detached garage"])
+        self.assertEqual({d["why"] for d in dropped}, {"claim not in description"})
+
+    def test_home_types_and_rooms_are_not_people(self):
+        kept, dropped, _ = ls.check_facts([item("Legal two-family", "legal two-family"), item("Family room", "family room"),
+                                           item("Great room", "great room"), item("Gated community", "gated community")],
+                                          "A legal two-family in a gated community, with a family room and a great room.")
+        self.assertEqual([f["text"] for f in kept], ["Legal two-family"])
+        self.assertEqual({d["why"] for d in dropped}, {"trivia or vague"})     # rooms and amenities, never "people"
+
+    def test_copies_long_facts_opinions_and_contacts_are_dropped(self):
+        copy = "Tenant in place paying $1,450 a month lease"           # 8 words straight from the text
+        kept, dropped, _ = ls.check_facts([
+            item(copy, "Tenant in place paying $1,450 a month", "terms"),
+            item("Roof " + "very " * 12 + "new", "New roof", "update"),
+            item("Stunning home", "Stunning home"),
+            item("Family-friendly street", "family-friendly street", "location"),
+            item("Quiet street", "quiet", "location"),
+            item("Call Pat 215-555-0100", "Call Pat at 215-555-0100")], TEXT)
+        self.assertEqual(kept, [])
+        self.assertEqual([d["why"] for d in dropped], ["copied words", "too long", "opinion or people",
+                                                       "opinion or people", "opinion or people",
+                                                       "contact or call to action"])
+
+    def test_copy_run_counts_consecutive_words_only(self):
+        self.assertTrue(ls.copy_run("x new roof installed in 2023 and a newer y", TEXT))
+        self.assertFalse(ls.copy_run("new roof 2023 and newer gas furnace installed", TEXT))
+
+    def test_near_duplicates(self):
+        self.assertTrue(ls._same("Two-car garage", "Attached two-car garage"))
+        self.assertTrue(ls._same("Large new deck", "New large deck"))
+        self.assertFalse(ls._same("Apt 3: 3 bedrooms", "Apt 2: 3 bedrooms"))
+        self.assertFalse(ls._same("In Ravenswood", "Near Ravenswood Metra station"))
+        self.assertFalse(ls._same("First floor: 3 bedrooms", "Second floor: 3 bedrooms"))
+
+    def test_duplicates_and_unknown_kinds(self):
+        kept, _, _ = ls.check_facts([item("Two-car garage", "Two-car garage", "bogus"),
+                                     item("two-car garage", "Two-car garage"), "junk"], TEXT)
+        self.assertEqual(kept, [{"text": "Two-car garage", "kind": "feature"}])
+
+
+class Importance(unittest.TestCase):
+    def test_trivia_and_vague_facts_are_dropped(self):
+        for f in ("GE Cafe appliances", "Significant system upgrades throughout", "Hardwood floors throughout",
+                  "Primary suite covers 4th level", "Stainless steel appliances", "Many updates", "Walk-in closet"):
+            self.assertTrue(ls.is_trivia(f), f)
+        for f in ("New roof 2023", "Two-car garage", "Updated kitchen with quartz counters", "Sold as-is",
+                  "Finished basement with new carpet", "Tenant pays $1,450 a month"):
+            self.assertFalse(ls.is_trivia(f), f)
+        text = "GE Cafe appliances. New roof in 2023."
+        kept, dropped, _ = ls.check_facts([item("GE Cafe appliances", "GE Cafe appliances"),
+                                           item("New roof 2023", "New roof in 2023", "update")], text)
+        self.assertEqual(([f["text"] for f in kept], dropped[0]["why"]), (["New roof 2023"], "trivia or vague"))
+
+
+class SummaryChecks(unittest.TestCase):
+    FACTS = [{"text": "Sold as-is", "kind": "issue"}, {"text": "New roof 2023", "kind": "update"},
+             {"text": "Tenant in place, lease to June 2027", "kind": "terms"}, {"text": "Two-car garage", "kind": "feature"}]
+    HOME = {"beds": 3, "baths": 2, "type": "Row/Townhouse", "price": 250000}
+
+    def check(self, s):
+        return ls.check_summary(s, TEXT, self.HOME, self.FACTS)
+
+    def test_a_plain_summary_passes(self):
+        s = "Three-bedroom row house sold as-is with a tenant in place until June 2027. The roof was replaced in 2023, and there is a two-car garage."
+        self.assertEqual(self.check(s), (s, None))
+        self.assertEqual(self.check("3-bed, 2-bath home sold as-is."), ("3-bed, 2-bath home sold as-is.", None))  # known fields
+
+    def test_failures_are_dropped_not_repaired(self):
+        cases = {
+            "": "empty",
+            "Sold as-is. " * 4 + "Fine.": "too long",
+            " ".join(["word"] * 56): "too long",
+            "Sold as-is with a new roof from 2019.": "number not in description",
+            "Sold as-is; the basement unit is legal.": "claim not in description",
+            "A home on a quiet street with a new roof in 2023.": "opinion, advice or people",
+            "Sold as-is, a good opportunity for investors.": "opinion, advice or people",
+            "Sold as-is. Call Pat to see it.": "contact or call to action",
+            "Tenant in place paying $1,450 a month, lease runs to June 2027.": "copied words",
+        }
+        for s, why in cases.items():
+            self.assertEqual(self.check(s), (None, why), s)
+        # a claim the description makes is allowed even when no kept fact carries it
+        self.assertEqual(ls.check_summary("Sold as-is.", TEXT, self.HOME, self.FACTS[1:]), ("Sold as-is.", None))
+        # sale terms that name the buyer or seller are terms, not people or advice
+        text = "Cash buyers only. Sold as-is. Buyer pays transfer tax."
+        facts = [{"text": "Cash buyers only", "kind": "issue"}, {"text": "Sold as-is", "kind": "issue"}]
+        self.assertEqual(ls.check_summary("Sold as-is to cash buyers only; the buyer pays transfer tax.", text, {}, facts)[1], None)
+
+
+class Accuracy(unittest.TestCase):
+    """Hand-made cases for the v10 checks: what a listing really says, read tolerantly; nothing added to it."""
+    TEXT = ("Sold uninsured; eligible for FHA 203K renovation loan. R6 ZOINING for apartments. Sewer Lateral and Sidewalk Certs complete. "
+            "Garage space available for an additional $35K. Bring your updates and make it your own! The housing "
+            "authority payment standard for this zip code is $1,848 per month. Delivered vacant. On-street parking. "
+            "Third floor could be a 2-bedroom. Unit 1 is a 4-bedroom, 2.5-bath duplex-down; units 2 and 3 are "
+            "two bedrooms and two-and-a-half baths. Central air. New roof 2021. Doorman building. Tenant pays "
+            "$1,450 a month. Gas fireplace.")
+
+    def check(self, fact, quote, kind="feature"):
+        return ls.check_fact(item(fact, quote, kind), self.TEXT)[:2]
+
+    def test_codes_typos_and_shorthand_in_the_listing_do_not_drop_a_true_fact(self):
+        for fact, quote in (("Renovation loan (FHA 203k) eligible", "eligible for FHA 203(k) renovation loan"),
+                            ("Zoned for apartments (R6)", "R6 ZONING for apartments"),
+                            ("Sewer lateral and sidewalk certificates complete", "Sewer Lateral and Sidewalk Certs complete"),
+                            ("Garage space costs extra $35,000", "Garage space available for an additional $35K"),
+                            ("Units 2 and 3: 2 bedrooms, 2.5 baths each", "units 2 and 3 are two bedrooms")):
+            self.assertIsNotNone(self.check(fact, quote, "terms")[0], fact)
+
+    def test_added_or_strengthened_words_are_dropped(self):
+        self.assertEqual(self.check("Street parking only", "On-street parking"), (None, "strengthening word not in text"))
+        self.assertEqual(self.check("Parking never included", "On-street parking")[1], "strengthening word not in text")
+
+    def test_possibilities_are_not_done_facts(self):
+        self.assertEqual(self.check("Updated", "Bring your updates", "update"), (None, "possibility stated as fact"))
+        self.assertEqual(self.check("Third floor is a 2-bedroom", "Third floor could be a 2-bedroom"),
+                         (None, "possibility stated as fact"))
+        self.assertIsNotNone(self.check("Unit 1: 4 bedrooms, 2.5 baths", "Unit 1 is a 4-bedroom, 2.5-bath")[0])
+
+    def test_a_payment_standard_is_not_the_rent(self):
+        self.assertEqual(self.check("Rent $1,848 a month", "$1,848 per month", "terms"), (None, "amount tied to another thing"))
+        self.assertIsNotNone(self.check("Tenant pays $1,450 a month", "Tenant pays $1,450 a month", "terms")[0])
+        self.assertEqual(self.check("HOA $1,450 a month", "$1,450 a month", "terms")[1], "amount tied to another thing")
+
+    def test_equipment_and_amenities_need_an_age_or_a_replacement(self):
+        for fact, quote in (("Central air", "Central air"), ("Doorman building", "Doorman building"),
+                            ("Gas fireplace", "Gas fireplace")):
+            self.assertEqual(self.check(fact, quote)[1], "trivia or vague", fact)
+        self.assertIsNotNone(self.check("New roof 2021", "New roof 2021", "update")[0])
+        self.assertTrue(ls.is_trivia("Renovated"))
+        self.assertTrue(ls.is_trivia("Fully renovated"))                  # says nothing about what was redone
+        self.assertFalse(ls.is_trivia("Fully renovated, including kitchen and baths", "update"))
+        self.assertTrue(ls.is_trivia("Updated bathroom fixtures"))
+        self.assertTrue(ls.is_trivia("Extra storage unit included"))
+        self.assertTrue(ls.is_trivia("Garage across from building"))
+        self.assertTrue(ls.is_trivia("If rented, tenant pays all utilities"))
+        self.assertFalse(ls.is_trivia("Roof leaks", "issue"))
+
+    def test_jargon_is_written_out_or_dropped(self):
+        self.assertEqual(ls.expand("Sold uninsured; FHA 203b loans not allowed"),
+                         "Sold uninsured; standard government-insured (FHA) loans not allowed")
+        self.assertEqual(ls.expand("HUD-owned; new AC"), "government-owned (HUD); new air conditioning")
+        self.assertEqual(ls.expand("FHA standard FHA loans not allowed"), "standard government-insured (FHA) loans not allowed")
+        self.assertEqual(ls.jargon("Zoned for apartments (R6)"), [])
+        self.assertEqual(ls.jargon("Zoned R6"), ["R6"])
+        self.assertEqual(ls.jargon("Junior 4 with pied-a-terre allowed"), ["Junior 4", "pied-a-terre"])
+        self.assertEqual(self.check("BMR unit", "duplex-down")[1], "jargon")
+        self.assertEqual(ls.jargon("Zoned CMX-2, mixed commercial and residential"), [])
+        self.assertEqual(ls.expand("Unit 1 is a duplex-down"), "Unit 1 is a two-level unit")
+
+    def test_claim_words_allow_aliases_and_typos_in_the_text(self):
+        self.assertEqual(ls._claims_missing("Zoned for apartments", "R6 ZOINING"), set())
+        self.assertEqual(ls._claims_missing("Buyer pays use-and-occupancy certificate", "Buyer pays U&O"), set())
+        self.assertEqual(ls._claims_missing("Legal units", "three units"), {"legal"})
+        self.assertEqual(ls._claims_missing("Delivered vacant", "currently fully vacant"), {"deliver"})
+
+    def test_reworded_duplicates(self):
+        self.assertTrue(ls._same("Condo conversion in 2012", "Converted to condos 2012"))
+        self.assertFalse(ls._same("Roof replaced 2020", "Furnace replaced 2020"))
+
+
+class SummaryAccuracy(unittest.TestCase):
+    TEXT = ("Sold as-is. New roof 2023. Central air, gorgeous patio. Garage parking may be rented. Owned by one family "
+            "for 40 years; bring your updates. Located on Conlyn St in Germantown.")
+    FACTS = [{"text": "Sold as-is", "kind": "issue"}, {"text": "New roof 2023", "kind": "update"},
+             {"text": "Garage parking can be rented", "kind": "feature"}]
+    HOME = {"address": "1641 Conlyn St, Philadelphia, PA 19141", "_places": ["Germantown", "Philadelphia"],
+            "_city": "philadelphia", "type": "Row/Townhouse"}
+
+    def test_failures_name_the_words_to_avoid(self):
+        cases = {"Row house sold as-is; garage parking is for rent only.": ("strengthening word", ["only"]),
+                 "Row house with central air and a patio, sold as-is.": ("amenities", ["central air", "patio"]),
+                 "Row house in Germantown sold as-is.": ("repeats the address", ["Germantown"]),
+                 "Row house on Conlyn sold as-is.": ("repeats the address", ["conlyn"]),
+                 "Row house; the listing gives no details on condition.": ("about what is missing",
+                                                                           ["the listing gives", "no details"]),
+                 "Sold as-is; the seller's family owned it for 40 years.": ("opinion, advice or people",
+                                                                            ["family", "seller's"]),
+                 "Row house sold as-is, suits multi-generational living.": ("opinion, advice or people",
+                                                                            ["suits", "multi-generational"])}
+        for s, (why, words) in cases.items():
+            self.assertEqual(ls.check_summary_detail(s, self.TEXT, self.HOME, self.FACTS), (None, why, words), s)
+        ok = "Row house sold as-is with a new roof from 2023 and garage parking that can be rented."
+        self.assertEqual(ls.check_summary(ok, self.TEXT, self.HOME, self.FACTS), (ok, None))
+        msg = ls.summary_problem("repeats the address", ["Germantown"])
+        self.assertTrue(msg.endswith('Do not use: "Germantown".'))
+
+    def test_a_failed_summary_keeps_its_passing_sentences(self):
+        raw = "Row house sold as-is with a new roof from 2023. It has central air and a patio."
+        self.assertEqual(ls.check_summary(raw, self.TEXT, self.HOME, self.FACTS)[1], "amenities")
+        self.assertEqual(ls.salvage_summary(raw, self.TEXT, self.HOME, self.FACTS), "Row house sold as-is with a new roof from 2023.")
+        self.assertIsNone(ls.salvage_summary("It has central air and a patio.", self.TEXT, self.HOME, self.FACTS))
+
+    def test_sentences_start_upper_case(self):
+        s = "Row house sold as-is. new roof from 2023."
+        self.assertEqual(ls.check_summary(s, self.TEXT, self.HOME, self.FACTS)[0], "Row house sold as-is. New roof from 2023.")
+
+    def test_updates_need_an_update_fact(self):
+        s = "Row house with recent updates, sold as-is."
+        self.assertEqual(ls.check_summary(s, self.TEXT, self.HOME, self.FACTS[:1]), (None, "possibility stated as fact"))
+
+    def test_a_rewrite_joins_the_facts_in_sentences_and_adds_nothing(self):
+        ok = "This row house is sold as-is. It also had a new roof in 2023, and its garage parking can be rented."
+        self.assertEqual(ls.check_rewrite_detail(ok, self.FACTS, self.HOME, self.TEXT), (ok, None, []))
+        cases = {"Key facts for this row house: sold as-is; new roof 2023.": "a list, not sentences",
+                 "This row house is sold as-is; it had a new roof in 2023.": "a list, not sentences",
+                 "This row house is sold as-is. It had a new roof in 2024.": "number not in facts",
+                 "This row house is sold as-is. It had a sturdy new roof in 2023.": "added words",
+                 "This row house is sold as-is but had a new roof in 2023.": "added words",
+                 "This row house is only sold as-is.": "added words",
+                 "This row house is not sold as-is.": "added words",
+                 "This row house in Germantown is sold as-is.": "added words",
+                 "": "empty"}
+        for s, why in cases.items():
+            self.assertEqual(ls.check_rewrite_detail(s, self.FACTS, self.HOME, self.TEXT)[1], why, s)
+        self.assertEqual(ls.check_rewrite_detail(cases and "This row house had a sturdy roof.", self.FACTS, self.HOME,
+                                                 self.TEXT)[2], ["sturdy"])
+        # the card-summary checks still apply (here: an amenity no fact names is not added, a place is never named)
+        facts = self.FACTS + [{"text": "Two blocks from Germantown Ave", "kind": "location"}]
+        self.assertEqual([f["text"] for f in ls.rewrite_facts(facts, self.HOME)], [f["text"] for f in self.FACTS])
+        # spelled numbers count as the facts' numbers; word endings may change ("rented" for "rent")
+        facts = [{"text": "Two units, rent $1,200 each", "kind": "terms"}]
+        self.assertEqual(ls.check_rewrite_detail("This home has two units, each rented for $1,200.", facts, {},
+                                                 "Two units, rent $1,200 each.")[1], None)
+        self.assertEqual(ls.check_rewrite_detail("This home has three units, rented for $1,200.", facts, {},
+                                                 "Two units, rent $1,200 each.")[1], "added words")
+
+    def test_a_rewrite_keeps_the_neutral_and_absent_filters(self):
+        facts = [{"text": "Asphalt roof (type stated, no age given)", "kind": "update"},
+                 {"text": "Condo described as beautifully renovated", "kind": "update"}]
+        self.assertEqual(ls.check_rewrite_detail("This house has an asphalt roof with no age given.", facts[:1], {"type": "House"},
+                                                 "Asphalt roof.")[1], "about what is missing")
+        self.assertEqual(ls.check_rewrite_detail("This condo is described as beautifully renovated.", facts[1:],
+                                                 {"type": "Condo"}, "Beautifully renovated condo.")[1:],
+                         ("opinion, advice or people", ["beautifully"]))
+
+    def test_a_rewrite_sees_only_the_home_word_and_the_facts(self):
+        msg = json.loads(ls.rewrite_message([(self.HOME, self.FACTS)], ["ABCD"], {"ABCD": "It was a list."}))
+        self.assertEqual(msg, {"listings": [{"id": "ABCD", "home": "row house", "problem": "It was a list.",
+                                             "facts": ["Sold as-is", "New roof 2023", "Garage parking can be rented"]}]})
+
+
+class SafetyNet(unittest.TestCase):
+    def test_uncovered_terms_are_found(self):
+        _, _, spans = ls.check_facts([item("New roof 2023", "New roof installed in 2023", "update")], TEXT)
+        names = [n for n, _ in ls.missed_terms(TEXT, spans)]
+        self.assertIn("as_is", names)
+        self.assertIn("tenant_occupied", names)
+
+    def test_covered_terms_are_not(self):
+        _, _, spans = ls.check_facts([item("Sold as-is", "Sold strictly as-is", "issue"),
+                                      item("Tenant in place", "Tenant in place", "issue"),
+                                      item("Lease to June 2027", "lease runs to June 2027", "terms")], TEXT)
+        self.assertEqual(ls.missed_terms(TEXT, spans), [])
+
+    def test_marketing_words_do_not_fire(self):
+        self.assertEqual(ls.missed_terms("Wood-burning fireplace. Licensed real estate agent owner. Perfect for "
+                                         "tenants: lease out both units.", []), [])
+        self.assertEqual([n for n, _ in ls.missed_terms("Seller never occupied.", [])], ["occupied"])
+        self.assertEqual([n for n, _ in ls.missed_terms("Fire damage in the kitchen.", [])][:1], ["disclosed_damage"])
+
+
+class FakeBackend:
+    """Answers from a function of the message; records each message."""
+    model = "fake"
+
+    def __init__(self, answer):
+        self.answer, self.messages = answer, []
+
+    def summarise(self, message):
+        msg = json.loads(message)
+        self.messages.append(msg)
+        out = self.answer(msg)
+        if isinstance(out, Exception):
+            raise out
+        return {"structured_output": out, "usage": {"input_tokens": 10, "output_tokens": 5}, "total_cost_usd": 0.001,
+                "duration_ms": 1000}
+
+    def rewrite(self, message):
+        """The second pass: answers by ``self.rewrites`` (a function of the message), else with no summary."""
+        msg = json.loads(message)
+        self.rewrite_messages = getattr(self, "rewrite_messages", []) + [msg]
+        out = getattr(self, "rewrites", None)
+        out = out(msg) if out else {"listings": [{"id": r["id"], "summary": ""} for r in msg["listings"]]}
+        if isinstance(out, Exception):
+            raise out
+        return {"structured_output": out, "usage": {}, "total_cost_usd": 0.0, "duration_ms": 1000}
+
+
+def facts_from_text(msg):
+    """A well-behaved fake model: one quoted fact per listing, plus the as-is fact when asked to check it."""
+    rows = []
+    for r in msg["listings"]:
+        facts = [item("Two-car garage", "two-car garage")] if "two-car garage" in r["text"].lower() else []
+        if r.get("check"):
+            facts.append(item("Sold as-is", "as-is", "issue"))
+        rows.append({"id": r["id"], "facts": facts,
+                     "summary": "A home with a two-car garage." if facts else "A home described in plain words."})
+    return {"listings": rows}
+
+
+def homes(n, extra=""):
+    return [({"beds": 3}, f"Listing {i}: a two-car garage and a deck.{extra}") for i in range(n)]
+
+
+class Asking(unittest.TestCase):
+    def test_answers_are_matched_by_id_not_position(self):
+        def reversed_answer(msg):
+            out = facts_from_text(msg)
+            out["listings"].reverse()
+            return out
+        be = FakeBackend(reversed_answer)
+        group = homes(3) + [({}, "Nothing useful here, just words about the weather today.")]
+        got = ls.summarise(group, ls.Asker(be, 10, log=lambda m: None))
+        self.assertEqual(len(be.messages), 1)
+        self.assertEqual([len(got[i]["facts"]) for i in range(4)], [1, 1, 1, 0])
+        ids = [r["id"] for r in be.messages[0]["listings"]]
+        self.assertTrue(all(re.fullmatch(r"[A-Z]{4}", i) for i in ids) and len(set(ids)) == 4)
+
+    def test_incomplete_answers_are_split_and_asked_again(self):
+        def drop_last(msg):
+            out = facts_from_text(msg)
+            if len(msg["listings"]) > 2:
+                out["listings"] = out["listings"][:-3]       # leaves three listings out
+            return out
+        be = FakeBackend(drop_last)
+        asker = ls.Asker(be, 20, log=lambda m: None)
+        got = ls.summarise(homes(8), asker)
+        self.assertEqual(sorted(got), list(range(8)))
+        self.assertGreater(asker.splits, 0)
+
+    def test_failed_calls_are_split_down_to_single_listings_then_given_up(self):
+        be = FakeBackend(lambda msg: ValueError("malformed") if len(msg["listings"]) > 1 else facts_from_text(msg))
+        asker = ls.Asker(be, 50, log=lambda m: None)
+        self.assertEqual(sorted(ls.summarise(homes(5), asker)), list(range(5)))
+        be = FakeBackend(lambda msg: ValueError("malformed"))
+        asker = ls.Asker(be, 50, log=lambda m: None)
+        self.assertEqual(ls.summarise(homes(4), asker), {})
+        self.assertLess(asker.calls, 15)
+
+    def test_the_call_budget_is_kept(self):
+        be = FakeBackend(lambda msg: ValueError("malformed"))
+        asker = ls.Asker(be, 3, log=lambda m: None)
+        ls.summarise(homes(20), asker)
+        self.assertEqual(len(be.messages), 3)
+
+    def test_safety_net_reasks_once_together_with_the_words(self):
+        be = FakeBackend(facts_from_text)
+        got = ls.summarise(homes(3, " Sold as-is."), ls.Asker(be, 10, log=lambda m: None), reask_max=2)
+        self.assertEqual(len(be.messages), 2)                       # one batch, one re-ask of two listings (the cap)
+        self.assertEqual(be.messages[1]["listings"][0]["check"], ["as is"])
+        self.assertEqual(len(be.messages[1]["listings"]), 2)
+        self.assertEqual([f["text"] for f in got[0]["facts"]], ["Sold as-is", "Two-car garage"])
+        self.assertEqual(got[0]["missed"], [])
+        self.assertTrue(got[2]["missed"])                           # past the cap: logged, not asked
+
+
+class Rejected(unittest.TestCase):
+    def test_a_fixable_rejection_is_asked_again_with_the_reason_and_reworded_duplicates_merge(self):
+        text = "Sold strictly as is with any or all violations. Detached two-car garage."
+
+        def answer(msg):
+            rows = []
+            for r in msg["listings"]:
+                if r.get("rejected"):
+                    facts = [item("Sold as-is with violations", "as is with any or all violations", "issue"),
+                             item("Detached garage for two cars", "Detached two-car garage")]
+                else:
+                    facts = [item("Sold strictly as is with any or all violations", "Sold strictly as is with any or all violations", "issue"),
+                             item("Two-car garage, detached", "Detached two-car garage")]
+                rows.append({"id": r["id"], "facts": facts, "summary": "House sold as-is with violations and a two-car garage."})
+            return {"listings": rows}
+        be = FakeBackend(answer)
+        got = ls.summarise([({}, text)], ls.Asker(be, 10, log=lambda m: None))
+        self.assertEqual(len(be.messages), 2)
+        self.assertEqual(be.messages[1]["listings"][0]["rejected"][0]["problem"][:24], "it copied 8 or more word")
+        self.assertEqual([f["text"] for f in got[0]["facts"]], ["Sold as-is with violations", "Detached garage for two cars"])
+
+
+class City(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        rows = [{"key": f"{i} TEST ST", "url": f"https://example.test/{i}", "address": f"{i} Test St",
+                 "date": f"2026-12-0{i}", "price": 100000, "source": "Example",
+                 "description": f"Home {i} with a two-car garage and a deck out back." if i < 4 else "Coming Soon"}
+                for i in range(1, 6)]
+        (self.root / "nyc").mkdir()
+        (self.root / "nyc" / "listings.json").write_text(json.dumps({"rows": rows}))
+        self.cache = self.root / "store"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_city(self, backend, **kw):
+        return ls.summarise_city(self.root, "nyc", backend=backend, cache_dir=self.cache, now=NOW,
+                                 log=lambda m: None, **kw)
+
+    def test_store_holds_facts_and_hashes_never_text_or_quotes(self):
+        be = FakeBackend(facts_from_text)
+        r = self.run_city(be)
+        self.assertEqual((r["summarised"], r["tooShort"], len(be.messages)), (3, 2, 1))
+        raw = ls.store_path(self.cache, "nyc").read_text()
+        doc = json.loads(raw)
+        self.assertEqual(set(doc["results"]), {"1 TEST ST", "2 TEST ST", "3 TEST ST"})
+        self.assertNotIn("deck out back", raw)
+        self.assertNotIn('"quote"', raw)
+        self.assertNotIn('"description"', raw)
+        rec = doc["results"]["3 TEST ST"]
+        self.assertEqual(rec["facts"], [{"text": "Two-car garage", "kind": "feature"}])
+        self.assertEqual(rec["hash"], ls.text_hash("Home 3 with a two-car garage and a deck out back."))
+        ledger = (self.cache / "usage-ledger.jsonl").read_text().splitlines()
+        self.assertEqual(json.loads(ledger[0])["task"], "summary")
+
+    def test_asked_once_and_again_only_when_the_text_changes(self):
+        self.run_city(FakeBackend(facts_from_text))
+        be = FakeBackend(facts_from_text)
+        self.assertEqual(self.run_city(be)["planned"], 0)
+        listings = json.loads((self.root / "nyc" / "listings.json").read_text())
+        listings["rows"][0]["description"] += " New windows."
+        (self.root / "nyc" / "listings.json").write_text(json.dumps(listings))
+        r = self.run_city(be)
+        self.assertEqual((r["planned"], r["summarised"]), (1, 1))
+
+    def test_summary_for_follows_the_hash(self):
+        self.run_city(FakeBackend(facts_from_text))
+        results = ls.load_store(self.cache, "nyc")
+        home = {"key": "1 TEST ST", "description": "Home 1 with a two-car garage and a deck out back."}
+        self.assertEqual(ls.summary_for(results, home), [{"text": "Two-car garage", "kind": "feature"}])
+        self.assertIsNone(ls.summary_for(results, dict(home, description="Changed text, a two-car garage.")))
+        self.assertIsNone(ls.summary_for(results, {"key": "5 TEST ST", "description": "Coming Soon"}))
+
+    def test_usage_limit_stops_cleanly_and_keeps_finished_batches(self):
+        calls = []
+
+        def answer(msg):
+            calls.append(1)
+            return UsageLimit("usage limit reached|1999999999") if len(calls) > 1 else facts_from_text(msg)
+        r = self.run_city(FakeBackend(answer), batch=2)
+        self.assertTrue(r["stopped"].startswith("usage limit"))
+        self.assertEqual(len(ls.load_store(self.cache, "nyc")), 2)
+        r = self.run_city(FakeBackend(facts_from_text))                # the cool-down holds the next run
+        self.assertTrue(r["stopped"].startswith("usage limit hit"))
+
+    def test_unavailable_and_dry_run(self):
+        r = self.run_city(FakeBackend(lambda m: BackendUnavailable("not logged in")))
+        self.assertTrue(r["stopped"].startswith("unavailable"))
+        r = self.run_city(None, dry_run=True)
+        self.assertEqual(r["planned"], 3)
+        self.assertFalse(ls.store_path(self.cache, "nyc").exists())
+
+    def test_a_missing_or_failed_summary_is_asked_again_once_with_the_reason(self):
+        def first_bad(msg):
+            out = facts_from_text(msg)
+            for r, row in zip(msg["listings"], out["listings"]):
+                if not r.get("summaryProblem"):
+                    row["summary"] = "" if "Home 1" in r["text"] else "A stunning home." if "Home 2" in r["text"] else row["summary"]
+            return out
+        be = FakeBackend(first_bad)
+        r = self.run_city(be)
+        self.assertEqual(len(be.messages), 2)                      # the batch, then one call for both re-asks
+        self.assertEqual(sorted(x["summaryProblem"][:8] for x in be.messages[1]["listings"]), ["It used ", "No summa"])
+        self.assertEqual((r["withSummary"], r["summaryReasked"], r["noSummary"]), (3, 2, 0))
+        be = FakeBackend(lambda m: {"listings": [dict(x, summary="A stunning home.") for x in facts_from_text(m)["listings"]]})
+        self.cache = self.root / "store2"
+        r = self.run_city(be)
+        self.assertEqual((r["withSummary"], r["noSummary"], r["summaryDropped"]), (0, 3, {"opinion, advice or people": 3}))
+        self.assertEqual((r["rewritePlanned"], r["rewritten"], r["rewriteFailed"]), (3, 0, {"empty": 3}))
+
+    def test_a_failed_summary_is_written_again_from_the_facts_alone(self):
+        stiff = lambda m: {"listings": [dict(x, summary="A stunning home.") for x in facts_from_text(m)["listings"]]}
+        be = FakeBackend(stiff)
+        answers = iter(["This home has a two-car garage; a deck.", "This home has a two-car garage."])
+        be.rewrites = lambda m: {"listings": [{"id": r["id"], "summary": next(answers) if "Home 3" not in str(r) and
+                                               r["facts"] else ""} for r in m["listings"]]}
+        r = self.run_city(be, keys={"3 TEST ST"})
+        self.assertEqual((r["withSummary"], r["rewritePlanned"], r["rewritten"]), (0, 1, 1))
+        self.assertEqual(len(be.rewrite_messages), 2)                  # the pass, then one re-ask with the reason
+        sent = be.rewrite_messages[0]["listings"][0]
+        self.assertEqual((sent["home"], sent["facts"]), ("home", ["Two-car garage"]))
+        self.assertNotIn("text", sent)                                 # the description is never sent
+        self.assertTrue(be.rewrite_messages[1]["listings"][0]["problem"].startswith("It was a list."))
+        rec = ls.load_store(self.cache, "nyc")["3 TEST ST"]
+        self.assertEqual((rec["summary"], rec["summaryFrom"], rec["rewriteVersion"]),
+                         ("This home has a two-car garage.", "facts", ls.REWRITE_VERSION))
+        # every listing whose summary failed is tried once per REWRITE_VERSION; one that fails gets no summary
+        be2 = FakeBackend(stiff)
+        r = self.run_city(be2)
+        self.assertEqual((r["planned"], r["rewritePlanned"], r["rewritten"], r["rewriteFailed"]), (2, 2, 0, {"empty": 2}))
+        self.assertNotIn("summary", ls.load_store(self.cache, "nyc")["2 TEST ST"])
+        self.assertEqual(self.run_city(FakeBackend(stiff), rewrite_only=True)["rewritePlanned"], 0)
+        # an older second-pass version is tried again, without asking the description again
+        doc = json.loads(ls.store_path(self.cache, "nyc").read_text())
+        doc["results"]["2 TEST ST"]["rewriteVersion"] = "fact-sentences-v0"
+        ls.store_path(self.cache, "nyc").write_text(json.dumps(doc))
+        be3 = FakeBackend(stiff)
+        r = self.run_city(be3, rewrite_only=True)
+        self.assertEqual((r["planned"], r["rewritePlanned"], len(be3.messages), len(be3.rewrite_messages)), (0, 1, 0, 1))
+
+    def test_card_summary_is_stored_and_an_old_prompt_version_is_asked_again(self):
+        def with_summary(msg):
+            out = facts_from_text(msg)
+            for r in out["listings"]:
+                r["summary"] = "Home with a two-car garage." if r["facts"] else "A stunning home."
+            return out
+        r = self.run_city(FakeBackend(with_summary))
+        self.assertEqual((r["withSummary"], r["summaryDropped"]), (3, {}))
+        results = ls.load_store(self.cache, "nyc")
+        home = {"key": "1 TEST ST", "description": "Home 1 with a two-car garage and a deck out back."}
+        self.assertEqual(ls.card_summary_for(results, home), "Home with a two-car garage.")
+        self.assertIsNone(ls.card_summary_for(results, dict(home, description="Changed.")))
+        doc = json.loads(ls.store_path(self.cache, "nyc").read_text())
+        doc["results"]["1 TEST ST"]["promptVersion"] = "listing-facts-v1"
+        ls.store_path(self.cache, "nyc").write_text(json.dumps(doc))
+        self.assertEqual(self.run_city(FakeBackend(with_summary))["planned"], 1)
+
+    def test_backlog_newest_first_within_the_call_cap(self):
+        r = self.run_city(FakeBackend(facts_from_text), batch=1, max_calls=2)
+        self.assertEqual((r["waiting"], r["summarised"], r["left"], r["stopped"]), (3, 2, 1, "run cap reached"))
+        self.assertEqual(set(ls.load_store(self.cache, "nyc")), {"3 TEST ST", "2 TEST ST"})   # the newest two
+        r = self.run_city(FakeBackend(facts_from_text), batch=1)
+        self.assertEqual((r["waiting"], r["summarised"], r["left"], r["stopped"]), (1, 1, 0, None))
+
+    def test_time_limit_stops_before_a_new_batch(self):
+        r = self.run_city(FakeBackend(facts_from_text), deadline=time.monotonic() - 1)
+        self.assertEqual((r["waiting"], r["summarised"], r["left"], r["stopped"]), (3, 0, 3, "time limit reached"))
+
+    def test_command_run_cap_and_backlog_line(self):
+        be = FakeBackend(facts_from_text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--batch", "1", "--run-calls", "2"],
+                    make_backend=lambda **kw: be)
+        self.assertEqual(len(be.messages), 2)
+        self.assertIn("nyc: backlog 3 waiting, 2 done, 1 left", out.getvalue())
+        self.assertIn("all places: backlog 3 waiting, 2 done, 1 left; 2 calls", out.getvalue())
+
+    def test_old_records_are_pruned(self):
+        results = {"OLD": {"date": "2026-01-01", "facts": []}, "NEW": {"date": "2026-11-30", "facts": []}}
+        self.assertEqual(ls.prune(results, NOW.date()), 1)
+        self.assertEqual(set(results), {"NEW"})
+
+
+class Command(unittest.TestCase):
+    def test_no_tools_and_the_model_flag(self):
+        cmd = ls.SummaryCLI(model="sonnet").command()
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "")
+        self.assertEqual(cmd[cmd.index("--model") + 1], "sonnet")
+        self.assertIn("--no-session-persistence", cmd)
+        self.assertNotIn("Read(./**)", cmd)
+
+
+if __name__ == "__main__":
+    unittest.main()

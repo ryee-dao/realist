@@ -508,7 +508,7 @@ class SeedTests(unittest.TestCase):
     def local_file(self, root):
         rows = [
             {"key": "1 A ST 60601", "url": "https://m/a", "address": "1 A St, Chicago, IL 60601", "date": "2026-11-20", "price": 300000,
-             "source": "Movoto", "photos": ["https://img/1.jpg"], "description": "Lovely home.", "summary": "Lovely", "broker": "X Realty",
+             "source": "Movoto", "photos": ["https://img/1.jpg"], "description": "Lovely home, sold strictly AS-IS.", "summary": "Lovely", "broker": "X Realty",
              "beds": 3, "sqft": 1200, "lat": 41.9, "lon": -87.6, "zip": "60601",
              "firstSeen": "2026-11-20T01:00:00+00:00", "lastSeen": "2026-11-22T01:00:00+00:00",
              "sources": [{"provider": "movoto", "source": "Movoto", "url": "https://m/a", "asOf": "2026-11-22T01:00:00+00:00",
@@ -527,8 +527,9 @@ class SeedTests(unittest.TestCase):
             self.assertEqual(feed.export_seed(root, out, self.now, ["chicago"]), {"chicago": 2})
             seed = json.loads((out / "chicago.json").read_text())
         text = json.dumps(seed)
-        for banned in ("description", "photos", "summary", "broker", "Lovely", "img/1.jpg", "X Realty"):
+        for banned in ("description", "photos", "summary", "broker", "Lovely", "img/1.jpg", "X Realty", "AS-IS", "strictly"):
             self.assertNotIn(banned, text)
+        self.assertEqual(seed["rows"][0]["signals"], {"as_is": True})   # the tag by name, never the phrase it matched
         a = seed["rows"][0]
         self.assertEqual((a["key"], a["price"], a["beds"], a["lat"], a["lastSeen"]), ("1 A ST 60601", 300000, 3, 41.9, "2026-11-22T01:00:00+00:00"))
         self.assertEqual(a["sources"], [{"provider": "movoto", "source": "Movoto", "url": "https://m/a", "asOf": "2026-11-22T01:00:00+00:00"}])
