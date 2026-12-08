@@ -4,6 +4,7 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, City, useData } from '../lib/data'
 import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Ramp, Tier, TIER_TIP, tierStyle, violentGraded, whyThin } from '../lib/grades'
 import { InfoTip } from './InfoTip'
+import { photoReason } from '../lib/reasons'
 import { LastSoldLines } from './LastSold'
 import { NAVal } from './bits'
 import { num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
@@ -237,7 +238,11 @@ function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, publisher, c
   count: number; lowCount: number; showLow: boolean; setShowLow: (on: boolean) => void }) {
   if (!photoCity) return <p className="muted">No photos analysed for this place.</p>
   const p = detail?.photo
-  if (!c.photo) return <p className="muted">Photos not analysed yet.</p>
+  if (!c.photo) {
+    const r = photoReason(c.photoNone)
+    return <>{r.pending ? <p className="muted">Photos not analysed yet.</p> : <p className="muted">{r.text}.</p>}
+      {r.tip && <p className="muted lc-small">{r.tip}</p>}</>
+  }
   if (!p) return <p className="muted">Loading…</p>
   const credit = p.credit ?? publisher
   let n = 0

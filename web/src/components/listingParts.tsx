@@ -43,6 +43,8 @@ export type Card = {
   plus: Item[]; minus: Item[]; tags?: string[]; signals?: string[]
   /** one or two sentences from the listing's checked facts (engine/listing_summary.py); absent when there is none */
   summary?: string
+  /** why there is no summary / no photo findings: codes worded by lib/reasons.ts (absent in older files) */
+  summaryNone?: string; photoNone?: string
   detail?: string   // <city>/listing-detail/<detail>.json
   /** findings: every published finding; clearFindings: those not low confidence, the count shown (lib/findings.ts) */
   photo?: { findings: number; clearFindings?: number; crops: CropRef[]; credit: string | null; creditUrl: string | null; allLow?: boolean

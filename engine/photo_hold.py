@@ -245,6 +245,38 @@ class PhotoHold:
         held = sum(1 for u in photo_urls if self.held(city, listing_url, u))
         return held, all(self.held(city, listing_url, u) or (photos.get(u) or {}).get("gone") for u in photo_urls)
 
+    def closed(self, city, listing_url, photo_urls, now=None):
+        """Why the photos of ``photo_urls`` not held yet cannot be asked for now, from the hosts' remembered verdicts:
+        "robots" when every such photo is on a host remembered as serving no usable robots.txt (strict mode, asked again
+        after ROBOTS_RECHECK_DAYS), "cooling" when each is on such a host or one in a refusal cool-down, else None
+        (something can still be fetched, or nothing is missing)."""
+        now = (now or datetime.now(timezone.utc)).isoformat()
+        hosts = _read_json(self._hosts_path()) or {}
+        missing = [u for u in photo_urls if not self.held(city, listing_url, u)]
+        if not missing:
+            return None
+        verdicts = set()
+        for u in missing:
+            record = hosts.get(urlsplit(u).netloc) or {}
+            if (record.get("robotsUnreadableUntil") or "") > now:
+                verdicts.add("robots")
+            elif (record.get("coolUntil") or "") > now:
+                verdicts.add("cooling")
+            else:
+                return None
+        return "robots" if verdicts == {"robots"} else "cooling"
+
+    def closed_hosts(self, now=None):
+        """{host: "robots.txt not usable until <date>" or "cooling down until <date>"} for hosts not asked now."""
+        now = (now or datetime.now(timezone.utc)).isoformat()
+        out = {}
+        for host, record in sorted((_read_json(self._hosts_path()) or {}).items()):
+            if (record.get("robotsUnreadableUntil") or "") > now:
+                out[host] = f"robots.txt not usable until {record['robotsUnreadableUntil'][:10]}"
+            elif (record.get("coolUntil") or "") > now:
+                out[host] = f"cooling down until {record['coolUntil'][:10]}"
+        return out
+
     def loader(self, city, listing_url, fallback):
         """A tagger loader: the held file when there is one, else ``fallback`` (the publisher)."""
         def load(photo_url):

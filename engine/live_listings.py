@@ -60,7 +60,10 @@ SOURCE_CONFIDENCE = {"onekey": 4, "atproperties": 4, "coldwell_banker": 3, "weic
                      "mlslistings": 4, "vanguard": 1, "corcoran_icon": 1, "red_oak": 1}
 FACT_FIELDS = ("beds", "baths", "sqft", "type", "lat", "lon", "zip")
 DETAIL_FIELDS = ("description", "photos") + FACT_FIELDS
-ENTRY_FIELDS = ("url", "address", "date", "price", "source", "photos", "description", "summary", "broker") + FACT_FIELDS
+# detailRead: the row was read from the home's own page (a property or detail page), so its description, when it has
+# one, is the publisher's full text. A search card's cut-off blurb is only ever kept as `summary`, never `description`.
+ENTRY_FIELDS = ("url", "address", "date", "price", "source", "photos", "description", "summary", "broker",
+                "detailRead") + FACT_FIELDS
 SOURCE_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, http.client.HTTPException)
 
 
@@ -232,6 +235,7 @@ def read_properties(source, links, now, load, pause, robots=None, city=None, pre
             checked[url] = now.isoformat()
         if row:
             row["detailAt"] = now.isoformat()
+            row["detailRead"] = True
             rows.append(row)
     return rows, None
 
@@ -543,7 +547,7 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             continue   # an undated row is filled from another source at merge, not from a detail page here
         old = cached.get(row["url"], {})
         if old.get("date") == row.get("date") and old.get("price") == row.get("price"):
-            for key in DETAIL_FIELDS + ("detailAt", "detailAttemptAt"):
+            for key in DETAIL_FIELDS + ("detailAt", "detailAttemptAt", "detailRead"):
                 if old.get(key) not in (None, "", []) and (key != "photos" or len(old[key]) >= len(row.get(key) or [])):
                     row[key] = old[key]
         if row.get("detailAt", "") < (now - timedelta(hours=12)).isoformat():
@@ -564,6 +568,7 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
                 detail = source_detail(source, load(page_url), row["url"], mode)
             row.update({k: v for k, v in detail.items() if k in DETAIL_FIELDS and v not in (None, "", [])})
             row["detailAt"] = now.isoformat()
+            row["detailRead"] = True
             if detail.get("galleryUrl"):
                 pause(gap(robots, detail["galleryUrl"], interval(source)))
                 row["photos"] = source.gallery(load(detail["galleryUrl"])) or row["photos"]
@@ -742,6 +747,36 @@ def source_confidence(entry):
     return SOURCE_CONFIDENCE.get(entry.get("provider"), 0)
 
 
+MIN_GALLERY = 3       # photo links a home needs before the photo reader looks at it (listing_analysis.MIN_PHOTOS)
+MIN_TEXT = 40         # characters a description needs to be worth summarising (listing_summary.MIN_TEXT_CHARS)
+# What some publishers write on a property page that has no description of its own.
+PLACEHOLDER_TEXT = re.compile(r"\s*(?:no (?:property )?description\b[^.]{0,60}\.?|none|n/?a|tbd|coming soon)\W*", re.I)
+
+
+def full_text(text):
+    """True for a usable description: not missing, not a known "no description" placeholder, not a stub."""
+    return (isinstance(text, str) and len(text.strip()) >= MIN_TEXT
+            and PLACEHOLDER_TEXT.fullmatch(text) is None)
+
+
+def text_rank(text):
+    """Sort key for choosing a home's description: a usable full text first, then the longer one."""
+    return (full_text(text), len(text) if isinstance(text, str) else 0)
+
+
+def fullest(row, *others):
+    """Give `row` the largest photo gallery and the fullest description among itself, `others` (rows) and every copy
+    in its `sources`, whichever publisher is listed first."""
+    pool = [row, *others, *(e for e in row.get("sources") or [] if isinstance(e, dict))]
+    photos = max((p.get("photos") or [] for p in pool), key=len)
+    if len(photos) > len(row.get("photos") or []):
+        row["photos"] = list(photos)
+    text = max((p.get("description") for p in pool), key=text_rank)
+    if text_rank(text) > text_rank(row.get("description")):
+        row["description"] = text
+    return row
+
+
 def merge_home(key, entries):
     entries.sort(key=lambda e: e["asOf"], reverse=True)  # the most recent read first
     # An undated row (for example Compass) borrows a date only from another source at the same price.
@@ -757,7 +792,7 @@ def merge_home(key, entries):
         return None   # genuinely missing: skip rather than invent a date
     latest = entries[0]
     gallery = max(entries, key=lambda e: len(e.get("photos") or []))
-    text = max(entries, key=lambda e: len(e.get("description") or ""))
+    text = max(entries, key=lambda e: text_rank(e.get("description")))
     ranked = sorted(entries, key=lambda e: (source_confidence(e), e.get("asOf") or ""), reverse=True)
     row = {"key": key, "url": latest["url"], "address": latest["address"], "date": min(e["date"] for e in dated),
            "price": latest["price"], "source": latest["source"], "photos": gallery.get("photos") or [],
@@ -910,6 +945,7 @@ def merge_city(root, city, now, inactive=(), mode="for_sale"):
                     stat.get("duplicate" if len(providers) > 1 else "unique", 0) + 1
     fresh = fold_variants([row for key, entries in homes.items() if (row := merge_home(key, entries)) is not None])
     rows = carry_forward(fresh, previous.get("rows") or [], off, earliest)
+    apply_backfill(rows, read_snapshot(root / city / BACKFILL_FILE).get("pages") or {})
     for r in rows:
         if r["date"] < slim_before:
             slim(r)
@@ -1000,6 +1036,12 @@ def carry_forward(fresh, previous, off, earliest):
         if old is not None:
             used.add(id(old))
             row["date"] = min(row["date"], old.get("date") or row["date"])
+            # the copies other publishers gave earlier (not in this week's reads) stay with the home, so a fresh search
+            # card (a Trulia thumbnail and blurb, say) never replaces another publisher's full text or gallery
+            have = _urls(row)
+            row["sources"] = row["sources"] + [e for e in old.get("sources") or [] if isinstance(e, dict)
+                                               and e.get("url") and e["url"] not in have and e["url"] not in off]
+            fullest(row, old)
         row["firstSeen"] = min([s for s in [(old or {}).get("firstSeen")] + seen if s])
         row["lastSeen"] = max(seen + [(old or {}).get("lastSeen") or ""])
         out.append(row)
@@ -1028,10 +1070,7 @@ def carry_forward(fresh, previous, off, earliest):
             twin["date"] = min(twin["date"], old.get("date") or twin["date"])
             twin["firstSeen"] = min([x for x in (twin.get("firstSeen"), old.get("firstSeen")) if x], default=None)
             twin["lastSeen"] = max([x for x in (twin.get("lastSeen"), old.get("lastSeen")) if x], default=None)
-            if len(old.get("photos") or []) > len(twin.get("photos") or []):
-                twin["photos"] = old["photos"]
-            if len(old.get("description") or "") > len(twin.get("description") or ""):
-                twin["description"] = old["description"]
+            fullest(twin, old)
             have = _urls(twin)
             twin["sources"] = twin.get("sources", []) + [e for e in old.get("sources") or []
                                                          if isinstance(e, dict) and e.get("url") not in have]
@@ -1156,13 +1195,512 @@ class WatchBuffer:
             self.fail(exc)
 
 
+# ---- backfill: finish reading homes already shown ----------------------------------------------------------------
+#
+# The search pages give a home's basics, one thumbnail and often a cut-off blurb (kept as `summary`); the full text and
+# gallery come only from the home's own page, and the harvest opens at most --details of those a run. The backfill goes
+# back to homes already in the merged file (inside the SLIM_DAYS display window) that still lack a usable gallery
+# (fewer than MIN_GALLERY photo links) or a usable description (none, a placeholder, or only a blurb), and opens their
+# own pages through the publishers' existing readers and transport, one request at a time at the reader's usual pace.
+# It never searches.
+#
+# Rotation: each incomplete home gets the sites that can show it, one after another in the same run, until its gallery
+# and description are both filled (they may come from different sites; each copy is credited to its own site): the
+# links the harvest already holds for it, and a link built from its street address where a site's links are the
+# address itself (BUILT_LINKS: EveryHome in Philadelphia). Sites are tried fewest recent refusals first; no site is
+# special-cased (Trulia is one of them). A site that gives nothing, a 404, or is resting just means the next site for
+# that home. A refusal (403/429/bot check, or robots.txt) ends that site for the whole run with the usual cool-down;
+# nothing is ever done to get past one.
+#
+# Limits: the run's budget counts every page opened (a gallery page too); each site gets at most half of it
+# (--backfill-per-source); each link is opened at most BACKFILL_TRIES times, BACKFILL_RETRY_HOURS apart, and never again
+# once it gave a gallery and full text, said the home is off the market, or is gone (404, or a built link that is not
+# the home). Built links stop for the run after BUILT_MISSES_IN_A_ROW misses in a row.
+#
+# What a page gave (photo links, description, facts) is kept in <city>/BACKFILL_FILE, private like the snapshots, and
+# laid over the matching publisher copy at every merge (a built link adds that site's copy to the home).
+# harvest-state.json keeps only counts, dates and outcomes per link (`backfill`), never text.
+
+BACKFILL_FILE = "backfill-details.json"
+BACKFILL_TRIES = 2
+BACKFILL_RETRY_HOURS = 24
+BUILT_MISSES_IN_A_ROW = 5
+# Sites whose property links are the street address itself, by place: provider -> its reader module, which offers
+# built_url(address, zip, city) and same_home(page, address, zip, price). Other sites' links carry their own ids.
+BUILT_LINKS = {"philadelphia": ("everyhome",)}
+
+
+class NotSameHome(ValueError):
+    """A built link opened a page about another home (or no home): its data is not used."""
+
+
+def backfill_reader(key):
+    """True when the publisher has a reader for a home's own page (a detail or property page)."""
+    source = PROVIDERS.get(key)
+    return source is not None and (hasattr(source, "detail") or hasattr(source, "property_row"))
+
+
+def entry_settled(entry):
+    """True when this publisher copy already came from the home's own page, so reading that page again adds nothing:
+    it says so (detailRead), or it has a usable description (only a home's own page gives one), or it comes from a
+    reader that reads nothing but property pages and kept something from it (a slimmed seed copy kept nothing)."""
+    if entry.get("detailRead") or full_text(entry.get("description")):
+        return True
+    return bool(not hasattr(PROVIDERS.get(entry.get("provider")), "detail") and backfill_reader(entry.get("provider"))
+                and (entry.get("photos") or entry.get("description")))
+
+
+def backfill_needs(row):
+    """(gallery missing, description missing) for a merged row."""
+    return len(row.get("photos") or []) < MIN_GALLERY, not full_text(row.get("description"))
+
+
+def backfill_window(city, now):
+    _, today = window(city, now)
+    return (datetime.fromisoformat(today) - timedelta(days=SLIM_DAYS)).date().isoformat()
+
+
+def backfill_candidates(rows, city, now):
+    """The homes worth finishing: listed within SLIM_DAYS (the display window, before photo links are dropped), last
+    seen within it, and lacking a usable gallery and/or description. Homes missing both come first; newest list date
+    first within each group."""
+    since = backfill_window(city, now)
+    out = []
+    for row in rows:
+        if not isinstance(row, dict) or (row.get("date") or "") < since:
+            continue
+        seen = str(row.get("lastSeen") or row.get("firstSeen") or "")[:10]
+        if seen and seen < since:
+            continue
+        gallery, text = backfill_needs(row)
+        if gallery or text:
+            first = next((e.get("provider") for e in row.get("sources") or [] if isinstance(e, dict)), None)
+            out.append({"row": row, "gallery": gallery, "text": text, "first": first or "unknown"})
+    out.sort(key=lambda c: str(c["row"].get("key") or ""))
+    out.sort(key=lambda c: (c["gallery"] and c["text"], c["row"].get("date") or ""), reverse=True)
+    return out
+
+
+def page_spent(record):
+    """True when a link is never to be opened again by the backfill."""
+    return bool(record) and (record.get("done") or (record.get("tries") or 0) >= BACKFILL_TRIES)
+
+
+def page_waiting(record, now):
+    """True while a link tried before must wait BACKFILL_RETRY_HOURS before its next try."""
+    last = (record or {}).get("lastAt") or ""
+    return bool(last) and last > (now - timedelta(hours=BACKFILL_RETRY_HOURS)).isoformat()
+
+
+def refusal_rank(publishers, key):
+    """Fewest recent refusals first, then fewest recent failures, then the more authoritative publisher."""
+    record = publisher_record(publishers, key, "for_sale")
+    return record.get("blocks") or 0, record.get("failures") or 0, -SOURCE_CONFIDENCE.get(key, 0), key
+
+
+def built_link(key, row, city):
+    """The link `key`'s site would have for the home, built from its street address, or None."""
+    reader = PROVIDERS.get(key)
+    build = getattr(reader, "built_url", None)
+    if key not in BUILT_LINKS.get(city, ()) or not callable(build):
+        return None
+    try:
+        return build(row.get("address"), row.get("zip") or zip_of(row.get("address") or ""), city)
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def backfill_options(cand, city, pages, publishers):
+    """Every link that could fill the home, in rotation order: [{"key", "url", "built"}]. The links the harvest holds
+    (copies not already read from their own page) and the built links of BUILT_LINKS sites that hold no copy of the
+    home, sorted by refusal_rank (a held link before a built one at a tie). Links whose tries are spent are left out;
+    the second value says whether any were (for the "tries exhausted" count)."""
+    row = cand["row"]
+    entries = list({e["url"]: e for e in row.get("sources") or []
+                    if isinstance(e, dict) and e.get("url") and e.get("provider")}.values())
+    held = {e["provider"] for e in entries}
+    options = [{"key": e["provider"], "url": e["url"], "built": False} for e in entries
+               if backfill_reader(e["provider"]) and not entry_settled(e)]
+    for key in BUILT_LINKS.get(city, ()):
+        url = built_link(key, row, city) if key not in held else None
+        if url and url not in {o["url"] for o in options}:
+            options.append({"key": key, "url": url, "built": True})
+    live = [o for o in options if not page_spent(pages.get(o["url"]))]
+    live.sort(key=lambda o: (refusal_rank(publishers, o["key"])[:2], o["built"], refusal_rank(publishers, o["key"])[2:]))
+    return live, len(live) < len(options)
+
+
+def read_backfill_page(source, key, url, city, load, pause, robots, gallery_ok, verify=None):
+    """One home's own page through the publisher's existing reader (as enrich and read_properties read them). Returns
+    (detail fields, requests made). `verify(page)`, for a built link, must confirm the page is the home before anything
+    is read from it (else NotSameHome). Raises what the reader raises."""
+    page_url = source.detail_url(url) if hasattr(source, "detail_url") else url
+    pause(gap(robots, page_url, interval(source)))
+    check_robots(robots, page_url)
+    if hasattr(source, "detail") and not (verify is None and getattr(source, "API", False) and hasattr(load, "json")
+                                          and hasattr(source, "detail_api_url") and hasattr(source, "detail_json")):
+        page = load(page_url)
+        if verify is not None and not verify(page):
+            raise NotSameHome("the page is about another home")
+        detail = source_detail(source, page, url, "for_sale")
+    elif hasattr(source, "detail"):
+        detail = source_detail_json(source, load.json(source_detail_api_url(source, url, "for_sale"), page_url=url),
+                                    url, "for_sale")
+    else:
+        page = load(page_url)
+        detail = (source.property_row(page, url, city) if getattr(source, "PROPERTY_CITY", False)
+                  else source.property_row(page, url)) or {}
+    out = {k: v for k, v in detail.items() if k in DETAIL_FIELDS and v not in (None, "", [])}
+    if detail.get("galleryUrl") and gallery_ok:
+        pause(gap(robots, detail["galleryUrl"], interval(source)))
+        check_robots(robots, detail["galleryUrl"])
+        try:
+            out["photos"] = source.gallery(load(detail["galleryUrl"])) or out.get("photos") or []
+        except Blocked as exc:
+            exc.partial = (out, 2)   # the property page was read; its gallery page was refused
+            raise
+        return out, 2
+    return out, 1
+
+
+def apply_backfill(rows, details):
+    """Lay what backfill reads gave (<city>/BACKFILL_FILE pages: url -> fields) over the matching publisher copies,
+    add the copy a built link found (its "for": the home's links) to its home, then give each row the fullest
+    description and the largest gallery among its copies."""
+    if not details:
+        return rows
+    built = {}
+    for url, got in details.items():
+        if isinstance(got, dict) and got.get("built"):
+            for u in got.get("for") or []:
+                built.setdefault(u, []).append(url)
+    for row in rows:
+        urls = _urls(row)
+        for url in dict.fromkeys(u for x in urls for u in built.get(x, [])):
+            got = details[url]
+            if url not in urls and not any(isinstance(e, dict) and e.get("provider") == got.get("provider")
+                                           for e in row.get("sources") or []):
+                row.setdefault("sources", []).append(
+                    {"provider": got.get("provider"), "source": getattr(PROVIDERS.get(got.get("provider")), "NAME", None),
+                     "url": url, "asOf": got.get("readAt"), "address": row.get("address"), "price": row.get("price"),
+                     "date": row.get("date")})
+        touched = False
+        for entry in row.get("sources") or []:
+            got = details.get(entry.get("url")) if isinstance(entry, dict) else None
+            if not isinstance(got, dict):
+                continue
+            touched = True
+            if len(got.get("photos") or []) > len(entry.get("photos") or []):
+                entry["photos"] = list(got["photos"])
+            if text_rank(got.get("description")) > text_rank(entry.get("description")):
+                entry["description"] = got["description"]
+            for field in FACT_FIELDS:
+                if entry.get(field) is None and got.get(field) is not None:
+                    entry[field] = got[field]
+                if row.get(field) is None and got.get(field) is not None:
+                    row[field] = got[field]
+            entry["detailRead"] = True
+        if touched:
+            fullest(row)
+    return rows
+
+
+def parse_budget(text, cities=CITIES):
+    """--backfill: one number for every place ("40") or per place ("philadelphia=60,san-francisco=10"; a place not
+    named gets 0)."""
+    text = str(text or "0").strip()
+    if re.fullmatch(r"\d+", text):
+        return {city: int(text) for city in cities}
+    out = {city: 0 for city in cities}
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        city, _, number = part.partition("=")
+        if city not in cities or not re.fullmatch(r"\d+", number.strip()):
+            raise ValueError(f"bad --backfill entry {part!r}: use NUMBER or CITY=NUMBER,...")
+        out[city] = int(number)
+    return out
+
+
+def _bump(counts, *path):
+    d = counts
+    for k in path[:-1]:
+        d = d.setdefault(k, {})
+    d[path[-1]] = d.get(path[-1], 0) + 1
+
+
+def backfill(root, city, rows, publishers, state, now, budget, per_source=None, load=fetch, pause=time.sleep,
+             robots=None, inactive=None, dry_run=False, log=None, only=None):
+    """Open up to `budget` pages (at most `per_source` per site, default half the budget rounded up) of homes in `rows`
+    that are not fully read, rotating each home through its sites until it is filled. Updates `publishers` (refusal
+    cool-downs), `state["backfill"]` (per-link tries, the run's counts) and <city>/BACKFILL_FILE, appends off-market
+    links to `inactive`, and returns the run's counts. With dry_run nothing is requested or written: the counts and
+    the planned first link per home are returned and logged. `only` (a list of home keys, for a supervised local run)
+    keeps just those candidates, in that order."""
+    log = log or (lambda text: print(text, flush=True))
+    per_source = per_source if per_source is not None else math.ceil(budget / 2)
+    since = backfill_window(city, now)
+    window_urls = set().union(*(_urls(r) for r in rows if isinstance(r, dict) and (r.get("date") or "") >= since))
+    stored = (state.get("backfill") or {}).get("pages") or {}
+    cands = backfill_candidates(rows, city, now)
+    if only is not None:
+        rank = {k: i for i, k in enumerate(only)}
+        cands = sorted((c for c in cands if c["row"].get("key") in rank), key=lambda c: rank[c["row"]["key"]])
+    built_urls = {u for c in cands for k in BUILT_LINKS.get(city, ()) if (u := built_link(k, c["row"], city))}
+    keep = window_urls | built_urls
+    pages = {u: dict(r) for u, r in stored.items() if u in keep and isinstance(r, dict)}
+    overlay_path = Path(root) / city / BACKFILL_FILE
+    overlay = {u: d for u, d in (read_snapshot(overlay_path).get("pages") or {}).items()
+               if u in window_urls or (isinstance(d, dict) and set(d.get("for") or []) & window_urls)}
+    usable = {k for k in eligible(city, "for_sale") if backfill_reader(k)}
+    counts = {"candidates": len(cands), "missing": {"gallery": 0, "description": 0, "both": 0}, "bySource": {},
+              "read": 0, "requests": 0, "filled": {"gallery": 0, "description": 0, "both": 0}, "partial": 0,
+              "empty": 0, "offMarket": 0, "refused": {}, "failed": {}, "remaining": 0,
+              "waiting": {"budget": 0, "cap": 0, "day": 0, "resting": 0}, "exhausted": 0, "nothing": 0,
+              "budget": budget, "perSource": per_source, "readBySource": {}, "rotated": 0,
+              "built": {"opened": 0, "notThere": 0, "gave": 0, "stopped": False}}
+    for c in cands:
+        counts["missing"]["both" if c["gallery"] and c["text"] else "gallery" if c["gallery"] else "description"] += 1
+        counts["bySource"][c["first"]] = counts["bySource"].get(c["first"], 0) + 1
+    stopped, used, plan, browser_gone, misses = {}, {}, [], False, 0
+    for cand in cands:
+        gallery, text = cand["gallery"], cand["text"]
+        options, some_spent = backfill_options(cand, city, pages, publishers)
+        opened, answered, why, off_market = 0, 0, None, False
+        for option in options:
+            if not (gallery or text) or browser_gone:
+                break
+            key, url, built = option["key"], option["url"], option["built"]
+            cooling = (publisher_record(publishers, key, "for_sale").get("coolUntil") or "") > now.isoformat()
+            if key not in usable or key in stopped or cooling or (built and counts["built"]["stopped"]):
+                why = why or "resting"
+                continue
+            if page_waiting(pages.get(url), now):
+                why = "day" if why in (None, "resting") else why
+                continue
+            source = PROVIDERS[key]
+            # a reader whose gallery is a second page (EveryHome) opens a home only with room for both pages, so a
+            # home is never left with its description and no gallery because the budget ran out between the two
+            cost = 2 if hasattr(source, "gallery") else 1
+            if used.get(key, 0) + cost > per_source:
+                why = "cap" if why in (None, "resting", "day") else why
+                continue
+            if counts["requests"] + cost > budget:
+                why = "budget"
+                if counts["requests"] >= budget:
+                    break
+                continue
+            if dry_run:
+                used[key] = used.get(key, 0) + cost
+                counts["requests"] += cost
+                need = "both" if gallery and text else "gallery" if gallery else "description"
+                plan.append({"date": cand["row"].get("date"), "key": cand["row"].get("key"), "missing": need,
+                             "source": key + (" (built link)" if built else "")})
+                opened += 1
+                break   # a dry run plans each home's first site only
+            try:   # robots.txt and its Crawl-delay are checked before any request; a refusal there ends the site too
+                page_url = source.detail_url(url) if hasattr(source, "detail_url") else url
+                gap(robots, page_url, 0)
+                check_robots(robots, page_url)
+            except ValueError as exc:
+                stopped[key] = "robots"
+                _bump(counts, "refused", key, "robots")
+                why = why or "resting"
+                log(f"{city} backfill: {key} stopped for this run (robots.txt: {type(exc).__name__})")
+                continue
+            record = pages.setdefault(url, {"provider": key, "tries": 0})
+            record.update(provider=key, tries=(record.get("tries") or 0) + 1, lastAt=now.isoformat())
+            if built:
+                record["built"] = True
+                counts["built"]["opened"] += 1
+            gallery_ok = True   # room for the gallery page was checked above
+            verify = None
+            if built:
+                row = cand["row"]
+                verify = lambda page, s=source, r=row: s.same_home(page, r.get("address"), r.get("zip") or zip_of(
+                    r.get("address") or ""), r.get("price"))
+            got, made, result = None, 1, None
+            try:
+                got, made = read_backfill_page(source, key, url, city, loader_for(source, load), pause, robots,
+                                               gallery_ok, verify)
+            except InactiveListing:
+                result = "notThere" if built else "offMarket"
+            except Blocked as exc:
+                got, made = getattr(exc, "partial", (None, 1))
+                result = "refused"
+                reason = str(getattr(exc, "code", None) or "bot-check")
+                _bump(counts, "refused", key, reason)
+                slot = publisher_slot(key, "for_sale")
+                note_failure(publishers.setdefault(slot, {}), now, exc)
+                rest_platform(publishers, key, publishers[slot].get("coolUntil"), city)
+                for sibling in platform_siblings(key) or (key,):
+                    stopped[sibling] = "refused"
+                why = why or "resting"
+                log(f"{city} backfill: {key} refused ({reason}); no more {key} pages this run")
+            except SOURCE_ERRORS as exc:
+                if is_browser_closed(exc):
+                    browser_gone = True
+                if built:   # a built link that is not there (404) or not this home: never again, never a refusal
+                    result = "notThere"
+                else:
+                    result = "gone" if getattr(exc, "code", None) == 404 else "failed"
+                    _bump(counts, "failed", key, result)
+                    print(f"{city} backfill: {key} page unavailable: {type(exc).__name__}", file=sys.stderr, flush=True)
+            except Exception as exc:   # a fault in one listing's handling skips that listing, never the harvest
+                result = "failed"
+                _bump(counts, "failed", key, "fault")
+                print(f"{city} backfill: {key} page skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
+            opened += 1
+            answered += result != "refused"
+            used[key] = used.get(key, 0) + made
+            counts["requests"] += made
+            counts["read"] += 1
+            counts["readBySource"][key] = counts["readBySource"].get(key, 0) + 1
+            if built:
+                if result == "notThere":
+                    counts["built"]["notThere"] += 1
+                    misses += 1
+                    if misses >= BUILT_MISSES_IN_A_ROW and not counts["built"]["stopped"]:
+                        counts["built"]["stopped"] = True
+                        log(f"{city} backfill: built links stopped for this run after {misses} misses in a row")
+                elif result != "refused":
+                    misses = 0
+            if result in ("offMarket", "notThere", "gone"):
+                record.update(result=result, done=True)
+                if result == "offMarket":
+                    counts["offMarket"] += 1
+                    if inactive is not None:
+                        inactive.append(url)
+                    off_market = True
+                    break   # a site says the home is no longer for sale: the merge drops it
+                continue
+            photos, desc = (got or {}).get("photos") or [], (got or {}).get("description")
+            gained_gallery = gallery and len(photos) >= MIN_GALLERY
+            gained_text = text and full_text(desc)
+            if gained_gallery or gained_text:   # kept, and the copy counts as read from now on (entry_settled)
+                overlay[url] = {**(got or {}), "provider": key, "readAt": now.isoformat()}
+                if built:
+                    overlay[url].update(built=True, **{"for": sorted(_urls(cand["row"]) - {None})})
+                    counts["built"]["gave"] += 1
+            if gained_gallery and gained_text:
+                counts["filled"]["both"] += 1
+            elif gained_gallery:
+                counts["filled"]["gallery"] += 1
+            elif gained_text:
+                counts["filled"]["description"] += 1
+            gallery, text = gallery and not gained_gallery, text and not gained_text
+            if result is None:
+                result = "filled" if not (gallery or text) else "partial" if gained_gallery or gained_text else "empty"
+            if len(photos) >= MIN_GALLERY and full_text(desc):
+                record["done"] = True   # the page gave a gallery and full text: never opened again
+            record["result"] = result
+        if opened > 1:
+            counts["rotated"] += 1
+        if off_market or not (gallery or text) or (dry_run and opened):
+            continue
+        if (gallery, text) != (cand["gallery"], cand["text"]):
+            counts["partial"] += 1
+        elif answered:
+            counts["empty"] += 1
+        if why in ("budget", "cap", "day", "resting") or browser_gone:
+            counts["remaining"] += 1
+            counts["waiting"][why or "resting"] += 1
+        elif backfill_options(cand, city, pages, publishers)[0]:
+            counts["remaining"] += 1     # a link tried this run that may be tried once more after a day
+            counts["waiting"]["day"] += 1
+        else:
+            counts["exhausted" if opened or some_spent else "nothing"] += 1
+    if dry_run:
+        log(backfill_line(city, counts, dry_run=True))
+        for n, step in enumerate(plan, 1):
+            log(f"  {n}. {step['date']} {step['missing']} via {step['source']}: {step['key']}")
+        counts["plan"] = plan
+        return counts
+    state["backfill"] = {"pages": pages, "lastRun": {"at": now.isoformat(),
+                                                     **{k: v for k, v in counts.items() if k != "plan"}}}
+    write_snapshot(overlay_path, {"city": city, "updatedAt": now.isoformat(), "pages": overlay})
+    log(backfill_line(city, counts))
+    return counts
+
+
+def backfill_line(city, c, dry_run=False):
+    """The run's backfill counts in one line (counts only, never text)."""
+    def parts(d):
+        return ", ".join(f"{k} {v}" for k, v in sorted(d.items(), key=lambda kv: (-kv[1], kv[0])) if v) or "none"
+
+    def nested(d):
+        return "; ".join(f"{k} " + ", ".join(f"{r} {n}" for r, n in v.items()) for k, v in sorted(d.items())) or "none"
+    m, f, w = c["missing"], c["filled"], c["waiting"]
+    head = (f"{city} backfill{' (dry run, no requests)' if dry_run else ''}: budget {c['budget']} pages, "
+            f"{c['perSource']} per site; candidates {c['candidates']} (missing both {m['both']}, gallery only "
+            f"{m['gallery']}, description only {m['description']}; first source: {parts(c['bySource'])})")
+    if dry_run:
+        return head + f"; would open {c['requests']} pages; then remaining {c['remaining']} ({parts(w)}); " \
+                      f"tries exhausted {c['exhausted']}; nothing left to open {c['nothing']}"
+    b = c["built"]
+    return (head + f"; read {c['read']} pages ({c['requests']} requests: {parts(c['readBySource'])}); filled "
+            f"both {f['both']}, gallery {f['gallery']}, description {f['description']}; homes left partial "
+            f"{c['partial']}, empty {c['empty']}; homes that went to a next site {c['rotated']}; built links opened "
+            f"{b['opened']}, gave {b['gave']}, not there {b['notThere']}{' (stopped)' if b['stopped'] else ''}; "
+            f"off market {c['offMarket']}; refused {nested(c['refused'])}; failed "
+            f"{nested(c['failed'])}; remaining {c['remaining']} ({parts(w)}); tries exhausted {c['exhausted']}; "
+            f"nothing left to open {c['nothing']}")
+
+
+def write_state(path, state, publishers, notes, now):
+    """harvest-state.json: rotation and cool-downs, plus the backfill's per-page tries (counts and dates only)."""
+    doc = {"updatedAt": now.isoformat(), "publishers": publishers, "attention": notes}
+    if isinstance(state.get("backfill"), dict):
+        doc["backfill"] = state["backfill"]
+    write_snapshot(path, doc)
+
+
+def backfill_merged(root, city, now, merged, publishers, state, budget, per_source, load, pause, robots, inactive,
+                    only=None):
+    """Run the backfill over the merged homes and merge again when it found anything; never fails the harvest."""
+    found = []
+    try:
+        counts = backfill(root, city, merged.get("rows") or [], publishers, state, now, budget, per_source, load, pause,
+                          robots, found, only=only)
+    except Exception as exc:
+        print(f"{city} backfill: stopped by a fault ({type(exc).__name__}); the harvest carries on",
+              file=sys.stderr, flush=True)
+        return merged
+    if found or any(counts["filled"].values()) or counts["partial"]:
+        inactive.extend(found)
+        merged = merge_city(Path(root), city, now, inactive, "for_sale")
+    return merged
+
+
+def backfill_only(root, city, now, budget, per_source=None, load=fetch, pause=time.sleep, robots=None, dry_run=False,
+                  only=None):
+    """The backfill alone, over the merged homes already on disk (no search pages are read)."""
+    root = Path(root)
+    state_path = root / city / "harvest-state.json"
+    state = read_snapshot(state_path)
+    publishers = drop_retired(state.get("publishers") or {})
+    share_platform_rests(root, city, publishers, now)
+    merged = read_snapshot(root / city / "listings.json")
+    if not merged.get("rows"):
+        print(f"{city} backfill: no merged listings", flush=True)
+        return None
+    if dry_run:
+        return backfill(root, city, merged["rows"], publishers, state, now, budget, per_source, dry_run=True,
+                        only=only)
+    merged = backfill_merged(root, city, now, merged, publishers, state, budget, per_source, load, pause, robots, [],
+                             only)
+    notes = attention(city, publishers, now)
+    write_state(state_path, state, publishers, notes, now)
+    write_snapshot(root / city / "listings.json", merged)
+    return (state.get("backfill") or {}).get("lastRun")
+
+
 def publish(root, city, requested, details, now=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None,
-            store=None, watch=None):
+            store=None, watch=None, backfill_budget=0, backfill_per_source=None):
     now = now or datetime.now(timezone.utc)
     mode = resolve_mode(city, mode, store)
     name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
     target, state_path = root / city / name, root / city / "harvest-state.json"
-    publishers = drop_retired(read_snapshot(state_path).get("publishers") or {})
+    state = read_snapshot(state_path)
+    publishers = drop_retired(state.get("publishers") or {})
     if watch is not None:   # a refusal the rental reader saw at a host pauses the for-sale reads of that host too
         for key, until in watch.host_cooldowns(now).items():
             for slot in {publisher_slot(key, m) for m in MODES}:
@@ -1187,10 +1725,13 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
             note_failure(publishers.setdefault(slot, {}), now, refused)
             rest_platform(publishers, snapshot["provider"], publishers[slot].get("coolUntil"), city)
         write_snapshot(per_source, snapshot)
+    merged = merge_city(root, city, now, inactive, mode)
+    if backfill_budget and mode == "for_sale":
+        merged = backfill_merged(root, city, now, merged, publishers, state, backfill_budget, backfill_per_source,
+                                 load, pause, robots, inactive)
     notes = attention(city, publishers, now)
     write_snapshot(target, {**snapshot, "attention": notes})
-    write_snapshot(state_path, {"updatedAt": now.isoformat(), "publishers": publishers, "attention": notes})
-    merged = merge_city(root, city, now, inactive, mode)
+    write_state(state_path, state, publishers, notes, now)
     output = "listings.json" if mode == "for_sale" else "sold-listings.json"
     write_snapshot(root / city / output, merged)
     for note in notes:
@@ -1306,6 +1847,18 @@ if __name__ == "__main__":
                         help="open the publisher's search page and record its XHR/fetch calls for building an adapter")
     parser.add_argument("--capture-out", type=Path, default=Path("capture"), help="directory for --capture output")
     parser.add_argument("--details", default=20, type=int, help="maximum extra property pages per city, per run")
+    parser.add_argument("--backfill", default="0", metavar="N | CITY=N,...",
+                        help="after the for-sale read, open up to N own pages of homes already shown that lack a gallery "
+                             "or a full description (one number for every place, or per place); default 0: off")
+    parser.add_argument("--backfill-per-source", type=int, metavar="N",
+                        help="at most N backfill pages per publisher per place (default: half the place's budget, rounded up)")
+    parser.add_argument("--backfill-only", action="store_true",
+                        help="run only the backfill over the merged listings already in --output (no search pages)")
+    parser.add_argument("--backfill-keys", type=Path, metavar="FILE",
+                        help="local runs: only the homes whose keys FILE lists (a JSON list, or one key a line), in "
+                             "that order")
+    parser.add_argument("--backfill-dry-run", action="store_true",
+                        help="print each place's backfill candidates and planned order, without any request, and stop")
     parser.add_argument("--output", type=Path, default=Path("web/public/data"))
     parser.add_argument("--store", type=Path, help="harvest store (data-branch checkout) for sold-date matching")
     parser.add_argument("--watch", type=Path, metavar="DIR",
@@ -1320,6 +1873,21 @@ if __name__ == "__main__":
         sys.exit(0)
     if args.details < 0:
         parser.error("--details must be nonnegative")
+    try:
+        budgets = parse_budget(args.backfill)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.backfill_per_source is not None and args.backfill_per_source < 0:
+        parser.error("--backfill-per-source must be nonnegative")
+    only = None
+    if args.backfill_keys:
+        text = args.backfill_keys.read_text()
+        only = json.loads(text) if text.lstrip().startswith("[") else [k.strip() for k in text.splitlines() if k.strip()]
+    if args.backfill_dry_run:
+        for city in [args.city] if args.city else list(CITIES):
+            backfill_only(args.output, city, datetime.now(timezone.utc), budgets[city], args.backfill_per_source,
+                          dry_run=True, only=only)
+        sys.exit(0)
     transport = os.environ.get("REALIST_LISTING_TRANSPORT", "patchright")
     if transport not in ("http", "patchright"):
         parser.error("REALIST_LISTING_TRANSPORT must be http or patchright")
@@ -1365,8 +1933,13 @@ if __name__ == "__main__":
         for attempt in (1, 2):
             try:
                 with (browser_loader() if transport == "patchright" and not plain else nullcontext(fetch)) as load:
+                    if args.backfill_only:
+                        backfill_only(args.output, city, datetime.now(timezone.utc), budgets[city],
+                                      args.backfill_per_source, load=load, robots=robots, only=only)
+                        return True
                     return publish(args.output, city, args.source, args.details, load=load, mode=mode, robots=robots,
-                                   store=args.store, watch=watch)
+                                   store=args.store, watch=watch, backfill_budget=budgets[city],
+                                   backfill_per_source=args.backfill_per_source)
             except SOURCE_ERRORS as exc:
                 if transport == "patchright" and attempt == 1 and is_browser_closed(exc):
                     print(f"{city}: browser closed; restarting once", file=sys.stderr, flush=True)
@@ -1395,6 +1968,7 @@ if __name__ == "__main__":
     results = [safe_city(c) for c in chosen]
     if watch is not None:   # one segment per run; the Data pipeline seals it into the encrypted vault
         watch.apply()
-    from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)
-    listing_cards.refresh(args.output, chosen)
+    if not args.backfill_only:   # a backfill-only run leaves the cards to the next harvest or Data pipeline
+        from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)
+        listing_cards.refresh(args.output, chosen)
     sys.exit(0 if all(results) else 1)

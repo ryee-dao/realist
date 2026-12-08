@@ -281,6 +281,10 @@ class CityRunTests(unittest.TestCase):
             self.assertEqual(by["https://a.test/3"]["compare"]["mapping"], "zip-unique")
             self.assertNotIn("photo", first)
             self.assertFalse((root / "analysis").exists())
+            # why each has no photo tags: only "pending" waits for a run
+            self.assertEqual({u[-1]: r["photoNone"] for u, r in by.items()}, {"1": "pending", "2": "none", "3": "pending", "4": "few"})
+            self.assertEqual(out["summary"]["photoNone"], {"few": 1, "none": 1, "pending": 2})
+            self.assertEqual(la.photo_none({"date": "2026-10-20"}, {"photos": ["a", "b", "c"]}, self.now.date()), "old")
 
     def test_photo_run_caches_and_resumes(self):
         with tempfile.TemporaryDirectory() as tmp:

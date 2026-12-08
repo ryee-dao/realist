@@ -244,8 +244,10 @@ jobs:
               --codex-share 0 --photo-hold-max-gb 0.6 || echo "::warning::Photo tagging failed for $city"
           done
 
-      # Fact lists and card summaries from the listing descriptions (engine/listing_summary.py), every place. Each run
-      # works through the whole waiting backlog, newest listings first, in calls of 20 listings: at most 15 calls
+      # Fact lists and card summaries from the listing descriptions (engine/listing_summary.py), every place:
+      # Philadelphia, Chicago and NYC share the calls first (call by call, newest listings first in each); San Francisco
+      # and Alameda County get calls only when those three have nothing waiting. Each run works through the waiting
+      # backlog in calls of 20 listings, the second pass (summaries rewritten from facts) taking turns: at most 15 calls
       # (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
       # descriptions); this workflow runs every hour on its timer plus after each of the 3 daily harvests, so a
       # backlog clears within a run or two. A usage limit stops it cleanly (the tagger's usage ledger is shared) and the

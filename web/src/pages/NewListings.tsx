@@ -12,6 +12,7 @@ import ListingPanel from '../components/ListingPanel'
 import { Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, modelEstimate, money, NONE_SEEN, OddMark, PHOTO_METHOD, RangeBar, seenCount, shortDate } from '../components/listingParts'
 import { clearCount, clearCrops, hasClearInconsistency, ODD_CARD } from '../lib/findings'
 import { InfoTip } from '../components/InfoTip'
+import { photoReason, Reason, summaryReason } from '../lib/reasons'
 import { LastSoldBadge } from '../components/LastSold'
 import { safeUrl } from '../lib/safeUrl'
 import { areasFromParam, areasParam, rawHashParam, useWatchlist } from '../lib/areaPick'
@@ -394,15 +395,25 @@ function ListingCard({ c, on, onHover, city, tiers, tierTip, naTip, ramp, daysSi
     {e?.kind === 'condo' && <div className="muted lc-small">{CONDO_BASIS}</div>}
     {c.summary ? <div className="lc-summary look-a"><span className="lc-summary-k">Listing summary</span>
       <p title={c.summary}>{c.summary}</p></div>
-      : <div className="lc-summary look-a none"><span className="lc-summary-k">Listing summary</span>
-        <p className="muted">No summary</p></div>}
+      : <SummaryReason r={summaryReason(c.summaryNone)} />}
     {photoCity && <div className={`lc-summary look-a ${c.photo && clearCount(c.photo) ? '' : 'none'}`}><span className="lc-summary-k">Photo findings</span>
-      {c.photo ? <Photos c={c} /> : <p className="muted">Photo analysis not run yet</p>}</div>}
+      {c.photo ? <Photos c={c} /> : <ReasonLine r={photoReason(c.photoNone)} />}</div>}
     <div className="lc-foot">
       <span className="lc-small">{c.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.source ?? 'Listing'} ↗</a></span>)}</span>
       <button className="lc-link" onClick={() => toggleHide(c.id)}>{isHidden ? 'Unhide' : 'Hide'}</button>
     </div>
   </article>
+}
+
+/** Why a section is empty: a muted line; a permanent reason with more to say has a dotted underline and a tip. A
+ *  `result` (what the reader found) is set like a summary, not muted. */
+function ReasonLine({ r }: { r: Reason }) {
+  return <p className={`${r.result ? '' : 'muted '}lc-why${r.pending ? ' is-pending' : ''}`}>
+    {r.tip ? <InfoTip tip={r.tip} className="lc-sold-why" label={`${r.text} ${r.tip}`}>{r.text}</InfoTip> : r.text}</p>
+}
+function SummaryReason({ r }: { r: Reason }) {
+  return <div className={`lc-summary look-a${r.result ? '' : ' none'}`}><span className="lc-summary-k">Listing summary</span>
+    <ReasonLine r={r} /></div>
 }
 
 function Photos({ c }: { c: Card }) {

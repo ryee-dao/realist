@@ -50,8 +50,12 @@ listings keep a home as long).
 
 A run is capped by ``--limit`` (listings), ``--max-calls`` (per place), ``--run-calls`` (all places together) and
 ``--max-minutes`` (no new call after that); a usage limit or an unavailable CLI stops it cleanly, keeps what it
-finished and the next run resumes, newest listings first, so a backlog never delays fresh ones. Each place's line
-logs its backlog: waiting before the run, done in it, left after it. Calls go into the tagger's usage ledger
+finished and the next run resumes, newest listings first, so a backlog never delays fresh ones. Places share the
+run's budget (``schedule``) in tiers: Philadelphia first, with every call while it has work; then Chicago and NYC,
+each next batch going to the one with the fewest calls so far; San Francisco and Alameda County only once those have
+nothing waiting. Within a place, the backlog's
+batches and the second pass take turns. Each place's line logs its backlog: waiting before the run, done in it, left
+after it. Calls go into the tagger's usage ledger
 (``<cache-dir>/usage-ledger.jsonl``), so both share one view of plan usage, and no run starts while the tagger's
 usage-limit cool-down is on.
 
@@ -233,6 +237,14 @@ MUST_TERMS.update({name: re.compile(p, re.I) for name, p in {
 def description_of(home):
     """The text a summary is made from: the publisher's description (the same text the tagger reads)."""
     return text_of(home).strip()
+
+
+def own_text(home):
+    """The publisher's text from the home's own page (a property or detail page: the only place a row's `description`
+    comes from), or "" when the home has only a search blurb (`summary`), a "no description" placeholder or nothing."""
+    from .live_listings import PLACEHOLDER_TEXT   # late import: the harvester module is heavier
+    text = home.get("description")
+    return text.strip() if isinstance(text, str) and text.strip() and not PLACEHOLDER_TEXT.fullmatch(text) else ""
 
 
 def text_hash(text):
@@ -1200,16 +1212,22 @@ class Asker:
     """Asks the backend for fact lists, splitting failed or incomplete calls, within a call budget. Keeps the run's
     usage figures and writes every call to the usage ledger."""
 
-    def __init__(self, backend, max_calls, ledger=None, now=None, log=print):
+    def __init__(self, backend, max_calls, ledger=None, now=None, log=print, shared=None):
         self.backend, self.max_calls, self.ledger, self.log = backend, max_calls, ledger, log
         self.now = now or datetime.now(timezone.utc)
         self.calls, self.usd, self.seconds, self.usage, self.splits, self.failed = 0, 0.0, [], {}, 0, 0
         self.per_call = []   # (listings asked, listings answered, seconds, usage) for the measurements
+        self.shared = shared  # {"left": calls} shared by every place in the run (--run-calls), or None
+
+    def shared_spent(self):
+        return self.shared is not None and self.shared["left"] <= 0
 
     def _call(self, group, labels, checks, problems=None, rejected=None, rewrite=False):
-        if self.calls >= self.max_calls:
+        if self.calls >= self.max_calls or self.shared_spent():
             raise _Budget()
         self.calls += 1
+        if self.shared is not None:
+            self.shared["left"] -= 1
         started = time.monotonic()
         try:
             out = (self.backend.rewrite(rewrite_message(group, labels, problems)) if rewrite
@@ -1306,9 +1324,23 @@ def save_store(cache_dir, city, results):
 
 
 def _current(results, home):
+    """The stored record that still describes the home, or None.
+
+    A record made from the home's full own-page text (``fullText``, with ``fullHash`` the hash of that text alone)
+    stays current while the harvest holds only a blurb, nothing, or the same own-page text for the home (with or
+    without a blurb beside it): a blurb never displaces it, and the same page read again elsewhere (the hosted
+    backfill) is not a change. Only a different own-page text makes it stale."""
     r = results.get(listing_key(home))
+    if not r:
+        return None
     text = description_of(home)
-    return r if r and text and r.get("hash") == text_hash(text) else None
+    if text and r.get("hash") == text_hash(text):
+        return r
+    if r.get("fullText"):
+        own = own_text(home)
+        if not own or text_hash(own) == r.get("fullHash"):
+            return r
+    return None
 
 
 def summary_for(results, home):
@@ -1327,10 +1359,20 @@ def pending(homes, results):
     """[(home, text)] with a description worth a call and no stored record for it (or one made by an older prompt
     version), newest list date first."""
     todo = [(h, description_of(h)) for h in homes if len(description_of(h)) >= MIN_TEXT_CHARS]
-    todo = [(h, t) for h, t in todo if (results.get(listing_key(h)) or {}).get("hash") != text_hash(t)
-            or (results.get(listing_key(h)) or {}).get("promptVersion") != PROMPT_VERSION]
+    todo = [(h, t) for h, t in todo if _needs_call(results, h)]
     todo.sort(key=lambda x: (str(x[0].get("date") or ""), listing_key(x[0])), reverse=True)
     return todo
+
+
+def _needs_call(results, home):
+    """True when the home's text has no current record, or one made by an older prompt version from text the home
+    still holds. A full-text record (``fullText``) is never redone from a mere blurb, whatever its prompt version."""
+    r = _current(results, home)
+    if r is None:
+        return True
+    if r.get("promptVersion") == PROMPT_VERSION:
+        return False
+    return not (r.get("fullText") and not own_text(home))
 
 
 def rewrite_pending(homes, results):
@@ -1340,7 +1382,8 @@ def rewrite_pending(homes, results):
     for h in homes:
         r, text = _current(results, h), description_of(h)
         if (r and r.get("facts") and not r.get("summary") and r.get("promptVersion") == PROMPT_VERSION
-                and r.get("rewriteVersion") != REWRITE_VERSION and len(text) >= MIN_TEXT_CHARS):
+                and r.get("rewriteVersion") != REWRITE_VERSION and len(text) >= MIN_TEXT_CHARS
+                and (not r.get("fullText") or text_hash(own_text(h)) == r.get("fullHash"))):
             todo.append((h, text, r["facts"]))
     todo.sort(key=lambda x: (str(x[0].get("date") or ""), listing_key(x[0])), reverse=True)
     return todo
@@ -1446,81 +1489,144 @@ def _salvage(out, group):
                 break
 
 
-def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
-                   listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
-                   deadline=None, rewrite_only=False):
-    """Ask for the fact lists ``city`` still needs. Returns a report; unless ``dry_run`` the store is updated after
-    every batch. ``keys`` limits the run to those listing keys. The report's ``items`` carry each asked listing's key,
-    kept and dropped facts and safety-net results for review; never written anywhere by this module. ``deadline``
-    (time.monotonic()) stops the run before a new batch once passed. The report's ``waiting`` and ``left`` are the
-    place's backlog (listings with a description and no current fact list) before and after the run. After them,
-    the second pass (``rewrite``) writes sentence summaries from the facts of listings whose own summary failed
-    (``rewrite_only``: that pass alone); its counts are ``rewritePlanned``, ``rewritten`` and ``rewriteFailed``."""
-    root, now = Path(root), now or datetime.now(timezone.utc)
-    cache_dir = Path(cache_dir or root / "analysis")
-    homes = load_listings(listings_root or root, city)
-    areas = {c.get("id"): str((c.get("area") or {}).get("name") or "")
-             for c in (_read_json(root / city / "listing-cards.json") or {}).get("cards") or []}
-    for h in homes:   # the place names the card shows, for the summary check (never stored or sent)
-        h["_city"] = city
-        h["_places"] = [n.strip() for n in re.split(r"[·/]", areas.get(listing_key(h)) or "") if n.strip()] + list(
-            CITY_NAMES.get(city, ()))
-    results = load_store(cache_dir, city)
-    report = {"city": city, "listings": len(homes), "withDescription": sum(1 for h in homes if description_of(h)),
-              "tooShort": sum(1 for h in homes if 0 < len(description_of(h)) < MIN_TEXT_CHARS),
-              "stored": len(results), "planned": 0, "summarised": 0, "empty": 0, "unanswered": 0, "kept": 0,
-              "dropped": 0, "dropReasons": {}, "withSummary": 0, "summaryDropped": {}, "summaryReasked": 0, "noSummary": 0,
-              "rewritePlanned": 0, "rewritten": 0, "rewriteFailed": {}, "reasked": 0, "stillMissed": 0, "wrongListing": 0, "stopped": None,
-              "items": []}
-    withheld = [k for k, r in results.items() if publishing.withheld_sources(city) and publishing.row_withheld(r, city)]
-    for k in withheld:
-        results.pop(k)   # a public build keeps nothing read from a withheld source
-    changed = bool(withheld) | bool(prune(results, now.date()))
-    todo = pending(homes, results)
-    report["waiting"] = len(todo)
-    if keys is not None:
-        todo = [x for x in todo if listing_key(x[0]) in keys]
-    if limit is not None:
-        todo = todo[:limit]
-    if rewrite_only:
-        todo = []
-    report["planned"] = len(todo)
-    ledger = cache_dir / "usage-ledger.jsonl"
-    asker = Asker(backend, max_calls, None if dry_run else ledger, now, log)
-    report["asker"] = asker
-    if not dry_run and (todo or rewrite_pending(homes, results)):
-        mode, why = decide_mode(ledger_read(ledger, now), now)
-        if mode == "stop":
-            report["stopped"], todo = why, []
-        elif backend is None:
-            report["stopped"], todo = "unavailable: no backend", []
-    for start in range(0, 0 if dry_run else len(todo), batch):
-        if asker.calls >= max_calls:
-            report["stopped"] = report["stopped"] or "run cap reached"
-            break
+def length_counts(texts):
+    """Counts only, never text, for the run log: whether the descriptions in the harvest look like whole texts or
+    cut-off snippets. Under 200, 200 to 500 and over 500 characters; ending in an ellipsis; ending on a letter or digit
+    (no closing punctuation: cut mid-sentence or mid-word, or just unpunctuated)."""
+    out = {"<200": 0, "200-500": 0, ">500": 0, "ellipsis": 0, "noEnd": 0}
+    for t in texts:
+        t = (t or "").strip()
+        out["<200" if len(t) < 200 else "200-500" if len(t) <= 500 else ">500"] += 1
+        if t.endswith(("...", "\u2026")):
+            out["ellipsis"] += 1
+        elif t[-1:].isalnum():
+            out["noEnd"] += 1
+    return out
+
+
+def length_line(c):
+    return (f"<200 {c['<200']}, 200-500 {c['200-500']}, >500 {c['>500']}, ending '...' {c['ellipsis']}, "
+            f"no closing punctuation {c['noEnd']}")
+
+
+class CityRun:
+    """One place's share of a summary run: its backlog (``pending``, newest first) and its second-pass queue
+    (``rewrite_pending``), worked one unit at a time (``step``: one batch of BATCH listings asked, or one batch of
+    failed summaries written again from their facts) so several places can share one call budget. The two kinds of
+    work take turns while both wait, so the second pass is never starved by a long backlog. ``finish`` saves the
+    store and returns the report ``summarise_city`` documents."""
+
+    def __init__(self, root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
+                 listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
+                 rewrite_only=False, shared=None):
+        root, now = Path(root), now or datetime.now(timezone.utc)
+        self.city, self.backend, self.batch, self.dry_run, self.log, self.keys = city, backend, batch, dry_run, log, keys
+        self.reask_max, self.max_calls = reask_max, max_calls
+        self.cache_dir = Path(cache_dir or root / "analysis")
+        homes = load_listings(listings_root or root, city)
+        areas = {c.get("id"): str((c.get("area") or {}).get("name") or "")
+                 for c in (_read_json(root / city / "listing-cards.json") or {}).get("cards") or []}
+        for h in homes:   # the place names the card shows, for the summary check (never stored or sent)
+            h["_city"] = city
+            h["_places"] = [n.strip() for n in re.split(r"[·/]", areas.get(listing_key(h)) or "") if n.strip()] + list(
+                CITY_NAMES.get(city, ()))
+        self.homes = homes
+        results = self.results = load_store(self.cache_dir, city)
+        report = self.report = {
+            "city": city, "listings": len(homes), "withDescription": sum(1 for h in homes if description_of(h)),
+            "tooShort": sum(1 for h in homes if 0 < len(description_of(h)) < MIN_TEXT_CHARS),
+            "stored": len(results), "planned": 0, "summarised": 0, "empty": 0, "unanswered": 0, "kept": 0,
+            "dropped": 0, "dropReasons": {}, "withSummary": 0, "summaryDropped": {}, "summaryReasked": 0, "noSummary": 0,
+            "rewritePlanned": 0, "rewritten": 0, "rewriteFailed": {}, "reasked": 0, "stillMissed": 0, "wrongListing": 0,
+            "stopped": None, "items": []}
+        withheld = [k for k, r in results.items() if publishing.withheld_sources(city) and publishing.row_withheld(r, city)]
+        for k in withheld:
+            results.pop(k)   # a public build keeps nothing read from a withheld source
+        self.changed = bool(withheld) | bool(prune(results, now.date()))
+        todo = pending(homes, results)
+        report["waiting"] = len(todo)
+        if keys is not None:
+            todo = [x for x in todo if listing_key(x[0]) in keys]
+        if limit is not None:
+            todo = todo[:limit]
+        if rewrite_only:
+            todo = []
+        self.todo, self.pos, self.turn = todo, 0, "rewrite"    # the first unit is a batch of the backlog
+        self.tried = set()       # listings the second pass answered or failed this run (never asked twice in one run)
+        report["planned"] = len(todo)
+        ledger = self.cache_dir / "usage-ledger.jsonl"
+        self.asker = Asker(backend, max_calls, None if dry_run else ledger, now, log, shared=shared)
+        report["asker"] = self.asker
+        if dry_run:
+            report["rewritePlanned"] = len(self.redo())
+        elif todo or self.redo():
+            mode, why = decide_mode(ledger_read(ledger, now), now)
+            if mode == "stop":
+                report["stopped"] = why
+            elif backend is None:
+                report["stopped"] = "unavailable: no backend"
+        self.now = now
+
+    def redo(self):
+        """The second pass's queue now: listings whose own summary failed, not yet tried this run."""
+        out = [x for x in rewrite_pending(self.homes, self.results) if listing_key(x[0]) not in self.tried]
+        return [x for x in out if listing_key(x[0]) in self.keys] if self.keys is not None else out
+
+    def waiting(self):
+        """True while this place has listings to ask or summaries to write again (whatever the budget says)."""
+        return not self.dry_run and self.report["stopped"] is None and (self.pos < len(self.todo) or bool(self.redo()))
+
+    def can_call(self, deadline=None):
+        """True when this place has work and may start a unit now; otherwise notes why it stopped, when it did."""
+        if not self.waiting():
+            return False
+        if self.asker.calls >= self.max_calls or self.asker.shared_spent():
+            self.report["stopped"] = "run cap reached"
+            return False
         if deadline is not None and time.monotonic() >= deadline:
-            report["stopped"] = report["stopped"] or "time limit reached"
-            break
-        group = todo[start:start + batch]
+            self.report["stopped"] = "time limit reached"
+            return False
+        return True
+
+    def step(self):
+        """One unit of work: a batch of the backlog or of the second pass, taking turns while both wait. Returns False
+        when a usage limit or an unavailable CLI stopped it (the whole run should stop)."""
+        redo = self.redo()
+        backlog = self.pos < len(self.todo)
+        if backlog and (not redo or self.turn == "rewrite"):
+            self.turn = "summary"
+            return self._summarise()
+        self.turn = "rewrite"
+        return self._rewrite(redo[:self.batch], len(redo))
+
+    def _stop(self, exc):
+        if isinstance(exc, UsageLimit):
+            self.report["stopped"] = f"usage limit: {exc}"
+            self.log(f"{self.city}: Claude reported a usage limit; stopping, the next run resumes ({exc})")
+        else:
+            self.report["stopped"] = f"unavailable: {exc}"
+            self.log(f"{self.city}: summaries unavailable: {exc}")
+        return False
+
+    def _summarise(self):
+        city, report, results = self.city, self.report, self.results
+        group = self.todo[self.pos:self.pos + self.batch]
+        self.pos += len(group)
         try:
-            got = summarise(group, asker, reask_max - report["reasked"], log)
-        except UsageLimit as exc:
-            report["stopped"] = f"usage limit: {exc}"
-            log(f"{city}: Claude reported a usage limit; stopping, the next run resumes ({exc})")
-            break
-        except BackendUnavailable as exc:
-            report["stopped"] = f"unavailable: {exc}"
-            log(f"{city}: summaries unavailable: {exc}")
-            break
+            got = summarise(group, self.asker, self.reask_max - report["reasked"], self.log)
+        except (UsageLimit, BackendUnavailable) as exc:
+            return self._stop(exc)
         for i, (home, text) in enumerate(group):
             entry = got.get(i)
             if entry is None:
                 report["unanswered"] += 1   # not stored: asked again next run
                 continue
+            own = own_text(home)
             results[listing_key(home)] = {"hash": text_hash(text), "facts": entry["facts"],
+                                          **({"fullText": True, "fullHash": text_hash(own)} if own else {}),
                                           **({"summary": entry["summary"]} if entry["summary"] else {}),
-                                          "model": backend.model,
-                                          "promptVersion": PROMPT_VERSION, "at": now.isoformat(timespec="seconds"),
+                                          "model": self.backend.model,
+                                          "promptVersion": PROMPT_VERSION, "at": self.now.isoformat(timespec="seconds"),
                                           "date": home.get("date"), "url": home.get("url"), "source": home.get("source")}
             report["summarised"] += 1
             report["empty"] += not entry["facts"]
@@ -1539,36 +1645,27 @@ def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS,
             report["items"].append({"key": listing_key(home), **{k: v for k, v in entry.items()
                                                                  if k not in ("spans", "raw")}})
             if entry["missed"]:
-                log(f"{city}: {listing_key(home)}: not covered: {', '.join(n for n, _ in entry['missed'])}")
-        changed = True
-        save_store(cache_dir, city, results)   # after every batch: a stopped run keeps what it finished
-        log(f"{city}: {min(start + batch, len(todo))} of {len(todo)} asked; {asker.calls} calls so far")
-    redo = rewrite_pending(homes, results)
-    if keys is not None:
-        redo = [x for x in redo if listing_key(x[0]) in keys]
-    report["rewritePlanned"] = len(redo) if dry_run or not report["stopped"] else 0
-    for start in range(0, 0 if dry_run or report["stopped"] else len(redo), batch):
-        if asker.calls >= max_calls:
-            report["stopped"] = "run cap reached"
-            break
-        if deadline is not None and time.monotonic() >= deadline:
-            report["stopped"] = "time limit reached"
-            break
-        group = redo[start:start + batch]
+                self.log(f"{city}: {listing_key(home)}: not covered: {', '.join(n for n, _ in entry['missed'])}")
+        self.changed = True
+        save_store(self.cache_dir, city, results)   # after every batch: a stopped run keeps what it finished
+        self.log(f"{city}: {self.pos} of {len(self.todo)} asked; {self.asker.calls} calls so far")
+        return True
+
+    def _rewrite(self, group, waiting):
+        city, report, results = self.city, self.report, self.results
+        report["rewritePlanned"] += len(group)
         try:
-            got = rewrite(group, asker, log)
-        except UsageLimit as exc:
-            report["stopped"] = f"usage limit: {exc}"
-            log(f"{city}: Claude reported a usage limit; stopping, the next run resumes ({exc})")
-            break
-        except BackendUnavailable as exc:
-            report["stopped"] = f"unavailable: {exc}"
-            log(f"{city}: summaries unavailable: {exc}")
-            break
+            got = rewrite(group, self.asker, self.log)
+        except (UsageLimit, BackendUnavailable) as exc:
+            return self._stop(exc)
+        done = 0
+        self.tried.update(listing_key(h) for h, _, _ in group)   # once per run, answered or not
         for i, (home, text, facts) in enumerate(group):
             entry = got[i]
             if entry["why"] == "unanswered":
+                report["rewritePlanned"] -= 1
                 continue          # not marked: asked again next run
+            done += 1
             rec = results[listing_key(home)]
             rec["rewriteVersion"] = REWRITE_VERSION
             if entry["summary"]:
@@ -1578,13 +1675,72 @@ def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS,
                 report["rewriteFailed"][entry["why"]] = report["rewriteFailed"].get(entry["why"], 0) + 1
             report["items"].append({"key": listing_key(home), "rewrite": entry["summary"], "rewriteWhy": entry["why"],
                                     "rewriteRaw": entry["raw"], "facts": facts})
-        changed = True
-        save_store(cache_dir, city, results)
-        log(f"{city}: {min(start + batch, len(redo))} of {len(redo)} summaries written from facts; {asker.calls} calls so far")
-    if changed and not dry_run:
-        save_store(cache_dir, city, results)
-    report["left"] = len(pending(homes, results))
-    return report
+        self.changed = True
+        save_store(self.cache_dir, city, results)
+        self.log(f"{city}: {done} of {waiting} summaries written from facts; {self.asker.calls} calls so far")
+        return True
+
+    def finish(self):
+        if self.changed and not self.dry_run:
+            save_store(self.cache_dir, self.city, self.results)
+        self.report["left"] = len(pending(self.homes, self.results))
+        texts = [description_of(h) for h in self.homes if description_of(h)]
+        self.report["lengths"] = length_counts(texts)
+        # listings read with no fact kept: are their descriptions snippets?
+        self.report["lengthsNoFact"] = length_counts(
+            description_of(h) for h in self.homes
+            if description_of(h) and (_current(self.results, h) or {"facts": None}).get("facts") == [])
+        return self.report
+
+
+def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
+                   listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
+                   deadline=None, rewrite_only=False):
+    """Ask for the fact lists ``city`` still needs. Returns a report; unless ``dry_run`` the store is updated after
+    every batch. ``keys`` limits the run to those listing keys. The report's ``items`` carry each asked listing's key,
+    kept and dropped facts and safety-net results for review; never written anywhere by this module. ``deadline``
+    (time.monotonic()) stops the run before a new batch once passed. The report's ``waiting`` and ``left`` are the
+    place's backlog (listings with a description and no current fact list) before and after the run. The second pass
+    (``rewrite``) writes sentence summaries from the facts of listings whose own summary failed, taking turns with
+    the backlog's batches (``rewrite_only``: that pass alone); its counts are ``rewritePlanned``, ``rewritten`` and
+    ``rewriteFailed``."""
+    run = CityRun(root, city, backend=backend, limit=limit, max_calls=max_calls, batch=batch, cache_dir=cache_dir,
+                  listings_root=listings_root, dry_run=dry_run, now=now, log=log, keys=keys, reask_max=reask_max,
+                  rewrite_only=rewrite_only)
+    while run.can_call(deadline) and run.step():
+        pass
+    return run.finish()
+
+
+# The run's order of places (owner, 2026-12-08, revised the same day): Philadelphia gets every call while it has work;
+# then Chicago and NYC share what is left, call by call; San Francisco and Alameda County get calls only when none of
+# those has work left. Newest listings first within each place.
+PLACE_TIERS = (("philadelphia",), ("chicago", "nyc"))
+PRIORITY_PLACES = tuple(c for tier in PLACE_TIERS for c in tier)
+
+
+def schedule(runs, deadline=None):
+    """Work ``runs`` (CityRun by place) within their budgets, tier by tier (PLACE_TIERS, then every other place): a
+    tier gets calls only when the tiers before it have nothing waiting; within a tier each next unit goes to the place
+    that has made the fewest calls so far (ties in tier order).
+    A usage limit or an unavailable CLI stops every place. Returns the stop reason that ended the run, or None."""
+    groups = [[c for c in tier if c in runs] for tier in PLACE_TIERS]
+    groups.append([c for c in runs if c not in PRIORITY_PLACES])
+    for group in groups:
+        while True:
+            ready = [c for c in group if runs[c].can_call(deadline)]
+            if not ready:
+                break
+            city = min(ready, key=lambda c: (runs[c].asker.calls, group.index(c)))
+            if not runs[city].step():
+                why = runs[city].report["stopped"]
+                for other in runs.values():
+                    if other is not runs[city] and other.waiting():
+                        other.report["stopped"] = why
+                return why
+    for run in runs.values():   # what the budget or the clock left waiting says so in its line
+        run.can_call(deadline)
+    return None
 
 
 def main(argv=None, make_backend=SummaryCLI):
@@ -1614,20 +1770,23 @@ def main(argv=None, make_backend=SummaryCLI):
         parser.error("--limit, --max-calls, --run-calls and --reask-max must be >= 0, --batch 1-100")
     backend = None if args.dry_run else make_backend(model=args.model, timeout=CLI_TIMEOUT)
     deadline = time.monotonic() + 60 * args.max_minutes if args.max_minutes is not None else None
-    run_left = args.run_calls
+    shared = {"left": args.run_calls} if args.run_calls is not None else None
     totals = {"waiting": 0, "done": 0, "left": 0, "calls": 0}
-    for city in [args.city] if args.city else CITY_IDS:
+    runs = {}
+    order = [args.city] if args.city else [c for c in PRIORITY_PLACES if c in CITY_IDS] + [c for c in CITY_IDS
+                                                                                         if c not in PRIORITY_PLACES]
+    for city in order:
         if not (Path(args.listings or args.output) / city).is_dir():
             print(f"{city}: no data directory, skipped")
             continue
-        cap = args.max_calls if run_left is None else min(args.max_calls, run_left)
-        r = summarise_city(args.output, city, backend=backend, limit=args.limit, max_calls=cap,
-                           batch=args.batch, cache_dir=args.cache_dir, listings_root=args.listings,
-                           dry_run=args.dry_run, log=lambda m: print(m, flush=True), reask_max=args.reask_max,
-                           deadline=deadline, rewrite_only=args.rewrite_only)
+        runs[city] = CityRun(args.output, city, backend=backend, limit=args.limit, max_calls=args.max_calls,
+                             batch=args.batch, cache_dir=args.cache_dir, listings_root=args.listings,
+                             dry_run=args.dry_run, log=lambda m: print(m, flush=True), reask_max=args.reask_max,
+                             rewrite_only=args.rewrite_only, shared=shared)
+    schedule(runs, deadline)
+    for city, run in runs.items():
+        r = run.finish()
         a = r["asker"]
-        if run_left is not None:
-            run_left -= a.calls
         for k, v in (("waiting", r["waiting"]), ("done", r["summarised"]), ("left", r["left"]), ("calls", a.calls)):
             totals[k] += v
         line = (f"{city}: backlog {r['waiting']} waiting, {r['summarised']} done, {r['left']} left; "
@@ -1647,9 +1806,9 @@ def main(argv=None, make_backend=SummaryCLI):
                      f"the plan), {(sum(a.seconds) / len(a.seconds)) if a.seconds else 0:.0f} s per call")
         if r["stopped"]:
             line += f"; stopped: {r['stopped']}"
+        line += (f"; description lengths: {length_line(r['lengths'])}; of those read with no fact kept: "
+                 f"{length_line(r['lengthsNoFact'])}")
         print(line, flush=True)
-        if r["stopped"] and r["stopped"].startswith(("usage limit", "unavailable")):
-            break
     if not args.dry_run:
         print(f"all places: backlog {totals['waiting']} waiting, {totals['done']} done, {totals['left']} left; "
               f"{totals['calls']} calls", flush=True)

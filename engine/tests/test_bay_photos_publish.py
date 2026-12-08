@@ -296,6 +296,42 @@ class CappedTaggingTests(unittest.TestCase):
                                         hold=hold, now=NOW, log=lambda *_: None)
             self.assertEqual((report["tagged"], backend.prompts), (0, []))   # the other listing's photos are not held
 
+    def test_a_listing_whose_photo_host_serves_no_usable_robots_file_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "san-francisco").mkdir()
+            rows = bay_rows()
+            rows[1]["photos"] = [f"https://closed.example/2/{i}.jpg" for i in range(20)]
+            rows.append({**rows[0], "url": "https://vanguardproperties.com/x/3", "address": "3 Oak Street, San Francisco, CA 94117",
+                         "photos": rows[0]["photos"][:2]})
+            rows.append({**rows[0], "url": "https://vanguardproperties.com/x/4", "address": "4 Oak Street, San Francisco, CA 94117",
+                         "date": "2026-10-01"})
+            (root / "san-francisco" / "new-listings.json").write_text(json.dumps({"status": "ready", "rows": rows}))
+            hold = PhotoHold(root / "hold")
+            later = (NOW + timedelta(days=7)).isoformat()
+            (root / "hold").mkdir()
+            (root / "hold" / "hosts.json").write_text(json.dumps({"closed.example": {"robotsUnreadableUntil": later},
+                                                                 "media.example": {}}))
+            self.assertEqual(hold.closed("san-francisco", rows[1]["url"], rows[1]["photos"], NOW), "robots")
+            self.assertIsNone(hold.closed("san-francisco", rows[0]["url"], rows[0]["photos"], NOW))
+            self.assertEqual(list(hold.closed_hosts(NOW)), ["closed.example"])
+            doc, _ = la.analyse_city(root, "san-francisco", backend=FakeBackend([]), loader=lambda u: 1 / 0, cropper=None,
+                                     hold=hold, now=NOW, log=lambda *_: None)
+            why = {r["address"][0]: r.get("photoNone") for r in doc["listings"]}
+            self.assertEqual(why, {"1": "pending", "2": "robots", "3": "few", "4": "old"})
+            self.assertEqual(doc["summary"]["photoNone"], {"few": 1, "old": 1, "pending": 1, "robots": 1})
+            store = json.loads((root / "analysis" / "san-francisco.json").read_text())
+            self.assertEqual(store["notRead"], {rows[1]["url"]: "robots"})
+            # a build without the hold (the site's own, --no-photos) reads the verdict from the store and keeps it
+            doc, _ = la.analyse_city(root, "san-francisco", now=NOW, log=lambda *_: None)
+            self.assertEqual({r["url"]: r.get("photoNone") for r in doc["listings"]}[rows[1]["url"]], "robots")
+            la.write_store(root / "analysis" / "san-francisco.json", store["results"])
+            self.assertEqual(json.loads((root / "analysis" / "san-francisco.json").read_text())["notRead"], store["notRead"])
+            # the verdict expires: the listing is waiting again
+            doc, _ = la.analyse_city(root, "san-francisco", backend=FakeBackend([]), loader=lambda u: 1 / 0, cropper=None,
+                                     hold=hold, now=NOW + timedelta(days=8), log=lambda *_: None)
+            self.assertNotIn("notRead", json.loads((root / "analysis" / "san-francisco.json").read_text()))
+
     def test_a_record_made_under_the_six_photo_cap_is_re_tagged_once_at_the_full_count(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

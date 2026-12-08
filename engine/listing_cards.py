@@ -1257,6 +1257,8 @@ def card_for(row, ctx):
         minus += m
         if photo:
             card["photo"] = photo
+        elif ctx["photoCity"] and tag.get("photoNone"):
+            card["photoNone"] = tag["photoNone"]   # why there are no photo findings (listing_analysis.PHOTO_NONE)
     card["plus"], card["minus"] = plus, minus
     if notes:
         card["tags"] = notes
@@ -1264,6 +1266,10 @@ def card_for(row, ctx):
     summary = card_summary(card, row, ctx, card["_detail"].get("facts"))
     if summary:
         card["summary"] = summary        # one to three sentences from the listing's checked facts (listing_summary)
+    else:
+        why = summary_none(card, row, ctx)
+        if why:
+            card["summaryNone"] = why    # why there is none (SUMMARY_NONE)
     return card
 
 
@@ -1378,18 +1384,62 @@ def read_removals(path=None):
 def text_published(card, ctx):
     """Whether anything taken from this listing's text may be published: only within DESCRIPTION_DAYS of its list
     date, and never for a URL or publisher on the takedown list."""
+    return text_recent(card, ctx) and not taken_down(card, ctx)
+
+
+def text_recent(card, ctx):
+    """True within DESCRIPTION_DAYS of the list date (never without one)."""
     if not card.get("date"):
         return False
     try:
         age = (datetime.fromisoformat(ctx["today"]) - datetime.fromisoformat(str(card["date"])[:10])).days
     except ValueError:
         return False
-    if age > DESCRIPTION_DAYS:
-        return False
+    return age <= DESCRIPTION_DAYS
+
+
+def taken_down(card, ctx):
+    """True when the listing's URL or publisher is on the takedown list."""
     removed = ctx.get("removals") or set()
     names = {str(x).lower() for x in [card.get("url"), card.get("source")]
              + [v for link in card.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
-    return not names & removed
+    return bool(names & removed)
+
+
+# Why a card has no summary, as a short code the site words (web/src/lib/reasons.ts). Only "pending" is something a
+# later summary run will fill; the others are permanent for the listing as it is now.
+SUMMARY_NONE = ("removed",   # the listing or its publisher is on the takedown list
+                "none",      # the listing as harvested has no description text
+                "short",     # its description is under listing_summary.MIN_TEXT_CHARS ("Coming Soon"): never asked
+                "old",       # listed more than DESCRIPTION_DAYS ago: nothing from its text is shown
+                "empty",     # read: no fact passed the checks (after the re-ask), so no summary either
+                "checks",    # facts kept, but no summary passed the checks (the model's, its re-ask's and the
+                             # second pass's from the facts), or the stored one names a place the card shows
+                "pending")   # not read yet, its text changed, or the second pass has not tried yet
+
+
+def summary_none(card, row, ctx):
+    """The SUMMARY_NONE code for a card with no summary, or None when the summary store was not read (a build without
+    it: the site then shows its plain "No summary")."""
+    if not ctx.get("summaryStore"):
+        return None
+    if taken_down(card, ctx):
+        return "removed"
+    text = listing_summary.description_of(row)
+    r = listing_summary._current(ctx.get("summaries") or {}, row)   # a full-text record outlives a blurb (or none)
+    if not text and r is None:
+        return "none"
+    if len(text) < listing_summary.MIN_TEXT_CHARS and r is None:
+        return "short"
+    if not text_recent(card, ctx):
+        return "old"
+    if r is None or r.get("promptVersion") != listing_summary.PROMPT_VERSION:
+        return "pending"
+    if r.get("summary"):
+        return "checks"                  # stored, but card_summary left it out
+    if not r.get("facts"):
+        return "empty"
+    return "checks" if r.get("rewriteVersion") == listing_summary.REWRITE_VERSION else "pending"
 
 
 # Facts that only repeat what the card already shows from its own fields. A fact is dropped only when every part of
@@ -1567,8 +1617,9 @@ def remove_description(root, entry, path=None, log=print):
         for c in doc.get("cards") or []:
             names = {str(x).lower() for x in [c.get("url"), c.get("source")]
                      + [v for link in c.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
-            if key in names and "summary" in c:
-                c.pop("summary")
+            if key in names and ("summary" in c or c.get("summaryNone") not in (None, "removed")):
+                c.pop("summary", None)
+                c["summaryNone"] = "removed"
                 cards_changed = True
             detail = Path(root) / city / "listing-detail" / f"{c.get('detail')}.json"
             d = read_json(detail) if key in names and c.get("detail") else None
@@ -1779,6 +1830,9 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
            # the fact lists listing_summary wrote from each description (the detail panel's "From the listing")
            "summaries": (listing_summary.load_store(summary_dir_for(store, summary_dir), city)
                          if summary_dir_for(store, summary_dir) else {}),
+           # whether that store was there to read: only then does a card say why it has no summary
+           "summaryStore": bool(summary_dir_for(store, summary_dir)
+                                and listing_summary.store_path(summary_dir_for(store, summary_dir), city).is_file()),
            "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None,
            # condo units, values and sales (engine/condos.py); None without them: condos then get no estimate
            "condo": _condos(store, city, log) if parcels is not None else None,
@@ -1835,6 +1889,9 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
                     "modelled": len(models), "withPhotoEstimate": sum(1 for c in models if c["estimate"].get("photo")),
                     "withFacts": sum(1 for d in details.values() if d.get("facts")),
                     "withSummary": sum(1 for c in cards if c.get("summary")),
+                    # why the others have none, and why cards in a photo place have no photo findings
+                    "summaryNone": dict(Counter(c["summaryNone"] for c in cards if c.get("summaryNone"))),
+                    "photoNone": dict(Counter(c["photoNone"] for c in cards if c.get("photoNone"))),
                     # listings with a finding the site shows (clear); those whose findings are all low confidence
                     "withFindings": sum(1 for c in cards if (c.get("photo") or {}).get("clearFindings")),
                     "withLessClearOnly": sum(1 for c in cards if (c.get("photo") or {}).get("findings")
@@ -1876,7 +1933,7 @@ def publish(root, city, store=None, now=None, log=print, listings_root=None, cli
         write_json(Path(root) / city / "listings-intake.json", intake)
     s = doc["summary"]
     log(f"{city}: listing-cards.json, {s['cards']} homes ({s['withPin']} with a pin, {s['withArea']} in an area); "
-        f"estimates {s['estimates']}")
+        f"estimates {s['estimates']}; no summary {s['summaryNone'] or 'none'}; no photo findings {s['photoNone'] or 'none'}")
     return doc
 
 

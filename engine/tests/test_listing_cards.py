@@ -277,6 +277,26 @@ class BuildTests(unittest.TestCase):
         for banned in ("safe", "dangerous", "good area", "bad area"):
             self.assertNotIn(banned, words)
 
+    def test_why_a_card_has_no_photo_findings_or_summary(self):
+        tags = json.loads(Path(self.root, "philadelphia/listing-tags.json").read_text())
+        tags["listings"] += [{"url": "https://x/1", "urls": ["https://x/1"], "signals": {}, "photoNone": "few"},
+                             {"url": "https://x/3", "urls": ["https://x/3"], "signals": {}, "photoNone": "pending"}]
+        write(self.root, "philadelphia/listing-tags.json", tags)
+        doc, by = self.cards()
+        self.assertEqual((by["https://x/1"]["photoNone"], by["https://x/3"]["photoNone"]), ("few", "pending"))
+        self.assertNotIn("photoNone", by["https://x/2"])          # findings: no reason
+        self.assertNotIn("photoNone", by["https://x/4"])          # no tags entry: the site's plain fallback
+        self.assertEqual(doc["summary"]["photoNone"], {"few": 1, "pending": 1})
+        self.assertNotIn("summaryNone", by["https://x/1"])        # no summary store read: no reason given
+        tags["photoTagging"] = False                              # not a photo place: no reason either
+        write(self.root, "philadelphia/listing-tags.json", tags)
+        _, by = self.cards()
+        self.assertNotIn("photoNone", by["https://x/1"])
+        store = self.root / "store"
+        write(store, "listing-analysis/summaries/philadelphia.json", {"version": 1, "results": {}})
+        doc = lc.build(self.root, "philadelphia", None, NOW, summary_dir=store / "listing-analysis")
+        self.assertEqual({c["url"]: c.get("summaryNone") for c in doc["cards"]}["https://x/1"], "none")
+
     def test_no_photo_items_outside_photo_cities(self):
         tags = json.loads(Path(self.root, "philadelphia/listing-tags.json").read_text())
         tags["photoTagging"] = False
@@ -1135,6 +1155,28 @@ class FactTests(unittest.TestCase):
         ctx["summaries"]["K"].pop("summary")
         self.assertIsNone(lc.card_summary(card, self.ROW, ctx, []))     # no published fact: no summary
         self.assertIsNone(lc.card_summary({**card, "date": "2026-10-01"}, self.ROW, ctx, facts))   # past the window
+
+    def test_summary_none_says_why_and_only_pending_waits_for_a_run(self):
+        from engine import listing_summary as ls
+        key = ls.text_hash(ls.description_of(self.ROW))
+        ctx = lambda rec=None, **extra: {"today": "2026-11-26", "removals": set(), "summaryStore": True,
+                                         "summaries": {"K": rec} if rec else {}, **extra}
+        cur = {"hash": key, "promptVersion": ls.PROMPT_VERSION}
+        why = lambda rec=None, card=self.CARD, row=self.ROW, **extra: lc.summary_none(card, row, ctx(rec, **extra))
+        self.assertEqual(why(), "pending")                                              # not read yet
+        self.assertEqual(why({**cur, "hash": "old"}), "pending")                       # its text changed
+        self.assertEqual(why({**cur, "promptVersion": "listing-facts-v1", "facts": []}), "pending")   # asked again
+        self.assertEqual(why({**cur, "facts": []}), "empty")                           # read, nothing kept
+        facts = [{"text": "Sold as-is", "kind": "issue"}]
+        self.assertEqual(why({**cur, "facts": facts}), "pending")                      # second pass not tried yet
+        self.assertEqual(why({**cur, "facts": facts, "rewriteVersion": ls.REWRITE_VERSION}), "checks")
+        self.assertEqual(why({**cur, "facts": facts, "summary": "House in Germantown."}), "checks")   # left out
+        self.assertEqual(why(row={**self.ROW, "description": ""}), "none")
+        self.assertEqual(why(row={**self.ROW, "description": "Coming Soon"}), "short")
+        self.assertEqual(why(card={**self.CARD, "date": "2026-10-01"}), "old")
+        self.assertEqual(why(removals={"movoto"}), "removed")
+        self.assertIsNone(lc.summary_none(self.CARD, self.ROW, {**ctx(), "summaryStore": False}))   # no store read
+        self.assertEqual(set(lc.SUMMARY_NONE), {"removed", "none", "short", "old", "empty", "checks", "pending"})
 
     def test_repeats_card_is_conservative(self):
         shown = lc.shown_values(self.CARD, self.ROW, 1925)

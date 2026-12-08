@@ -618,6 +618,96 @@ class City(unittest.TestCase):
         self.assertEqual(set(results), {"NEW"})
 
 
+class Order(unittest.TestCase):
+    """The run's call budget across places: Philadelphia first while it has work, then Chicago and NYC call by call,
+    newest first within each; San Francisco and Alameda County only when those have nothing waiting; the second pass
+    takes turns."""
+
+    PLACES = ("philadelphia", "chicago", "nyc", "san-francisco", "alameda")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cache = self.root / "store"
+        for city in self.PLACES:
+            rows = [{"key": f"{i} {city.upper()} ST", "url": f"https://example.test/{city}/{i}", "address": f"{i} Test St",
+                     "date": f"2026-12-0{i}", "price": 100000, "source": "Example",
+                     "description": f"Home {i} in {city} with a two-car garage and a deck out back."} for i in range(1, 4)]
+            (self.root / city).mkdir()
+            (self.root / city / "listings.json").write_text(json.dumps({"rows": rows}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_main(self, be, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--batch", "1", *extra],
+                    make_backend=lambda **kw: be)
+        return out.getvalue()
+
+    @staticmethod
+    def asked(be):
+        return [re.search(r"Home (\d) in ([a-z-]+)", m["listings"][0]["text"]).group(2, 1) for m in be.messages]
+
+    def test_philadelphia_first_then_chicago_and_nyc_share_and_the_bay_area_waits(self):
+        be = FakeBackend(facts_from_text)
+        out = self.run_main(be, "--run-calls", "6", "--max-calls", "6")
+        self.assertEqual(self.asked(be), [("philadelphia", "3"), ("philadelphia", "2"), ("philadelphia", "1"),
+                                          ("chicago", "3"), ("nyc", "3"), ("chicago", "2")])
+        self.assertIn("philadelphia: backlog 3 waiting, 3 done, 0 left", out)
+        self.assertIn("chicago: backlog 3 waiting, 2 done, 1 left", out)
+        self.assertIn("nyc: backlog 3 waiting, 1 done, 2 left", out)
+        self.assertLess(out.index("philadelphia: backlog"), out.index("chicago: backlog"))
+        for city in ("san-francisco", "alameda"):
+            self.assertRegex(out, rf"{city}: backlog 3 waiting, 0 done, 3 left;.*stopped: run cap reached")
+        # the per-place lines keep the priority order
+        self.assertLess(out.index("nyc: backlog"), out.index("san-francisco: backlog"))
+
+    def test_the_bay_area_gets_calls_once_the_main_cities_have_nothing_waiting(self):
+        be = FakeBackend(facts_from_text)
+        out = self.run_main(be, "--run-calls", "11", "--max-calls", "11")
+        cities = [c for c, _ in self.asked(be)]
+        self.assertEqual(cities[:9].count("san-francisco") + cities[:9].count("alameda"), 0)
+        self.assertEqual(cities[9:], ["san-francisco", "alameda"])
+        self.assertIn("all places: backlog 15 waiting, 11 done, 4 left; 11 calls", out)
+
+    def test_the_second_pass_takes_turns_with_the_backlog(self):
+        stiff = lambda m: {"listings": [dict(x, summary="A stunning home.") for x in facts_from_text(m)["listings"]]}
+        ls.summarise_city(self.root, "nyc", backend=FakeBackend(stiff), cache_dir=self.cache, now=NOW,
+                          log=lambda m: None, keys={"3 NYC ST"}, rewrite_only=False, max_calls=2)
+        rec = ls.load_store(self.cache, "nyc")["3 NYC ST"]
+        rec.pop("rewriteVersion", None)          # as if the earlier run's budget ran out before the second pass
+        ls.save_store(self.cache, "nyc", {"3 NYC ST": rec})
+        be = FakeBackend(facts_from_text)
+        be.rewrites = lambda m: {"listings": [{"id": r["id"], "summary": "This home has a two-car garage."}
+                                              for r in m["listings"]]}
+        r = ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None,
+                              batch=1, max_calls=2)
+        self.assertEqual((len(be.messages), len(be.rewrite_messages)), (1, 1))   # one backlog batch, then the pass
+        self.assertEqual((r["summarised"], r["rewritten"], r["left"], r["stopped"]), (1, 1, 1, "run cap reached"))
+        self.assertEqual(ls.load_store(self.cache, "nyc")["3 NYC ST"]["summaryFrom"], "facts")
+
+    def test_the_log_counts_description_lengths_never_text(self):
+        c = ls.length_counts(["x" * 150 + ".", "y" * 300 + "...", "z" * 600 + " and the", "Short one\u2026", ""])
+        self.assertEqual(c, {"<200": 3, "200-500": 1, ">500": 1, "ellipsis": 2, "noEnd": 1})
+        be = FakeBackend(lambda m: {"listings": [{"id": r["id"], "facts": [], "summary": ""} for r in m["listings"]]})
+        out = self.run_main(be, "--run-calls", "1", "--city", "nyc", "--batch", "3")
+        self.assertIn("description lengths: <200 3, 200-500 0, >500 0, ending '...' 0, no closing punctuation 0; "
+                      "of those read with no fact kept: <200 3,", out)
+        self.assertNotIn("two-car garage", out)
+
+    def test_a_usage_limit_stops_every_place(self):
+        calls = []
+
+        def answer(msg):
+            calls.append(1)
+            return UsageLimit("usage limit reached|1999999999") if len(calls) > 2 else facts_from_text(msg)
+        out = self.run_main(FakeBackend(answer), "--run-calls", "20", "--max-calls", "20")
+        self.assertEqual(len(calls), 3)
+        self.assertRegex(out, r"alameda: backlog 3 waiting, 0 done, 3 left;.*stopped: usage limit")
+
+
 class Command(unittest.TestCase):
     def test_no_tools_and_the_model_flag(self):
         cmd = ls.SummaryCLI(model="sonnet").command()

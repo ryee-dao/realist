@@ -1754,7 +1754,10 @@ def photo_gallery(home):
     """
     top = list(home.get("photos") or [])
     sources = [s for s in home.get("sources") or [] if isinstance(s, dict) and s.get("photos")]
-    owner = next((s for s in sources if top and top[0] in s["photos"]), None)
+    # the copy whose gallery this is; only failing that, the largest copy holding its first photo (a thumbnail that
+    # another publisher's search card shares never takes the credit for the full gallery)
+    owner = (next((s for s in sources if list(s["photos"]) == top), None)
+             or max((s for s in sources if top and top[0] in s["photos"]), key=lambda s: len(s["photos"]), default=None))
     galleries = []
     if top:  # the harvester's chosen gallery, credited to the publisher it came from
         galleries.append((top, (owner or home).get("source"), (owner or home).get("url")))
@@ -2187,7 +2190,7 @@ def locate_backfill(cache_dir, city, backend, workers=LOCATE_WORKERS, limit=None
                 key = (url, d.get("crop"), d.get("type"), d.get("item"))
                 if key in answered and needs_check(d):
                     apply_check(d, answered[key])
-        _write(path, {"version": 1, "results": fresh})
+        write_store(path, fresh)
 
     pending, owner = set(), {}
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -3219,7 +3222,7 @@ def remove_crops(cache_dir, city, source=None, url=None):
                 removed += 1
             record["cropsRemoved"] = True
     if cache:
-        _write(path, {"version": 1, "results": cache})
+        write_store(path, cache)
     return removed
 
 
@@ -3304,6 +3307,51 @@ def apply_retention(cache, today, crop_store, site_crops, history_path=None):
 
 
 # ---------------------------------------------------------------------------- assemble
+
+# Why a listing in a photo place has no photo findings, as a short code the site words (web/src/lib/reasons.ts).
+# Only "pending" is something a later run will fill; every other code is permanent for the listing as it is now.
+# ("none" and "few" change when the harvest's backfill later reads the home's own page and finds a gallery: the code
+# is worked out afresh from the gallery every run, and the home is then queued like any other.)
+PHOTO_NONE = ("none",     # the listing as harvested has no photo links
+              "few",      # fewer than MIN_PHOTOS photo links (a search-card thumbnail, say): never worth a call
+              "old",      # listed more than RETENTION_DAYS ago: findings are kept that long, then deleted, and not made
+              "robots",   # capped places: every photo is on a host whose robots.txt cannot be read (photo_hold)
+              "pending")  # queued: a later run tags it
+
+
+def photo_none(home, subject, today, not_read=None):
+    """The PHOTO_NONE code for a home with no stored photo tags. ``not_read`` is the store's ``notRead``."""
+    n = len(subject.get("photos") or [])
+    if n == 0:
+        return "none"
+    if n < MIN_PHOTOS:
+        return "few"
+    try:
+        posted = date.fromisoformat(str(home.get("date") or "")[:10])
+    except ValueError:
+        posted = None
+    if posted and posted < today - timedelta(days=RETENTION_DAYS):
+        return "old"
+    for u in [home.get("url"), *(home.get("urls") or [])]:
+        if (not_read or {}).get(u) in PHOTO_NONE:
+            return not_read[u]
+    return "pending"
+
+
+def capped_not_read(cache, homes, city, hold, k, now):
+    """Capped places: {listing URL: "robots"} for untagged homes whose photos not held yet are all on hosts the hold
+    remembers as serving no usable robots.txt (PhotoHold.closed). Hosts in a refusal cool-down are left out: they are
+    asked again within days, so those homes are still pending."""
+    out, by_key = {}, records_by_key(cache)
+    for home in homes:
+        subject = photo_subject(home)
+        if stored_record(cache, home, by_key) or len(subject["photos"]) < MIN_PHOTOS:
+            continue
+        chosen = [subject["photos"][i] for i in choose_photos(subject["photos"], k)]
+        if hold.closed(city, home["url"], chosen, now) == "robots":
+            out[home["url"]] = "robots"
+    return out
+
 
 def _compact_photo(record, city, site_crops, facts=None, gallery_count=None, description=""):
     tags = record["tags"]
@@ -3667,6 +3715,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
     cache_path = cache_dir / f"{city}.json"
     crop_store, site_crops = cache_dir / "crops" / city, root / "analysis" / "crops" / city
     cache = (_read_json(cache_path) or {}).get("results", {})
+    not_read = (_read_json(cache_path) or {}).get("notRead") or {}
     dropped = []
     if publishing.withheld_sources(city):
         # a public build: records whose listing or photos came from a withheld source are dropped (and, when the
@@ -3883,6 +3932,10 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         changed = apply_retention(cache, now.date(), crop_store, site_crops, history_path)
         changed = changed or bool(publishing.withheld_sources(city) and dropped)
 
+    if capped and hold is not None and not dry_run and backend is not None:
+        fresh = capped_not_read(cache, homes, city, hold, k, now)
+        changed = changed or fresh != not_read
+        not_read = fresh
     listings, listed, by_key = [], set(), records_by_key(cache)
     for home in homes:
         item = {"url": home["url"], "urls": home.get("urls") or [home["url"]], "address": home.get("address"),
@@ -3898,6 +3951,8 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         if record:
             item["photo"] = _compact_photo(record, city, site_crops, home_facts(home, city),
                                            len(subject["photos"]) or record.get("galleryCount") or 0, text_of(home))
+        elif city in PHOTO_CITIES:
+            item["photoNone"] = photo_none(home, subject, now.date(), not_read)
         listed.update(item["urls"])
         listed.update(k_ for k_ in (address_key(home) or home["url"], core_key(home)) if k_)
         listings.append(item)
@@ -3925,6 +3980,10 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         # findings found but not published (no checked crop of a checked photo), by reason; see WITHHELD_REASONS
         "withheldFindings": dict(sorted(sum((Counter(r["photo"].get("withheld") or {}) for r in listings if "photo" in r),
                                             Counter()).items())),
+        # listings with no photo tags, by why (PHOTO_NONE); with no photo links, also by publisher
+        "photoNone": dict(sorted(Counter(r["photoNone"] for r in listings if "photoNone" in r).items())),
+        "noPhotoLinks": dict(sorted(Counter(r.get("source") or "unknown" for r in listings
+                                            if r.get("photoNone") in ("none", "few")).items())),
     }
     # a capped place shows photo results only once some exist (its image hosts may never allow a read)
     tagging = city in PHOTO_CITIES and (not capped or any("photo" in r for r in listings))
@@ -3940,7 +3999,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         # records written by older builds lose the description's words they carried (the cache goes to the data branch)
         scrubbed = sum(scrub_record(r) for r in cache.values() if isinstance(r, dict))
         if report["tagged"] or changed or scrubbed:
-            _write(cache_path, {"version": 1, "results": cache})
+            write_store(cache_path, cache, not_read)
         _write(root / city / "listing-tags.json", doc)
     return doc, report
 
@@ -4010,7 +4069,7 @@ def compare_listings(root, city, urls, backend, hold, *, cache_dir=None, listing
         if limit is None:
             fresh = (_read_json(path) or {}).get("results", {})
             fresh[key] = record
-            _write(path, {"version": 1, "results": fresh})
+            write_store(path, fresh)
             if purge:
                 hold.purge(city, home["url"])  # compared and cropped: its held photos are no longer needed
             rep["listings"].append({"url": key, "address": home.get("address"), "calls": calls,
@@ -4027,6 +4086,15 @@ def _write(path, data):
     with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
         json.dump(data, tmp, separators=(",", ":"), allow_nan=False)
     os.replace(tmp.name, path)
+
+
+def write_store(path, results, not_read=None):
+    """Write a place's analysis store: ``results`` (records by listing URL) and ``notRead`` (listing URL -> why its
+    photos cannot be read, photo_none's codes; only the tagger, which holds the photo hosts' verdicts, sets it). With
+    ``not_read`` None the file's own ``notRead`` is kept."""
+    if not_read is None:
+        not_read = (_read_json(path) or {}).get("notRead") or {}
+    _write(path, {"version": 1, "results": results, **({"notRead": not_read} if not_read else {})})
 
 
 def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
@@ -4141,11 +4209,13 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
                 print(f"{city}: photo requests by host {got['hostRequests'] or 'none'}; robots.txt requests "
                       f"{got['robotsRequests']}; hosts left alone for their robots.txt {got['robotsRefused'] or 'none'}; "
                       f"hosts at the per-run cap {got['capReached'] or 'none'}", flush=True)
+                print(f"{city}: hosts not read now {hold.closed_hosts() or 'none'}", flush=True)
             homes = load_listings(args.listings or args.output, city)
             expired = hold.expire(city, {h["url"]: h.get("date") for h in homes})
             st = hold.status()
             print(f"{city}: photo hold fetched {got['photos']} photos ({got['bytes'] / 1e6:.1f} MB) for "
-                  f"{got['listings']} queued listings; {got['ready']} ready, {got['failures']} failures, "
+                  f"{got['listings']} queued listings ({got.get('unreachable', 0)} more passed over: every missing "
+                  f"photo on a host cooling down or without a usable robots.txt); {got['ready']} ready, {got['failures']} failures, "
                   f"hosts stopped {got['stoppedHosts'] or 'none'}, {expired} expired; hold now {st['listings']} listings, "
                   f"{st['bytes'] / 1e6:.1f} MB", flush=True)
         return 0
@@ -4249,6 +4319,9 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
                      f"read {u.get('cache_read_input_tokens', 0)}) out {u.get('output_tokens', 0)}, "
                      f"API-equivalent ${report['apiEquivalentUsd']:.4f} (billed to the plan, not charged), "
                      f"{(sum(secs) / len(secs)) if secs else 0:.0f} s per listing")
+        if s.get("photoNone") and doc.get("photoTagging"):
+            line += (f"; not photo-tagged: {s['photoNone']} (none/few photo links by publisher: "
+                     f"{s['noPhotoLinks'] or 'none'})")
         held = s.get("withheldFindings") or {}
         if held and not args.dry_run:
             line += (f"; {sum(held.values())} findings withheld from the site ("

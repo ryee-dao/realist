@@ -21,8 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     # the two Bay Area places add one local site each per run (the least recently read): MLSListings reads up to 4
     # search pages and 40 property pages 3-5 s apart (about 4 minutes a place); a brokerage site reads its pages and up
-    # to 20 property pages 8-12 s apart (about 4-5 minutes a place)
-    timeout-minutes: 30
+    # to 20 property pages 8-12 s apart (about 4-5 minutes a place).
+    # The backfill (below) adds at most 60 pages a run in Philadelphia and 15 each in Chicago and NYC (browser, about
+    # 5-15 s a page with the reader's own gap: up to 15 minutes for Philadelphia, about 4 each for the other two) and 10
+    # in each Bay Area place (3-12 s apart: about 2 minutes a place), so up to about 27 more minutes.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
@@ -85,6 +88,15 @@ jobs:
         run: python -m pip install -r engine/listing_sources/requirements-browser.txt
       - name: Ensure Xvfb
         run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
+      # Backfill (engine/live_listings.py, "backfill"): after each place's normal read, homes already shown that lack
+      # a gallery (fewer than 3 photo links) or a full description get their own pages opened through the sites'
+      # existing readers, newest first, each home rotating through its sites (fewest recent refusals first; in
+      # Philadelphia also an EveryHome link built from the address) until it is filled, one request at a time at the
+      # reader's usual pace. Philadelphia first: at most 60 pages a run there, 15 each in Chicago and NYC, 10 in each
+      # Bay Area place (its local sites only); at most half of a place's budget per site. A refusal ends that site for
+      # the run with the usual cool-down; each link is tried at most twice, a day apart. Every run here reads for sale
+      # (no --store), so at 3 scheduled runs a day that is at most 90 extra pages a day per site in Philadelphia, 24
+      # in Chicago and in NYC (8 a run), and 15 in each Bay Area place.
       - id: listings
         name: Refresh listings and galleries
         continue-on-error: true
@@ -92,7 +104,8 @@ jobs:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
           WATCH_ARGS: ${{ steps.watchvault.outcome == 'success' && '--watch harvested-listings/watch' || '' }}
-        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings $WATCH_ARGS
+          BACKFILL: philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10
+        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings --backfill "$BACKFILL" $WATCH_ARGS
       - name: Summarize the hosted scout
         if: always()
         run: |
