@@ -181,8 +181,8 @@
   "census_rents_checked": "2026-11-24",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
-  "crime_change_through": "2026-10",
-  "crime_through": "2026-10",
+  "crime_change_through": "2026-11",
+  "crime_through": "2026-11",
   "last_pull": {
    "Assessor parcel sales + parcel lookups": {
     "date": "2026-12-01",
