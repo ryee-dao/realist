@@ -1,6 +1,6 @@
 name: Photo tags
 
-# Tags Philadelphia listing photos with Claude Code (the owner's plan, via CLAUDE_CODE_OAUTH_TOKEN), every 2 hours, with no
+# Tags Philadelphia listing photos with Claude Code (the owner's plan, via CLAUDE_CODE_OAUTH_TOKEN), every hour, with no
 # listing cap: a run stops at 75 minutes or when plan usage crosses the slow-down marks (60% 5-hour, 75% weekly).
 # San Francisco and Alameda County (listing_analysis.CAPPED_CITIES) are tagged too, under tight caps (steps below).
 # engine/listing_analysis.py then tags only 5 listings a run and
@@ -21,7 +21,7 @@ name: Photo tags
 # and one run at a time (concurrency below), so a single login file is used by one serialized job stream.
 on:
   schedule:
-    - cron: "41 */2 * * *"     # twelve a day, at :41 past every even hour UTC, so new homes are tagged soon after a harvest
+    - cron: "41 * * * *"       # every hour at :41 UTC, so new homes are tagged and summarised soon after a harvest
                                # (listings.yml runs at :23). A run with nothing new ends in a few minutes; the usage marks above
                                # still slow or stop it, and runs never overlap (concurrency below).
   # Also right after every listings harvest, so new homes are tagged without waiting for the timer (GitHub
@@ -39,6 +39,12 @@ on:
         type: choice
         options: [auto, normal, slow]
         default: "auto"
+      summary_calls:
+        description: "Listing-summary calls this run (15 on the timer; raise it for a one-time catch-up)"
+        default: "15"
+      summary_minutes:
+        description: "No new listing-summary call after this many minutes (40 on the timer)"
+        default: "40"
 
 permissions: {}      # each job below asks only for what it needs
 
@@ -79,7 +85,8 @@ jobs:
     # one request at a time, one place after the other) and 2 x 15 minutes of tagging. Only a backlog fills the 192;
     # an ordinary run fetches a few listings in a minute or two.
     # +45 for the listing summaries (at most 15 calls, about 30-60 seconds each on Sonnet; no new call after 40 minutes).
-    timeout-minutes: 195
+    # A manual catch-up may ask for more summary minutes; 350 leaves room for it (GitHub's own limit is 360).
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 350 || 195 }}
     permissions:
       contents: write     # push listing-analysis/ to the data branch
       pages: read         # find the deployed site, to read its area figures and listing cards
@@ -240,15 +247,18 @@ jobs:
       # Fact lists and card summaries from the listing descriptions (engine/listing_summary.py), every place. Each run
       # works through the whole waiting backlog, newest listings first, in calls of 20 listings: at most 15 calls
       # (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
-      # descriptions); this workflow runs 12 times a day on its timer plus after each of the 3 daily harvests, so a
+      # descriptions); this workflow runs every hour on its timer plus after each of the 3 daily harvests, so a
       # backlog clears within a run or two. A usage limit stops it cleanly (the tagger's usage ledger is shared) and the
       # next run resumes. The log line per place shows the backlog: waiting, done, left.
       - name: Summarise listing descriptions
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
+          SUMMARY_MINUTES: ${{ inputs.summary_minutes || '40' }}
         run: |
+          case "$SUMMARY_CALLS$SUMMARY_MINUTES" in *[!0-9]*) echo "::error::summary_calls and summary_minutes must be whole numbers"; exit 1;; esac
           python -m engine.listing_summary --output photo-data --listings harvested-listings \
-            --cache-dir store/listing-analysis --run-calls 15 --max-calls 15 --max-minutes 40 \
+            --cache-dir store/listing-analysis --run-calls "$SUMMARY_CALLS" --max-calls "$SUMMARY_CALLS" --max-minutes "$SUMMARY_MINUTES" \
             || echo "::warning::Listing summaries failed; the next run resumes"
 
       # Codex can refresh its tokens in any run; the refreshed file must replace the secret or the next run breaks.
