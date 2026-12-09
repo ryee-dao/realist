@@ -207,7 +207,7 @@
  },
  "nyc": {
   "acris_reach": "2026-10-31",
-  "acris_updated_at": 1794332294,
+  "acris_updated_at": 1796827859,
   "annual_max_date": "2025-12-31",
   "annual_updated_at": 1781030005,
   "attention_month": "2026-10",
@@ -232,10 +232,14 @@
     }
    },
    "Recent deeds (ACRIS)": {
-    "date": "2026-11-25",
-    "fetched": 0,
-    "kept": 0,
-    "rejected": {}
+    "date": "2026-12-09",
+    "fetched": 1119,
+    "kept": 909,
+    "rejected": {
+     "deed covers several lots": 55,
+     "not a house or residential condo unit": 153,
+     "part of a lot, or air or development rights": 2
+    }
    },
    "Rolling sales (latest 12 months)": {
     "date": "2026-11-25",

@@ -1,11 +1,11 @@
 {
  "city": "philadelphia",
  "kind": "read",
- "readAt": "2026-12-09T12:02:54+00:00",
- "runId": "20261209T120249Z",
+ "readAt": "2026-12-09T23:43:56+00:00",
+ "runId": "20261209T234351Z",
  "samples": [
   {
-   "readAt": "2026-12-09T12:02:51+00:00",
+   "readAt": "2026-12-09T23:43:53+00:00",
    "records": [
     {
      "address": "1838 Mountain St",
@@ -144,14 +144,6 @@
      "verdict": "keep"
     },
     {
-     "address": "37 N Preston St",
-     "date": "2026-08-05",
-     "kind": "Multi-family",
-     "price": 660000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
      "address": "3325 W Harold St",
      "date": "2026-08-05",
      "kind": "Single Family",
@@ -222,6 +214,14 @@
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
+    },
+    {
+     "address": "37 N Preston St",
+     "date": "2026-08-04",
+     "kind": "Multi-family",
+     "price": 660000,
+     "reason": null,
+     "verdict": "keep"
     },
     {
      "address": "2401 Pennsylvania Ave Unit 20C43 #20C43",
@@ -352,22 +352,6 @@
      "verdict": "reject"
     },
     {
-     "address": "205 Mifflin St",
-     "date": "2026-08-01",
-     "kind": "Single family",
-     "price": 388000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1714 Waterloo St",
-     "date": "2026-08-01",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
      "address": "7511 Brous Ave",
      "date": "2026-07-31",
      "kind": "Single Family",
@@ -408,6 +392,14 @@
      "verdict": "keep"
     },
     {
+     "address": "205 Mifflin St",
+     "date": "2026-07-31",
+     "kind": "Single family",
+     "price": 388000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
      "address": "6137 Bingham St",
      "date": "2026-07-31",
      "kind": "Single family",
@@ -430,6 +422,14 @@
      "price": 265000,
      "reason": null,
      "verdict": "keep"
+    },
+    {
+     "address": "1714 Waterloo St",
+     "date": "2026-07-31",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
     },
     {
      "address": "1001--13 Chestnut St Unit 705E #705E",
@@ -491,7 +491,7 @@
    "source": "Deed transfers + property records"
   },
   {
-   "readAt": "2026-12-09T12:02:54+00:00",
+   "readAt": "2026-12-09T23:43:56+00:00",
    "records": [
     {
      "address": "3323 Glenview St",
