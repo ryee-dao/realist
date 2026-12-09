@@ -12,6 +12,11 @@ on:
         description: "Re-pull the full history instead of the recent window"
         type: boolean
         default: false
+      city:
+        description: "Fetch public records for one place only (the site is still rebuilt for every place)"
+        type: choice
+        options: [all, philadelphia, nyc, chicago, san-francisco, alameda]
+        default: all
   push:
     branches: [main]
     paths: ["engine/**", "web/**", ".github/workflows/pipeline.yml"]
@@ -184,6 +189,7 @@ jobs:
           HUD_CENSUS_API_KEY: ${{ secrets.HUD_CENSUS_API_KEY }}   # optional HUD USER API token: Small Area Fair Market Rents
           CENSUS_API_KEY: ${{ secrets.CENSUS_API_KEY }}   # optional; without it the ACS Summary File is read instead
           FULL: ${{ inputs.full }}
+          CITY: ${{ inputs.city }}
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = "workflow_run" ]; then
@@ -193,6 +199,8 @@ jobs:
           fi
           args=()
           if [ "$FULL" = "true" ]; then args+=(--full); fi
+          # a choice input, so only the listed names can arrive; empty on pushes and schedules
+          case "$CITY" in philadelphia|nyc|chicago|san-francisco|alameda) args+=(--city "$CITY");; esac
           python -m engine run "${args[@]}"
 
       - name: Save the harvest store
