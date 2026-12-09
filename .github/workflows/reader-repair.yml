@@ -1,0 +1,367 @@
+name: Reader repair
+
+# When a listing reader breaks because a site changed its page (never because the site refused us), or the photo
+# analysis or the listing summaries keep failing the same way because the AI command's output changed, draft a fix and
+# open a pull request for the owner to approve. Never a push to main, never a merge. See README, "Reader repair", and
+# engine/repair/.
+#
+#   canary   the dry run (engine.repair.job canary): a hand-made page and patch through every stage but the fetch, the
+#            Claude call and the PR, then three bad patches the gate must refuse. Every run starts with it, on every
+#            push that touches the repair code, and once a day (watched by .github/scripts/watchdog.py). A failing
+#            canary fails the run with an ::error:: annotation, the same way a newly down listing source fails the
+#            Data pipeline.
+#   draft    no write access. After a harvest (or by hand): pick at most one target (engine/repair/candidates.py): a
+#            reader, or an AI job from its health record (listing-analysis/repair-health.json on the data branch). A
+#            reader: read its first search page and at most one listing page once (an empty or moved page is
+#            investigated: engine/repair/investigate.py). An AI job: one call on a hand-made listing, its raw output
+#            kept in $RUNNER_TEMP only (engine/repair/evidence.py). Then one locked-down Claude session gets the code,
+#            its tests, the error and the saved pages or output, and the gate (engine/repair/gate.py: paths, secrets,
+#            leak, test weakening, purity for AI targets, then the unit suite and a sanity read or replay inside a
+#            sandbox with no network and no secrets) judges the change. On the daily run, a failing canary instead
+#            drafts a fix of the repair job's non-gate code, judged by the same unchanged gate.
+#   open-pr  contents and pull-requests write, nothing else: takes the vetted patch as an artifact, re-checks it with
+#            the base tree's gate (static checks only: no code from the patch runs here), applies it on
+#            reader-repair/<site> and opens the PR.
+# This workflow never runs inside the harvest or the pipeline, so it can never fail them.
+on:
+  workflow_run:
+    workflows: ["Harvest live listings", "Rental watch"]
+    types: [completed]
+  schedule:
+    - cron: "17 9 * * *"     # the daily canary (and a self-repair when it fails)
+  push:
+    branches: [main]
+    paths:
+      - "engine/repair/**"
+      - "engine/ai_answers.py"
+      - "engine/ai_health.py"
+      - "engine/tests/repair_canary/**"
+      - "engine/tests/test_repair_*.py"
+      - ".github/scripts/repair-sandbox.sh"
+      - ".github/workflows/reader-repair.yml"
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "A reader's site key to repair now (empty: pick by the rule). The refusal rules still apply."
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: reader-repair
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Dry run on the hand-made page and patch
+        env:
+          REALIST_REPAIR_REQUIRE_SANDBOX: "1"   # patched code runs only in the full sandbox here
+        run: |
+          set -o pipefail
+          if python -m engine.repair.job canary 2>&1 | tee "$RUNNER_TEMP/canary.log"; then
+            echo "The reader repair job's canary passed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            { echo "### The reader repair job's canary FAILED"; echo; grep '^canary: ' "$RUNNER_TEMP/canary.log" \
+                | grep -v '^canary:   ' | sed 's/^canary: /- /'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::The reader repair job is broken: its canary (dry run) failed. No reader repair is drafted until it passes; see the step summary."
+            exit 1
+          fi
+
+  draft:
+    needs: canary
+    # a passing canary: a reader repair after a harvest or by hand; a failing one: a self-repair on the daily run
+    if: >-
+      always() && (
+        (needs.canary.result == 'success' && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')) ||
+        (needs.canary.result == 'failure' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read        # no write of any kind in the job that runs drafted code
+      pull-requests: read   # see whether a repair PR is already open
+    outputs:
+      ok: ${{ steps.gate.outputs.ok }}
+      site: ${{ steps.select.outputs.site }}
+      target: ${{ steps.select.outputs.target }}
+      base: ${{ steps.base.outputs.sha }}
+    env:
+      TARGET_MODE: ${{ needs.canary.result == 'failure' && 'self' || 'auto' }}
+      SITE_INPUT: ${{ inputs.site || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+      - id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Prepare the work folders (outside the checkout)
+        run: mkdir -p "$RUNNER_TEMP/repair/pages" "$RUNNER_TEMP/repair-memory"
+      # The job's memory: per site, the last attempt and the breakage it was for (site names, dates and counts only).
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        with:
+          path: ${{ runner.temp }}/repair-memory
+          key: reader-repair-memory-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: reader-repair-memory-v1-
+
+      # Failure records: the harvest's (sealed cache, as listings.yml keeps it) and the rental watch's (vault).
+      - id: sealed
+        if: env.TARGET_MODE == 'auto'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        with:
+          path: sealed/listings
+          key: listings-v2-repair-${{ github.run_id }}
+          restore-keys: listings-v2-
+      - name: Open the listings cache
+        if: env.TARGET_MODE == 'auto'
+        continue-on-error: true
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: bash .github/scripts/sealed-cache.sh open harvested-listings sealed/listings
+      - name: Open the rental watch vault, if there is one
+        if: env.TARGET_MODE == 'auto'
+        continue-on-error: true
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: |
+          if git fetch --quiet --depth 1 origin data 2>/dev/null && git cat-file -e FETCH_HEAD:listing-watch/vault 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/vault"
+            git archive FETCH_HEAD listing-watch/vault | tar -x -C "$RUNNER_TEMP/vault"
+            bash .github/scripts/watch-vault.sh open "$RUNNER_TEMP/vault/listing-watch/vault" "$RUNNER_TEMP/watch"
+          else
+            echo "No rental watch vault on the data branch."
+          fi
+      # The AI jobs' health record (engine/ai_health.py): component, place, codes and counts only.
+      - name: Read the AI jobs' health record, if there is one
+        if: env.TARGET_MODE == 'auto'
+        continue-on-error: true
+        run: |
+          if git fetch --quiet --depth 1 origin data 2>/dev/null \
+              && git show FETCH_HEAD:listing-analysis/repair-health.json > "$RUNNER_TEMP/repair/ai-health.json" 2>/dev/null; then
+            echo "Read the AI jobs' health record."
+          else
+            rm -f "$RUNNER_TEMP/repair/ai-health.json"; echo "No AI health record on the data branch."
+          fi
+      - name: List open pull requests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # this repository's own branches only: a fork's PR from a branch named reader-repair/<site> must not block it
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate \
+              --jq '.[] | select(.head.repo.full_name == env.GITHUB_REPOSITORY) | .head.ref' \
+              > "$RUNNER_TEMP/repair/open-branches.txt" 2>/dev/null; then
+            echo ERROR > "$RUNNER_TEMP/repair/open-branches.txt"
+            echo "Open pull requests could not be listed (GitHub API error): no repair is drafted this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - id: select
+        name: Pick at most one site
+        env:
+          # only to name a rental site by the rental watch's keyed code (logs, branch, PR), never by its key
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: |
+          python -m engine.repair.job select --target "$TARGET_MODE" --site "$SITE_INPUT" \
+            --store "$RUNNER_TEMP/repair-memory/state.json" --out "$RUNNER_TEMP/repair/selection.json" \
+            --listings harvested-listings --watch "$RUNNER_TEMP/watch" --ai-health "$RUNNER_TEMP/repair/ai-health.json" \
+            --open-branches "$RUNNER_TEMP/repair/open-branches.txt" || true
+          # the failure records hold publishers' links and text: gone before anything else runs
+          rm -rf harvested-listings sealed "$RUNNER_TEMP/watch" "$RUNNER_TEMP/vault"
+
+      - name: Install the listing browser driver
+        if: steps.select.outputs.site != '' && steps.select.outputs.browser == 'true'
+        run: |
+          python -m pip install -r engine/listing_sources/requirements-browser.txt
+          python -m pip install -r engine/listing_sources/requirements-rent.txt
+          command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
+      # One read, through the engine's own fetch, robots.txt check, pacing and User-Agent. Refused means stop. An empty
+      # or moved page is investigated (at most 2 more requests: the front page, one browser load), never skipped.
+      - id: fetch
+        name: Read the reader's first search page and at most one listing page, once
+        if: steps.select.outputs.site != '' && startsWith(steps.select.outputs.target, 'reader:')
+        timeout-minutes: 10
+        env:
+          REALIST_LISTING_TRANSPORT: patchright
+          REALIST_LISTING_HEADLESS: "0"
+        run: |
+          run=(python -m engine.repair.job fetch --selection "$RUNNER_TEMP/repair/selection.json"
+               --pages "$RUNNER_TEMP/repair/pages" --store "$RUNNER_TEMP/repair-memory/state.json")
+          if command -v xvfb-run >/dev/null; then xvfb-run -a "${run[@]}" || true; else "${run[@]}" || true; fi
+      - name: Run the canary again for the self-repair's prompt
+        if: steps.select.outputs.target == 'self'
+        run: python -m engine.repair.job canary > "$RUNNER_TEMP/repair/canary.log" 2>&1 || true
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+        if: >-
+          steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
+          steps.select.outputs.target == 'self' || startsWith(steps.select.outputs.target, 'ai:'))
+        with:
+          node-version: 22
+      - name: Install Claude Code
+        if: >-
+          steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
+          steps.select.outputs.target == 'self' || startsWith(steps.select.outputs.target, 'ai:'))
+        # the exact version the Photo tags workflow uses (.github/claude-code-version; README "Listing tags")
+        run: npm install -g "@anthropic-ai/claude-code@$(tr -d '[:space:]' < .github/claude-code-version)" || echo "::warning::Claude Code could not be installed"
+      # An AI job: ONE call on a hand-made listing through the job's own code, prompts and flags; its raw output stays
+      # in $RUNNER_TEMP (never in a log, an artifact or the PR). A usage limit or a timeout stops here, not counted.
+      - id: evidence
+        name: Reproduce the AI job's failure once, on a hand-made listing
+        if: steps.select.outputs.site != '' && startsWith(steps.select.outputs.target, 'ai:')
+        timeout-minutes: 15
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          python -m engine.repair.job evidence --selection "$RUNNER_TEMP/repair/selection.json" \
+            --evidence "$RUNNER_TEMP/repair/pages" --store "$RUNNER_TEMP/repair-memory/state.json" || true
+          rm -rf ~/.claude ~/.claude.json
+
+      # Everything after the Claude session runs from this untouched copy of the base tree, never from the drafted
+      # working tree (whose code runs only inside the sandbox).
+      - id: ready
+        if: >-
+          steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
+          steps.select.outputs.target == 'self' || steps.evidence.outputs.evidence == 'saved')
+        run: |
+          mkdir -p "$RUNNER_TEMP/base"
+          git archive HEAD engine .github/scripts | tar -x -C "$RUNNER_TEMP/base"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      # One session, Sonnet, cut off after 30 minutes. Only its own login is in its environment; it can read the
+      # checkout and the saved pages, edit only the target's paths, and run only the sandboxed unit tests.
+      - id: claude
+        name: Draft the fix (one Claude session)
+        if: steps.ready.outputs.go == 'true'
+        timeout-minutes: 40
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          TARGET: ${{ steps.select.outputs.target }}
+        run: |
+          extra=()
+          if [ "$TARGET" = self ]; then extra=(--canary-log "$RUNNER_TEMP/repair/canary.log")
+          else extra=(--pages "$RUNNER_TEMP/repair/pages"); fi
+          (cd "$RUNNER_TEMP/base" && python -m engine.repair.job claude --repo "$GITHUB_WORKSPACE" \
+            --selection "$RUNNER_TEMP/repair/selection.json" --store "$RUNNER_TEMP/repair-memory/state.json" \
+            --patch "$RUNNER_TEMP/repair/patch.diff" "${extra[@]}") || true
+          rm -rf ~/.claude ~/.claude.json
+      - id: gate
+        name: Gate (plain code; drafted code runs only in the sandbox)
+        if: steps.claude.outputs.drafted == 'yes'
+        timeout-minutes: 45
+        env:
+          REALIST_REPAIR_REQUIRE_SANDBOX: "1"
+          TARGET: ${{ steps.select.outputs.target }}
+        run: |
+          cd "$RUNNER_TEMP/base"
+          if python -m engine.repair.gate judge --repo "$GITHUB_WORKSPACE" --target "$TARGET" \
+              --patch "$RUNNER_TEMP/repair/patch.diff" --pages "$RUNNER_TEMP/repair/pages" \
+              --report "$RUNNER_TEMP/repair/report.json"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"; outcome=passed
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"; outcome=failed
+          fi
+          python - "$RUNNER_TEMP/repair/report.json" <<'PYTHON' >> "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print("### Gate " + ("passed: a pull request follows" if r.get("ok") else "FAILED: no pull request"))
+          print()
+          for name, verdict in (r.get("checks") or {}).items():
+              print(f"- {name}: {verdict}")
+          for p in r.get("problems") or []:
+              print(f"- problem: {p}")
+          PYTHON
+          python -m engine.repair.job note --selection "$RUNNER_TEMP/repair/selection.json" \
+            --store "$RUNNER_TEMP/repair-memory/state.json" --stage gate --outcome "$outcome"
+          python -m engine.repair.job meta --selection "$RUNNER_TEMP/repair/selection.json" --out "$RUNNER_TEMP/repair/meta.json"
+          mkdir -p "$RUNNER_TEMP/vetted"
+          if [ "$outcome" = passed ]; then
+            cp "$RUNNER_TEMP/repair/patch.diff" "$RUNNER_TEMP/repair/report.json" "$RUNNER_TEMP/repair/meta.json" "$RUNNER_TEMP/vetted/"
+          fi
+      - name: Save the job's memory
+        if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        with:
+          path: ${{ runner.temp }}/repair-memory
+          key: reader-repair-memory-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      # The patch, the gate's report (counts and fixed words) and the facts for the PR text. Never the saved pages.
+      - if: steps.gate.outputs.ok == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: reader-repair-patch
+          path: ${{ runner.temp }}/vetted/
+          retention-days: 3
+          if-no-files-found: error
+
+  open-pr:
+    needs: draft
+    if: always() && needs.draft.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # push reader-repair/<site>, never main
+      pull-requests: write   # open the pull request
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          ref: ${{ needs.draft.outputs.base }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: reader-repair-patch
+          path: ${{ runner.temp }}/vetted
+      # From here on only the base tree's code runs; the patch is data until git applies it.
+      - name: Re-check the vetted patch and write the PR text
+        env:
+          TARGET: ${{ needs.draft.outputs.target }}
+        run: |
+          v="$RUNNER_TEMP/vetted"
+          python -m engine.repair.gate recheck --target "$TARGET" --patch "$v/patch.diff" --report "$v/report.json"
+          python -m engine.repair.job pr-body --report "$v/report.json" --meta "$v/meta.json" --title-out "$v/title.txt" > "$v/body.md"
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE: ${{ needs.draft.outputs.site }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -uo pipefail
+          v="$RUNNER_TEMP/vetted"
+          case "$SITE" in ''|*[!a-z0-9_]*) echo "::error::Unexpected site key; no pull request."; exit 1 ;; esac
+          branch="reader-repair/$SITE"
+          # owner:branch, so a fork's PR from a branch of the same name does not count
+          if ! open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$branch" --jq 'length'); then
+            echo "::error::Could not list pull requests (GitHub API error); no branch pushed."; exit 1
+          fi
+          if [ "$open" != 0 ]; then
+            echo "A repair pull request for $SITE is already open; nothing pushed." >> "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          git config user.name "realist-reader-repair"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          if ! git apply --index "$v/patch.diff"; then
+            echo "::error::The vetted patch no longer applies; no branch pushed."; exit 1
+          fi
+          git commit -q -F "$v/title.txt"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # reader-repair/<site> belongs to this job: a branch left by a closed PR is replaced
+          if ! git push -q --force "$remote" "HEAD:refs/heads/$branch"; then
+            echo "::error::Could not push $branch; no pull request."; exit 1
+          fi
+          if ! gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" \
+              --title "$(cat "$v/title.txt")" --body-file "$v/body.md"; then
+            git push -q "$remote" --delete "$branch" || true   # no half-made branch left behind
+            echo "::error::Could not open the pull request (is 'Allow GitHub Actions to create and approve pull requests' on?); the branch was removed."
+            exit 1
+          fi
+          echo "Opened a repair pull request from $branch." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,13 @@
+{
+ "updatedAt": "2026-03-10T12:23:00+00:00",
+ "publishers": {
+  "canaryfix": {"failures": 4, "failingSince": "2026-03-08T12:23:00+00:00", "lastError": "Missing canary listings", "lastAttemptAt": "2026-03-10T12:23:00+00:00"},
+  "weichert": {"failures": 5, "blocks": 1, "lastError": "HTTP 403 from https://example.invalid/search", "coolUntil": "2026-03-09T00:00:00+00:00"},
+  "movoto": {"failures": 6, "lastError": "Missing published page data (__NEXT_DATA__)"},
+  "everyhome": {"failures": 3, "lastError": "no listings dated in the last 7 days", "coolUntil": "2026-03-11T00:00:00+00:00"},
+  "northrop": {"failures": 3, "lastError": "Empty HTTP 202 (bot check) from https://example.invalid/"},
+  "urban": {"failures": 3, "lastError": "<urlopen error timed out>"},
+  "atproperties": {"failures": 2, "lastError": "Missing published page data (__NEXT_DATA__)"},
+  "coldwell_banker:sold": {"failures": 1, "lastError": "no listings dated in the last 7 days"}
+ }
+}

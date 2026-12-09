@@ -63,3 +63,16 @@ export const ODD_CARD = 'A photo has a visual inconsistency'
 
 /** Whether the card's count includes a clear photo inconsistency (files built before them: no). */
 export const hasClearInconsistency = (p: { inconsistencies?: number } | null | undefined): boolean => (p?.inconsistencies ?? 0) > 0
+
+/** The listing's own photo label (its "virtually staged" / "digitally altered" disclosure), always worded as the
+ *  listing's statement, never as ours. The card data says "Listing says: …"; card files built before 2026-12-09 say
+ *  "Photos virtually staged (labelled)" until they are rebuilt, so both are recognised. */
+const LABEL_NOTE_OLD = 'Photos virtually staged'
+export const LABEL_NOTE_PREFIX = 'Listing says: '
+export const isPhotoLabelNote = (x: { kind?: string; text: string }): boolean =>
+  x.kind === 'photo' && (x.text.startsWith(LABEL_NOTE_PREFIX) || x.text.startsWith(LABEL_NOTE_OLD))
+/** The words shown for such a note: the card's own, or for an older file the same note in today's words. */
+export const photoLabelNote = (text: string): string =>
+  text.startsWith(LABEL_NOTE_OLD) ? `${LABEL_NOTE_PREFIX}virtually staged` : text
+/** The label as printed in a photo or written in the description, quoted as the listing's. */
+export const listingLabel = (label: string): string => `Listing label: “${label}”`

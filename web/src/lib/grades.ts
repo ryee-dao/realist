@@ -103,8 +103,6 @@ export function geoMean(parts: { p: number; w: number }[]): number {
 /** Even-weight blend for areaStandings' fixed tier (no page shows it now): geometric mean of the available percentiles. */
 export const blendOf = (pcts: number[]): number => geoMean(pcts.map((p) => ({ p, w: 1 })))
 
-// ---- what tiers, grades and the figures behind them say, in plain words (shared by Areas, Find areas, Market) ----
-
 // ---- the per-measure grades (Find areas) and the fixed even-weight tier (kept for the research tests; no page shows it) ----
 
 /** The figures an area needs for its tier (a subset of lib/data.ts Area). */
@@ -133,7 +131,6 @@ export const GRADED: { id: Graded; label: string; value: (a: TierArea) => number
 export const TIER_IDS: Graded[] = ['change5y', 'sales12', 'yield']
 /** Floor for a filled (solid) violent grade, in incidents a year; below it the grade is drawn hollow (rough). */
 export const VIOLENT_MIN = 50
-export const TOO_FEW_TO_GRADE = 'too few to grade'
 /** An incident grade is solid where the area's own count OR its expected count reaches the floor: max(own, expected)
  *  ≥ floor. Expected = the incidents it would have at the city's rate (engine violentExpected / propertyExpected =
  *  residents × the rate across rated areas, the rate its own is pulled toward), i.e. its size. So a large area with a
@@ -262,20 +259,10 @@ export function areaStandings(areas: TierArea[]): Map<string, Standing> {
   return out
 }
 
-/** What goes into the Areas page tier. */
-export const TIER_PARTS = 'Tier (S to D) blends three figures with equal weight: 5-year price change, homes sold, rent yield. Price changes on few sales count for less. Incidents are shown beside it, not in it.'
-/** Every tier and grade: a description of today, not a prediction. */
-export const NOT_FORECAST = 'Not a forecast'
-/** The blind back-test in one line: tiers built with sales up to Dec 2023 and Dec 2024 only, then the next 12 months'
- *  change in each area's median against the city, all three cities (tools/area_stress.py cut-offs, re-run on
- *  2026-11-26 for the three-part tier): S and A areas rose faster than C and D areas in 54% of pairings (38–67% across
- *  cities and years; the five-part tier with incidents: 49%). */
-export const BACKTEST_LINE = 'Tested on 2024 and 2025 prices, S and A areas rose faster than C and D areas about half the time: a coin flip.'
 // ---- buyer competition: a neutral attribute (engine analytics.attention_levels), never graded, weighted or tiered ----
 export const BUYER_LABEL = 'Buyer competition'
 export const BUYER_TIP = 'Views per listing here vs the rest of the city'
 const BUYER_WORD: Record<string, string> = { high: 'High', typical: 'Typical', low: 'Low' }
-/** High / Typical / Low, or null where the area has no figure. */
 /** "1.8×": views per listing as a multiple of the US figure. */
 export const buyerTimes = (v: number | null | undefined) => (v == null ? null : `${v.toFixed(1)}×`)
 /** "#12 of 131": the area's place in the city by views per listing, most viewed first. */
@@ -289,6 +276,7 @@ export const buyerMore = (a: { buyerViews?: number | null; buyerRank?: number | 
     : `Homes for sale here get ${Math.abs(d)}% ${d > 0 ? 'more' : 'fewer'} online views than the typical area`
   return [views, a.buyerRank != null && cx.buyerRanked ? '#1 is the most viewed area' : null].filter(Boolean).join('\n')
 }
+/** High / Typical / Low, or null where the area has no figure. */
 export const buyerLevel = (a: { buyerCompetition?: string | null }) => (a.buyerCompetition ? BUYER_WORD[a.buyerCompetition] ?? null : null)
 
 /** The tier's hover text, wherever a tier is shown. */
@@ -296,16 +284,12 @@ export const TIER_TIP = 'Tier S–D: where this area ranks in its city on price 
 
 // ---- reported incidents, in plain words (Areas, Crime, Find areas, listing panel) ----
 
-/** What the incident figures are. */
-export const INCIDENT_NOTE = 'Police-recorded, per 1,000 residents'
 /** In an incident figure's place where the area's town publishes no open incident data (area.incidentData === false). */
 export const NO_OPEN_DATA = 'No open data'
 export const noIncidentData = (a: { incidentData?: false } | null | undefined) => a?.incidentData === false
 /** "No open incident data: Alameda, Fremont, …" for a city with partial coverage (context.incidentNone); null elsewhere. */
 export const incidentNoneLine = (cx: { incidentNone?: string[] }) =>
   cx.incidentNone?.length ? `No open incident data: ${cx.incidentNone.join(', ')}` : null
-/** Why property incidents are shown as a count. */
-export const THEFT_NOTE = 'Counted where they happen'
 /** The definition of the property rate, the same in every city (the header's popover, hints, tooltips). */
 export const PROPERTY_DEF = 'Police-recorded property incidents per 1,000 residents'
 /** The short column label, the same in every city. */
@@ -313,8 +297,6 @@ export const propertyHead = (k = '1k') => `Property / ${k}`
 /** "1 incident", "74 incidents". */
 export const incidentsWord = (n: number | null | undefined, fmt: (n: number) => string = (x) => x.toLocaleString('en-US')) =>
   n == null ? '' : `${fmt(n)} ${n === 1 ? 'incident' : 'incidents'}`
-/** When a 1-year change in incidents is shown (engine stats.swing_trend). */
-export const INCIDENT_CHANGE_NOTE = 'The change is muted when it differs from the city’s by no more than areas usually swing in a year.'
 type IncChange = { crimeTrend?: string | null; crimeChange?: number | null }
 /** "+6.2%" / "−3.2%": the change in incidents on the year before, one decimal; null where too few to tell. */
 export const incidentChange = (t: IncChange): string | null =>
@@ -374,11 +356,6 @@ export const CHEAP_NOTE = 'Many very cheap sales'
 export const FEES_NOTE = 'Not adjusted for co-op/HOA fees'
 /** The yield used for grades and tiers: none where many sales are under $50k. */
 export const gradedYield = (a: YieldIn): number | null => ((a.under50kShare ?? 0) > CHEAP_SHARE ? null : a.yield)
-/** What the yield is, in one line, by where its rent comes from. */
-export const yieldWhat = (a: YieldIn): string => (a.rentBasis === 'blend'
-  ? 'Yield: a year of rent (the ZIP code’s asking rent and what tenants say they pay, averaged) divided by the typical price of sales over $50k.'
-  : 'Yield: a year of the ZIP code’s asking rent for new leases divided by the typical price of sales over $50k.') +
-  ' The rent is for the typical rented home, not necessarily one like those sold.'
 /** The flags that go with a yield: homes needing work, condo and co-op fees. */
 export function yieldNotes(a: YieldIn): string[] {
   const out: string[] = []

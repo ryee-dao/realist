@@ -247,8 +247,9 @@ def watch_session(load, city, mode, scope, known, pause, robots, interval, budge
                 pages.extend(split_pages)
                 covered_total += int(total)
             else:
+                # left unwatched; the read's own run-log line says PARTIAL limit/cap (never the site's name: the
+                # rental watch names its sources by code)
                 why = why or "partition over page cap"
-                log("listing watch: a Zillow partition still exceeds the page cap; it is left unwatched")
     if not pages and error is None and refusal is None:
         error = ValueError("no listings")
     return {"pages": pages, "total": covered_total, "refusal": refusal, "error": error, "why": why,

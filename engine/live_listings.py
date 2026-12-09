@@ -29,6 +29,7 @@ from .listing_sources.browser import BrowserSession, browser_loader
 from .listing_sources import publishing
 from .listing_sources.pages import CITIES, Blocked, InactiveListing, fetch, valid_price, zip_of
 from .robots import MAX_CRAWL_DELAY, CrawlDelayTooLong
+from . import runlog
 
 PROVIDERS = {"movoto": movoto, "weichert": weichert, "coldwell_banker": coldwell_banker, "everyhome": everyhome,
              "atproperties": atproperties, "onekey": onekey, "trulia": trulia, "northrop": northrop, "urban": urban,
@@ -65,6 +66,16 @@ DETAIL_FIELDS = ("description", "photos") + FACT_FIELDS
 ENTRY_FIELDS = ("url", "address", "date", "price", "source", "photos", "description", "summary", "broker",
                 "detailRead") + FACT_FIELDS
 SOURCE_ERRORS = (ValueError, KeyError, TypeError, AttributeError, OSError, http.client.HTTPException)
+
+
+def component(mode):
+    """The run log's component for a harvest mode (engine/runlog.py)."""
+    return "harvest.sold" if mode == "sold" else "harvest.sale"
+
+
+def key_of(source):
+    """A reader module's site key (the run log names sites by key)."""
+    return next((k for k, s in PROVIDERS.items() if s is source), getattr(source, "NAME", None))
 
 
 def window(city, now):
@@ -197,7 +208,8 @@ def update_days(record, candidate, city, now):
             del days[day]
 
 
-def read_properties(source, links, now, load, pause, robots=None, city=None, previous=None, checked=None):
+def read_properties(source, links, now, load, pause, robots=None, city=None, previous=None, checked=None,
+                    mode="for_sale"):
     """Rows from property pages (publishers that publish the list date only there), and the error that stopped them.
 
     At most PROPERTY_LIMIT pages are read (a source's own PROPERTY_LIMIT when smaller). A source with `unchanged(url,
@@ -227,10 +239,10 @@ def read_properties(source, links, now, load, pause, robots=None, city=None, pre
         except InactiveListing:
             row = None
         except SOURCE_ERRORS as exc:
-            print(f"{source.NAME} property page unavailable: {exc}", file=sys.stderr)
             if getattr(exc, "code", None) == 404:
+                runlog.event(component(mode), place=city, site=key_of(source), stage="property", error=exc)
                 continue
-            return rows, exc
+            return rows, exc   # the caller's line for this read names the error's kind
         if checked is not None:
             checked[url] = now.isoformat()
         if row:
@@ -306,7 +318,7 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
         except SOURCE_ERRORS as exc:
             if not hasattr(source, "search"):
                 raise   # API-only publisher: there is no page parser to fall back to
-            print(f"{city}: {source.NAME} API unavailable, falling back to pages: {exc}", file=sys.stderr)
+            runlog.event(component(mode), place=city, site=key_of(source), stage="api", error=exc, fallback=1)
     url = source_search_url(source, city, 1, mode)
     for number in range(1, limit + 1):
         links = None
@@ -315,14 +327,14 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
             page = load(url)
             if hasattr(source, "detail_links"):
                 links = list(dict.fromkeys(source.detail_links(page, city)))
-                candidates, error = read_properties(source, links, now, load, pause, robots, city, earlier, checked)
+                candidates, error = read_properties(source, links, now, load, pause, robots, city, earlier, checked,
+                                                    mode)
             else:
                 candidates = source_search(source, page, city, zone, mode)
         except SOURCE_ERRORS as exc:
             if not pages:
                 raise
-            print(f"{city}: {source.NAME} page {number}: {exc}", file=sys.stderr)
-            error, candidates = exc, []
+            error, candidates = exc, []   # the caller's line for this read names the error's kind
         pages += 1
         days.update(day_counts(candidates))
         for row in candidates:
@@ -383,18 +395,22 @@ def paused_publishers():
     return PAUSED
 
 
-def capabilities():
-    """What each publisher can be asked for. The runner only requests a mode a source declares."""
-    return {key: {"modes": list(source_modes(source)), "api": bool(getattr(source, "API", False))}
-            for key, source in PROVIDERS.items()}
+# For-sale sites this run's station must leave to another station (engine/station.py; --station): site keys (in every
+# place) and (place, site) pairs. Empty unless --station is given. Sold reading is never moved to another station.
+STATION_SKIP = set()
+
+
+def station_skips(city, key, mode="for_sale"):
+    return mode == "for_sale" and (key in STATION_SKIP or (city, key) in STATION_SKIP)
 
 
 def eligible(city, mode="for_sale"):
     """Publishers read for the city. In a public build a source the publish switch withholds for the city
-    (engine/listing_sources/publishing.py) is never read: nothing from it could be published anyway."""
+    (engine/listing_sources/publishing.py) is never read: nothing from it could be published anyway. A for-sale site
+    another station reads (STATION_SKIP) is left out, its search pages and its backfill alike."""
     return [key for key, source in PROVIDERS.items()
             if city in getattr(source, "PATHS", CITIES) and mode in source_modes(source) and key not in paused_publishers()
-            and not publishing.withheld(key, city)]
+            and not publishing.withheld(key, city) and not station_skips(city, key, mode)]
 
 
 def publisher_slot(key, mode):
@@ -492,7 +508,10 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
     for key in keys:
         record = publishers.setdefault(publisher_slot(key, mode), {})
         if (record.get("coolUntil") or "") > now.isoformat() and not requested:
-            continue   # rested during this run: another site on its platform refused
+            # rested during this run: another site on its platform refused
+            runlog.event(component(mode), "SKIPPED", "refused", "cooling_down", city, key, "search",
+                         until=record.get("coolUntil"))
+            continue
         record["lastAttemptAt"] = now.isoformat()
         record["lastMode"] = mode
         try:
@@ -501,10 +520,11 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
         except SOURCE_ERRORS as exc:
             if is_browser_closed(exc):
                 raise   # let the caller restart the browser rather than failing every later publisher
-            print(f"{city}: {key} unavailable: {exc}", file=sys.stderr)
             note_failure(record, now, exc)
             if isinstance(exc, Blocked):
                 rest_platform(publishers, key, record.get("coolUntil"), city)
+            runlog.event(component(mode), place=city, site=key, stage="search", error=exc,
+                         until=record.get("coolUntil") if isinstance(exc, Blocked) else None)
             if on_read:
                 on_read(key, mode, None, exc, record)
             continue
@@ -516,13 +536,24 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
         if on_read:
             on_read(key, mode, candidate, candidate.get("error"), record)
         error = candidate.pop("error")
+        numbers = {"pages": candidate.get("pages", 0), "rows": len(candidate["rows"]),
+                   "skippedDate": (candidate.get("skipped") or {}).get("date"),
+                   "skippedPrice": (candidate.get("skipped") or {}).get("price"),
+                   "details": candidate.get("detailsRead")}
         if candidate["rows"] and not candidate["interrupted"]:
             note_success(record, now, len(candidate["rows"]))
+            runlog.event(component(mode), "OK", place=city, site=key, stage="search", **numbers)
             best = candidate
             break
         note_failure(record, now, error or ValueError(f"no listings dated in the last {WINDOW_DAYS} days"))
         if isinstance(error, Blocked):
             rest_platform(publishers, key, record.get("coolUntil"), city)
+        if error is not None:
+            kind, reason = runlog.classify(error)
+        else:   # read, but nothing kept: outside the date window, or no listing at all
+            kind, reason = "parse", "out_of_window" if (candidate.get("skipped") or {}).get("date") else "zero_rows"
+        runlog.event(component(mode), "PARTIAL" if candidate["rows"] else None, kind, reason, city, key, "search",
+                     until=record.get("coolUntil") if isinstance(error, Blocked) else None, **numbers)
         if best is None or len(candidate["rows"]) > len(best["rows"]):
             best = candidate
     if best is None or not best["rows"]:
@@ -533,12 +564,16 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
     return {**best, "status": "ready", "asOf": now.isoformat(), "stale": False}
 
 
-def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactive=None, robots=None):
+def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactive=None, robots=None, complete=None):
     """Add property-page details to rows that lack them; returns the refusal that stopped it, if any.
 
-    A property page that says the listing is no longer for sale removes the row, and its URL is added to `inactive`."""
+    `complete(row)` (held_complete): True when the home the row belongs to already has a usable description and
+    gallery from what every site holds; its own page is then not opened, and the run's `limit` goes to the next rows
+    that still need one (never to extra requests). A property page that says the listing is no longer for sale removes
+    the row, and its URL is added to `inactive`."""
     source = PROVIDERS[snapshot["provider"]]
     load = loader_for(source, load)
+    comp, city = component(snapshot.get("mode", "for_sale")), snapshot.get("city")
     limit = getattr(source, "DETAIL_LIMIT", limit) if limit else 0   # a reader's own budget replaces the default
     cached = {row["url"]: row for row in previous.get("rows", [])}
     pending = []
@@ -550,7 +585,7 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             for key in DETAIL_FIELDS + ("detailAt", "detailAttemptAt", "detailRead"):
                 if old.get(key) not in (None, "", []) and (key != "photos" or len(old[key]) >= len(row.get(key) or [])):
                     row[key] = old[key]
-        if row.get("detailAt", "") < (now - timedelta(hours=12)).isoformat():
+        if row.get("detailAt", "") < (now - timedelta(hours=12)).isoformat() and not (complete and complete(row)):
             pending.append(row)
     for row in sorted(pending, key=lambda r: r.get("detailAttemptAt", ""))[:limit]:
         row["detailAttemptAt"] = now.isoformat()
@@ -579,11 +614,13 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
         except SOURCE_ERRORS as exc:
             if is_browser_closed(exc):
                 raise
-            print(f"{source.NAME} detail unavailable: {exc}", file=sys.stderr)
+            runlog.event(comp, place=city, site=snapshot["provider"], stage="detail", error=exc)
             if isinstance(exc, Blocked):
                 return exc
         except Exception as exc:   # a fault in one listing's handling skips that listing, never the whole harvest
-            print(f"{source.NAME} detail skipped: {type(exc).__name__}: {exc}", file=sys.stderr)
+            runlog.event(comp, "FAILED", "internal", type(exc).__name__, city, snapshot["provider"], "detail")
+        else:   # counted for the run report and the step summary; the place's summary line already says enough
+            runlog.event(comp, "OK", place=city, site=snapshot["provider"], stage="detail", quiet=True, read=1)
     return None
 
 
@@ -877,6 +914,29 @@ def fold_variants(rows):
     return out
 
 
+def held_complete(root, city, now, mode="for_sale"):
+    """A test for a freshly read row: does its home already have a usable description (full_text) and a gallery
+    (MIN_GALLERY photo links) in what every site holds, merged as the site shows it (every publisher's latest snapshot,
+    earlier runs' property-page reads and the backfill's reads; merge_city, written nowhere)? A row is matched to a
+    merged home by its link, else by its address key at the same price."""
+    merged = merge_city(Path(root), city, now, (), mode)
+    by_url, by_key = {}, {}
+    for row in merged.get("rows") or []:
+        done = full_text(row.get("description")) and len(row.get("photos") or []) >= MIN_GALLERY
+        for url in _urls(row) - {None}:
+            by_url[url] = by_url.get(url, False) or done
+        key = home_key(row.get("address"), row.get("zip"))
+        if key:
+            by_key.setdefault(key, []).append((row.get("price"), done))
+
+    def complete(row):
+        if row.get("url") in by_url:
+            return by_url[row["url"]]
+        key = home_key(row.get("address"), row.get("zip"))
+        return any(done for price, done in by_key.get(key, []) if same_price(price, row.get("price")))
+    return complete
+
+
 def merge_city(root, city, now, inactive=(), mode="for_sale"):
     """One row per home: every publisher's latest snapshot read within the last WINDOW_DAYS, plus every home kept from
     the previous merged file, so homes accumulate while they are on the market.
@@ -1118,7 +1178,12 @@ def read_snapshot(path):
 def write_snapshot(path, snapshot):
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
-        json.dump(snapshot, tmp, separators=(",", ":"), allow_nan=False)
+        try:
+            json.dump(snapshot, tmp, separators=(",", ":"), allow_nan=False)
+        except BaseException:   # a value JSON cannot hold: no half-written temporary file is left behind
+            tmp.close()
+            os.unlink(tmp.name)
+            raise
     os.replace(tmp.name, path)
 
 
@@ -1139,8 +1204,8 @@ class WatchBuffer:
         self.directory, self.calls, self.broken, self._cools = Path(directory), [], False, None
 
     def fail(self, exc):
-        if not self.broken:
-            print(f"listing watch: not updated this run ({type(exc).__name__})", file=sys.stderr, flush=True)
+        if not self.broken:   # one line, naming no source
+            runlog.event("harvest.sale", "FAILED", "internal", type(exc).__name__, stage="watch")
         self.broken = True
 
     def host_cooldowns(self, now):
@@ -1174,6 +1239,20 @@ class WatchBuffer:
             except Exception as err:
                 self.fail(err)
         return on_read
+
+    def record_absorbed(self, root):
+        """The snapshots another station read that this run's absorb took in (engine/station.py ABSORBED "copied"),
+        logged as that station's sampled reads, so the watch keeps its history while another station reads a site."""
+        doc = read_snapshot(Path(root) / "stations-absorbed.json")
+        for key, city in doc.get("copied") or []:
+            snap = read_snapshot(Path(root) / "sources" / str(key) / str(city) / "new-listings.json")
+            try:
+                when = datetime.fromisoformat(snap["asOf"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            self.recorder(city, when)(key, "for_sale", {**snap, "interrupted": False}, None, None)
+            if self.calls and not self.broken:
+                self.calls[-1]["ended"] = when
 
     def apply(self, now=None):
         if self.broken:
@@ -1209,13 +1288,15 @@ class WatchBuffer:
 # links the harvest already holds for it, and a link built from its street address where a site's links are the
 # address itself (BUILT_LINKS: EveryHome in Philadelphia). Sites are tried fewest recent refusals first; no site is
 # special-cased (Trulia is one of them). A site that gives nothing, a 404, or is resting just means the next site for
-# that home. A refusal (403/429/bot check, or robots.txt) ends that site for the whole run with the usual cool-down;
-# nothing is ever done to get past one.
+# that home. A refusal (403/429/bot check, or robots.txt) ends that site (and every site on its platform) for the
+# whole run; nothing is ever done to get past one. A 403/429/bot check met by the backfill slows the site's backfill
+# (BACKFILL_PACE, below) and rests its backfill alone; it does not rest the site's normal search reading.
 #
 # Limits: the run's budget counts every page opened (a gallery page too); each site gets at most half of it
-# (--backfill-per-source); each link is opened at most BACKFILL_TRIES times, BACKFILL_RETRY_HOURS apart, and never again
-# once it gave a gallery and full text, said the home is off the market, or is gone (404, or a built link that is not
-# the home). Built links stop for the run after BUILT_MISSES_IN_A_ROW misses in a row.
+# (--backfill-per-source), less when its pace is slowed or it shares a platform (BACKFILL_PACE); each link is opened at
+# most BACKFILL_TRIES times, BACKFILL_RETRY_HOURS apart, and never again once it gave a gallery and full text, said the
+# home is off the market, or is gone (404, or a built link that is not the home). Built links stop for the run after
+# BUILT_MISSES_IN_A_ROW misses in a row.
 #
 # What a page gave (photo links, description, facts) is kept in <city>/BACKFILL_FILE, private like the snapshots, and
 # laid over the matching publisher copy at every merge (a built link adds that site's copy to the home).
@@ -1228,6 +1309,127 @@ BUILT_MISSES_IN_A_ROW = 5
 # Sites whose property links are the street address itself, by place: provider -> its reader module, which offers
 # built_url(address, zip, city) and same_home(page, address, zip, price). Other sites' links carry their own ids.
 BUILT_LINKS = {"philadelphia": ("everyhome",)}
+
+# Backfill pace: how hard the backfill may lean on one site, all in this one table. The backfill is optional extra
+# reading, so it must never cost a site's normal search reading. Each site (or platform: sites on one platform, PLATFORMS,
+# share one pace) has a count of strikes. A refusal met by the backfill (403, 429, bot check) adds a strike (up to the
+# last row), resets the clean-run count and rests the site's BACKFILL only, for the row's hours; the normal search
+# reading keeps its own cool-downs (a refusal there rests the backfill too, as always). A run in which the site's
+# backfill pages were opened and none was refused is a clean run; every BACKFILL_EASE_RUNS clean runs take one strike
+# off. Row by strikes: (share of the usual per-site allowance, at least one page; gap between its pages as a multiple
+# of the reader's own gap; backfill-only rest in hours after the refusal that set it).
+BACKFILL_PACE = (
+    (1.0, 1, 0),      # no strikes: today's pace (--backfill-per-source, default half the place's budget)
+    (0.25, 2, 24),    # 1: a quarter of the pages, twice the gap, a day without backfill
+    (0.1, 3, 72),     # 2: a tenth, three times the gap, three days
+    (0.0, 4, 168),    # 3 or more: one page a run, four times the gap, a week
+)
+BACKFILL_EASE_RUNS = 3          # clean runs that earn one strike back (three scheduled runs: about a day per strike)
+# A station's own address (engine/station.py: any station but the hosted one; set by --station) earns its backfill
+# through this same table, per site (platform) and place, instead of a ramp of its own: a site it has not backfilled
+# before starts on the last row, a refusal puts it straight back there (its backfill-only rest grows with repeated
+# refusals, 1, 3, then 7 days), and clean runs ease it a row at a time as anywhere else (full pace after 9 clean runs).
+# Its records are never dropped, so "no record" means "new at this address".
+PACE_START_SLOW = False
+# Sites sharing a platform (and its rate limit) get one small allowance between them, per place per run, from the start
+# (the three Bay Area brokerages answered 429 together). Strikes shrink it further.
+PLATFORM_BACKFILL_PAGES = {"luxury_presence": 2}
+
+
+def pace_key(key):
+    """The backfill pace's key: the platform's name for sites that share one, else the site's own key."""
+    return next((name for name, members in PLATFORMS.items() if key in members), key)
+
+
+def pace_strikes(pace, key):
+    return min(int((pace.get(pace_key(key)) or {}).get("strikes") or 0), len(BACKFILL_PACE) - 1)
+
+
+def pace_allowance(pace, key, per_source, cost=1):
+    """Pages the backfill may open on `key`'s site (its platform, together) this run. A slowed site still gets room
+    for one home (`cost`: 2 where the gallery is a second page), else it could never earn a clean run and ease back."""
+    base = per_source
+    platform = pace_key(key)
+    if platform in PLATFORM_BACKFILL_PAGES:
+        base = min(base, PLATFORM_BACKFILL_PAGES[platform])
+    share = BACKFILL_PACE[pace_strikes(pace, key)][0]
+    return base if share >= 1 else min(base, max(cost, math.floor(base * share)))
+
+
+def pace_gap(pace, key):
+    return BACKFILL_PACE[pace_strikes(pace, key)][1]
+
+
+def pace_resting(pace, key, now):
+    return ((pace.get(pace_key(key)) or {}).get("restUntil") or "") > now.isoformat()
+
+
+def pace_refused(pace, key, now):
+    """A refusal met by the backfill: one more strike (at a station's address, PACE_START_SLOW: straight to the last
+    row), the clean-run count reset, a backfill-only rest."""
+    record = pace.setdefault(pace_key(key), {})
+    last = len(BACKFILL_PACE) - 1
+    if PACE_START_SLOW:
+        record["refusals"] = min(int(record.get("refusals") or 0) + 1, last)
+        record["strikes"] = last
+        hours = BACKFILL_PACE[record["refusals"]][2]
+    else:
+        record["strikes"] = min(int(record.get("strikes") or 0) + 1, last)
+        hours = BACKFILL_PACE[record["strikes"]][2]
+    record["clean"] = 0
+    record["lastRefusalAt"] = now.isoformat()
+    record["restUntil"] = (now + timedelta(hours=hours)).isoformat()
+
+
+def pace_start(pace, keys):
+    """At a station's address (PACE_START_SLOW): a site (platform) with no pace record here starts on the last row."""
+    if PACE_START_SLOW:
+        for key in keys:
+            pace.setdefault(pace_key(key), {"strikes": len(BACKFILL_PACE) - 1, "clean": 0})
+
+
+def pace_clean_runs(pace, opened, refused, now):
+    """After a run: each pace key whose pages were opened and none refused counts a clean run; every
+    BACKFILL_EASE_RUNS of them take one strike off. A key back at no strikes and not resting is dropped."""
+    for key in set(opened) - set(refused):
+        record = pace.get(key)
+        if not record:
+            continue
+        record["clean"] = int(record.get("clean") or 0) + 1
+        if record["clean"] >= BACKFILL_EASE_RUNS and record.get("strikes"):
+            record["strikes"] = int(record["strikes"]) - 1
+            record["clean"] = 0
+            if not record["strikes"]:
+                record.pop("refusals", None)   # back at full pace: the next refusal is a first one again
+    if PACE_START_SLOW:   # at a station's address every record stays: a missing one means a site new here
+        return
+    # a platform's record stays at no strikes: the other places copy it (share_backfill_pace), and a missing one would
+    # let them hand back their older, higher strikes
+    for key in [k for k, r in pace.items() if not r.get("strikes") and (r.get("restUntil") or "") <= now.isoformat()
+                and k not in PLATFORMS]:
+        pace.pop(key)
+
+
+def share_backfill_pace(root, city, pace):
+    """A platform's backfill pace is one across places. The record of the latest refusal (lastRefusalAt) wins; two
+    records of the same refusal keep the fewer strikes (one place eased back), so a place that never opens the
+    platform's pages cannot hold its strikes up forever. A rest any other place holds is taken too."""
+    for other in CITIES:
+        if other == city:
+            continue
+        theirs = (read_snapshot(Path(root) / other / "harvest-state.json").get("backfill") or {}).get("pace") or {}
+        for name, record in theirs.items():
+            if name not in PLATFORMS or not isinstance(record, dict):
+                continue
+            mine = pace.setdefault(name, {})
+            their_at, my_at = str(record.get("lastRefusalAt") or ""), str(mine.get("lastRefusalAt") or "")
+            their_strikes, my_strikes = int(record.get("strikes") or 0), int(mine.get("strikes") or 0)
+            if their_at > my_at or "strikes" not in mine:
+                mine.update(strikes=their_strikes, clean=0, lastRefusalAt=their_at)
+            elif their_at == my_at and their_strikes < my_strikes:
+                mine["strikes"] = their_strikes
+            if (record.get("restUntil") or "") > (mine.get("restUntil") or ""):
+                mine["restUntil"] = record["restUntil"]
 
 
 class NotSameHome(ValueError):
@@ -1292,10 +1494,12 @@ def page_waiting(record, now):
     return bool(last) and last > (now - timedelta(hours=BACKFILL_RETRY_HOURS)).isoformat()
 
 
-def refusal_rank(publishers, key):
-    """Fewest recent refusals first, then fewest recent failures, then the more authoritative publisher."""
+def refusal_rank(publishers, key, pace=None):
+    """Fewest recent refusals first (the search reading's or the backfill's, whichever is more), then fewest recent
+    failures, then the more authoritative publisher."""
     record = publisher_record(publishers, key, "for_sale")
-    return record.get("blocks") or 0, record.get("failures") or 0, -SOURCE_CONFIDENCE.get(key, 0), key
+    blocks = max(record.get("blocks") or 0, pace_strikes(pace or {}, key))
+    return blocks, record.get("failures") or 0, -SOURCE_CONFIDENCE.get(key, 0), key
 
 
 def built_link(key, row, city):
@@ -1310,7 +1514,7 @@ def built_link(key, row, city):
         return None
 
 
-def backfill_options(cand, city, pages, publishers):
+def backfill_options(cand, city, pages, publishers, pace=None):
     """Every link that could fill the home, in rotation order: [{"key", "url", "built"}]. The links the harvest holds
     (copies not already read from their own page) and the built links of BUILT_LINKS sites that hold no copy of the
     home, sorted by refusal_rank (a held link before a built one at a tie). Links whose tries are spent are left out;
@@ -1326,16 +1530,18 @@ def backfill_options(cand, city, pages, publishers):
         if url and url not in {o["url"] for o in options}:
             options.append({"key": key, "url": url, "built": True})
     live = [o for o in options if not page_spent(pages.get(o["url"]))]
-    live.sort(key=lambda o: (refusal_rank(publishers, o["key"])[:2], o["built"], refusal_rank(publishers, o["key"])[2:]))
+    live.sort(key=lambda o: (refusal_rank(publishers, o["key"], pace)[:2], o["built"],
+                             refusal_rank(publishers, o["key"], pace)[2:]))
     return live, len(live) < len(options)
 
 
-def read_backfill_page(source, key, url, city, load, pause, robots, gallery_ok, verify=None):
+def read_backfill_page(source, key, url, city, load, pause, robots, gallery_ok, verify=None, slow=1):
     """One home's own page through the publisher's existing reader (as enrich and read_properties read them). Returns
     (detail fields, requests made). `verify(page)`, for a built link, must confirm the page is the home before anything
-    is read from it (else NotSameHome). Raises what the reader raises."""
+    is read from it (else NotSameHome). `slow` multiplies the reader's gap (BACKFILL_PACE). Raises what the reader
+    raises."""
     page_url = source.detail_url(url) if hasattr(source, "detail_url") else url
-    pause(gap(robots, page_url, interval(source)))
+    pause(gap(robots, page_url, interval(source) * slow))
     check_robots(robots, page_url)
     if hasattr(source, "detail") and not (verify is None and getattr(source, "API", False) and hasattr(load, "json")
                                           and hasattr(source, "detail_api_url") and hasattr(source, "detail_json")):
@@ -1352,7 +1558,7 @@ def read_backfill_page(source, key, url, city, load, pause, robots, gallery_ok, 
                   else source.property_row(page, url)) or {}
     out = {k: v for k, v in detail.items() if k in DETAIL_FIELDS and v not in (None, "", [])}
     if detail.get("galleryUrl") and gallery_ok:
-        pause(gap(robots, detail["galleryUrl"], interval(source)))
+        pause(gap(robots, detail["galleryUrl"], interval(source) * slow))
         check_robots(robots, detail["galleryUrl"])
         try:
             out["photos"] = source.gallery(load(detail["galleryUrl"])) or out.get("photos") or []
@@ -1430,8 +1636,9 @@ def _bump(counts, *path):
 def backfill(root, city, rows, publishers, state, now, budget, per_source=None, load=fetch, pause=time.sleep,
              robots=None, inactive=None, dry_run=False, log=None, only=None):
     """Open up to `budget` pages (at most `per_source` per site, default half the budget rounded up) of homes in `rows`
-    that are not fully read, rotating each home through its sites until it is filled. Updates `publishers` (refusal
-    cool-downs), `state["backfill"]` (per-link tries, the run's counts) and <city>/BACKFILL_FILE, appends off-market
+    that are not fully read, rotating each home through its sites until it is filled, each site at its BACKFILL_PACE.
+    Leaves `publishers` (the search reading's cool-downs) as they are: a refusal here slows and rests the backfill only.
+    Updates `state["backfill"]` (per-link tries, the pace, the run's counts) and <city>/BACKFILL_FILE, appends off-market
     links to `inactive`, and returns the run's counts. With dry_run nothing is requested or written: the counts and
     the planned first link per home are returned and logged. `only` (a list of home keys, for a supervised local run)
     keeps just those candidates, in that order."""
@@ -1440,6 +1647,8 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
     since = backfill_window(city, now)
     window_urls = set().union(*(_urls(r) for r in rows if isinstance(r, dict) and (r.get("date") or "") >= since))
     stored = (state.get("backfill") or {}).get("pages") or {}
+    pace = {k: dict(r) for k, r in ((state.get("backfill") or {}).get("pace") or {}).items() if isinstance(r, dict)}
+    share_backfill_pace(root, city, pace)
     cands = backfill_candidates(rows, city, now)
     if only is not None:
         rank = {k: i for i, k in enumerate(only)}
@@ -1451,25 +1660,30 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
     overlay = {u: d for u, d in (read_snapshot(overlay_path).get("pages") or {}).items()
                if u in window_urls or (isinstance(d, dict) and set(d.get("for") or []) & window_urls)}
     usable = {k for k in eligible(city, "for_sale") if backfill_reader(k)}
+    pace_start(pace, sorted(usable))
     counts = {"candidates": len(cands), "missing": {"gallery": 0, "description": 0, "both": 0}, "bySource": {},
               "read": 0, "requests": 0, "filled": {"gallery": 0, "description": 0, "both": 0}, "partial": 0,
               "empty": 0, "offMarket": 0, "refused": {}, "failed": {}, "remaining": 0,
               "waiting": {"budget": 0, "cap": 0, "day": 0, "resting": 0}, "exhausted": 0, "nothing": 0,
               "budget": budget, "perSource": per_source, "readBySource": {}, "rotated": 0,
-              "built": {"opened": 0, "notThere": 0, "gave": 0, "stopped": False}}
+              "built": {"opened": 0, "notThere": 0, "gave": 0, "stopped": False},
+              "slowed": {k: pace_strikes(pace, k) for k in pace if pace_strikes(pace, k)}}
     for c in cands:
         counts["missing"]["both" if c["gallery"] and c["text"] else "gallery" if c["gallery"] else "description"] += 1
         counts["bySource"][c["first"]] = counts["bySource"].get(c["first"], 0) + 1
-    stopped, used, plan, browser_gone, misses = {}, {}, [], False, 0
+    stopped, used, plan, browser_gone, misses, paced_open, paced_refused = {}, {}, [], False, 0, set(), set()
     for cand in cands:
         gallery, text = cand["gallery"], cand["text"]
-        options, some_spent = backfill_options(cand, city, pages, publishers)
+        options, some_spent = backfill_options(cand, city, pages, publishers, pace)
         opened, answered, why, off_market = 0, 0, None, False
         for option in options:
             if not (gallery or text) or browser_gone:
                 break
             key, url, built = option["key"], option["url"], option["built"]
-            cooling = (publisher_record(publishers, key, "for_sale").get("coolUntil") or "") > now.isoformat()
+            # a refusal in any of the site's jobs (its sold reading too) rests its backfill: the backfill is extra
+            cooling = (any((publisher_record(publishers, key, m).get("coolUntil") or "") > now.isoformat()
+                           for m in MODES) or pace_resting(pace, key, now))
+            pk = pace_key(key)
             if key not in usable or key in stopped or cooling or (built and counts["built"]["stopped"]):
                 why = why or "resting"
                 continue
@@ -1480,7 +1694,7 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
             # a reader whose gallery is a second page (EveryHome) opens a home only with room for both pages, so a
             # home is never left with its description and no gallery because the budget ran out between the two
             cost = 2 if hasattr(source, "gallery") else 1
-            if used.get(key, 0) + cost > per_source:
+            if used.get(pk, 0) + cost > pace_allowance(pace, key, per_source, cost):
                 why = "cap" if why in (None, "resting", "day") else why
                 continue
             if counts["requests"] + cost > budget:
@@ -1489,7 +1703,7 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
                     break
                 continue
             if dry_run:
-                used[key] = used.get(key, 0) + cost
+                used[pk] = used.get(pk, 0) + cost
                 counts["requests"] += cost
                 need = "both" if gallery and text else "gallery" if gallery else "description"
                 plan.append({"date": cand["row"].get("date"), "key": cand["row"].get("key"), "missing": need,
@@ -1504,7 +1718,9 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
                 stopped[key] = "robots"
                 _bump(counts, "refused", key, "robots")
                 why = why or "resting"
-                log(f"{city} backfill: {key} stopped for this run (robots.txt: {type(exc).__name__})")
+                kind, reason = runlog.classify(exc)
+                runlog.event("backfill", "REFUSED", "refused", reason if kind == "refused" else "robots_disallow", city,
+                             key, "page")
                 continue
             record = pages.setdefault(url, {"provider": key, "tries": 0})
             record.update(provider=key, tries=(record.get("tries") or 0) + 1, lastAt=now.isoformat())
@@ -1520,7 +1736,7 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
             got, made, result = None, 1, None
             try:
                 got, made = read_backfill_page(source, key, url, city, loader_for(source, load), pause, robots,
-                                               gallery_ok, verify)
+                                               gallery_ok, verify, pace_gap(pace, key))
             except InactiveListing:
                 result = "notThere" if built else "offMarket"
             except Blocked as exc:
@@ -1528,13 +1744,14 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
                 result = "refused"
                 reason = str(getattr(exc, "code", None) or "bot-check")
                 _bump(counts, "refused", key, reason)
-                slot = publisher_slot(key, "for_sale")
-                note_failure(publishers.setdefault(slot, {}), now, exc)
-                rest_platform(publishers, key, publishers[slot].get("coolUntil"), city)
+                # the backfill's own rest and a slower pace; the search reading keeps its cool-downs untouched
+                pace_refused(pace, key, now)
+                paced_refused.add(pk)
                 for sibling in platform_siblings(key) or (key,):
                     stopped[sibling] = "refused"
                 why = why or "resting"
-                log(f"{city} backfill: {key} refused ({reason}); no more {key} pages this run")
+                runlog.event("backfill", place=city, site=key, stage="page", error=exc, until=pace[pk]["restUntil"],
+                             strike=pace[pk]["strikes"])
             except SOURCE_ERRORS as exc:
                 if is_browser_closed(exc):
                     browser_gone = True
@@ -1543,14 +1760,15 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
                 else:
                     result = "gone" if getattr(exc, "code", None) == 404 else "failed"
                     _bump(counts, "failed", key, result)
-                    print(f"{city} backfill: {key} page unavailable: {type(exc).__name__}", file=sys.stderr, flush=True)
+                runlog.event("backfill", place=city, site=key, stage="built" if built else "page", error=exc)
             except Exception as exc:   # a fault in one listing's handling skips that listing, never the harvest
                 result = "failed"
                 _bump(counts, "failed", key, "fault")
-                print(f"{city} backfill: {key} page skipped: {type(exc).__name__}", file=sys.stderr, flush=True)
+                runlog.event("backfill", "FAILED", "internal", type(exc).__name__, city, key, "page")
             opened += 1
             answered += result != "refused"
-            used[key] = used.get(key, 0) + made
+            paced_open.add(pk)
+            used[pk] = used.get(pk, 0) + made
             counts["requests"] += made
             counts["read"] += 1
             counts["readBySource"][key] = counts["readBySource"].get(key, 0) + 1
@@ -1560,7 +1778,7 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
                     misses += 1
                     if misses >= BUILT_MISSES_IN_A_ROW and not counts["built"]["stopped"]:
                         counts["built"]["stopped"] = True
-                        log(f"{city} backfill: built links stopped for this run after {misses} misses in a row")
+                        runlog.event("backfill", "SKIPPED", "limit", "cap", city, key, "built", misses=misses)
                 elif result != "refused":
                     misses = 0
             if result in ("offMarket", "notThere", "gone"):
@@ -1603,7 +1821,7 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
         if why in ("budget", "cap", "day", "resting") or browser_gone:
             counts["remaining"] += 1
             counts["waiting"][why or "resting"] += 1
-        elif backfill_options(cand, city, pages, publishers)[0]:
+        elif backfill_options(cand, city, pages, publishers, pace)[0]:
             counts["remaining"] += 1     # a link tried this run that may be tried once more after a day
             counts["waiting"]["day"] += 1
         else:
@@ -1614,7 +1832,10 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
             log(f"  {n}. {step['date']} {step['missing']} via {step['source']}: {step['key']}")
         counts["plan"] = plan
         return counts
-    state["backfill"] = {"pages": pages, "lastRun": {"at": now.isoformat(),
+    for key, n in counts["readBySource"].items():   # counted for the run report; backfill_line prints them
+        runlog.event("backfill", "OK", place=city, site=key, stage="page", quiet=True, read=n)
+    pace_clean_runs(pace, paced_open, paced_refused, now)
+    state["backfill"] = {"pages": pages, "pace": pace, "lastRun": {"at": now.isoformat(),
                                                      **{k: v for k, v in counts.items() if k != "plan"}}}
     write_snapshot(overlay_path, {"city": city, "updatedAt": now.isoformat(), "pages": overlay})
     log(backfill_line(city, counts))
@@ -1629,8 +1850,9 @@ def backfill_line(city, c, dry_run=False):
     def nested(d):
         return "; ".join(f"{k} " + ", ".join(f"{r} {n}" for r, n in v.items()) for k, v in sorted(d.items())) or "none"
     m, f, w = c["missing"], c["filled"], c["waiting"]
+    slowed = c.get("slowed") or {}
     head = (f"{city} backfill{' (dry run, no requests)' if dry_run else ''}: budget {c['budget']} pages, "
-            f"{c['perSource']} per site; candidates {c['candidates']} (missing both {m['both']}, gallery only "
+            f"{c['perSource']} per site{'; slowed: ' + parts(slowed) + ' strikes' if slowed else ''}; candidates {c['candidates']} (missing both {m['both']}, gallery only "
             f"{m['gallery']}, description only {m['description']}; first source: {parts(c['bySource'])})")
     if dry_run:
         return head + f"; would open {c['requests']} pages; then remaining {c['remaining']} ({parts(w)}); " \
@@ -1660,9 +1882,8 @@ def backfill_merged(root, city, now, merged, publishers, state, budget, per_sour
     try:
         counts = backfill(root, city, merged.get("rows") or [], publishers, state, now, budget, per_source, load, pause,
                           robots, found, only=only)
-    except Exception as exc:
-        print(f"{city} backfill: stopped by a fault ({type(exc).__name__}); the harvest carries on",
-              file=sys.stderr, flush=True)
+    except Exception as exc:   # the harvest carries on
+        runlog.event("backfill", "FAILED", "internal", type(exc).__name__, city, stage="run")
         return merged
     if found or any(counts["filled"].values()) or counts["partial"]:
         inactive.extend(found)
@@ -1680,7 +1901,7 @@ def backfill_only(root, city, now, budget, per_source=None, load=fetch, pause=ti
     share_platform_rests(root, city, publishers, now)
     merged = read_snapshot(root / city / "listings.json")
     if not merged.get("rows"):
-        print(f"{city} backfill: no merged listings", flush=True)
+        runlog.event("backfill", "SKIPPED", place=city, stage="run", homes=0)
         return None
     if dry_run:
         return backfill(root, city, merged["rows"], publishers, state, now, budget, per_source, dry_run=True,
@@ -1712,6 +1933,7 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
     def earlier(key, kind):
         return read_snapshot(root / "sources" / key / city / ("new-listings.json" if kind == "for_sale" else f"new-{kind}-listings.json"))
 
+    runlog.set_place(city)
     snapshot = collect(city, now, publishers, read_snapshot(target), requested, load, pause, mode, robots, store,
                        watch.recorder(city, now) if watch is not None else None, earlier)
     fresh = snapshot["status"] == "ready" and not snapshot["stale"]
@@ -1719,7 +1941,9 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
     inactive = []
     if fresh:
         per_source = root / "sources" / snapshot["provider"] / city / name
-        refused = enrich(snapshot, read_snapshot(per_source), now, details, load, pause, inactive, robots)
+        # own pages only for homes that what every site already holds leaves without a description or a gallery
+        refused = enrich(snapshot, read_snapshot(per_source), now, details, load, pause, inactive, robots,
+                         held_complete(root, city, now, mode) if details else None)
         if refused:
             slot = publisher_slot(snapshot["provider"], snapshot.get("mode", mode))
             note_failure(publishers.setdefault(slot, {}), now, refused)
@@ -1734,14 +1958,28 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
     write_state(state_path, state, publishers, notes, now)
     output = "listings.json" if mode == "for_sale" else "sold-listings.json"
     write_snapshot(root / city / output, merged)
-    for note in notes:
-        prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "attention: "
-        print(f"{prefix}{city}: {note['provider']} " + ", ".join(f"{k}={v}" for k, v in note.items() if k != "provider" and v),
-              file=sys.stderr)
+    log_attention(city, notes, now)
+    runlog.flush()
     print(f"{city}: {snapshot.get('source', 'unavailable')}, {len(snapshot.get('rows', []))} {mode} listings"
           f" via {snapshot.get('transport', 'page')}{' (stale)' if snapshot.get('stale') else ''}; merged "
           f"{merged['homes']} homes from {merged['entries']} rows of {len(merged['publishers'])} publishers", flush=True)
     return fresh
+
+
+def log_attention(city, notes, now):
+    """The sites to look at (attention: paused, resting after a refusal, or failing run after run), as run-log lines
+    with a warning annotation in GitHub Actions. The stored last error is classified, never printed (it can hold a
+    link)."""
+    for note in notes:
+        comp = component(note.get("mode", "for_sale"))
+        if note.get("paused"):
+            runlog.event(comp, "SKIPPED", "limit", "paused", city, note["provider"], "status", warn=True)
+            continue
+        cooling = note.get("coolUntil")
+        kind, reason = ("refused", "cooling_down") if cooling else (runlog.classify(note.get("lastError")) or
+                                                                    ("parse", "zero_rows"))
+        runlog.event(comp, "SKIPPED" if cooling else None, kind, reason, city, note["provider"], "status",
+                     warn=True, failures=note.get("failures"), until=cooling)
 
 
 # ---- seed: carry homes already harvested elsewhere into the hosted store ----------------------------------------
@@ -1836,6 +2074,7 @@ def import_seed(seed_dir, root, now=None, cities=CITIES):
 
 
 if __name__ == "__main__":
+    runlog.begin()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--export-seed", type=Path, metavar="DIR", help="write a slimmed seed of the merged listings and stop")
     parser.add_argument("--import-seed", type=Path, metavar="DIR", help="add a seed's homes to the merged listings and stop")
@@ -1860,6 +2099,9 @@ if __name__ == "__main__":
     parser.add_argument("--backfill-dry-run", action="store_true",
                         help="print each place's backfill candidates and planned order, without any request, and stop")
     parser.add_argument("--output", type=Path, default=Path("web/public/data"))
+    parser.add_argument("--station", metavar="NAME",
+                        help="the station this run is (engine/station.py): github leaves out the sites of stations its "
+                             "last absorb took in; another station reads only its own sites, in its own places")
     parser.add_argument("--store", type=Path, help="harvest store (data-branch checkout) for sold-date matching")
     parser.add_argument("--watch", type=Path, metavar="DIR",
                         help="also log each for-sale read in this listing watch directory (engine.listing_watch)")
@@ -1879,6 +2121,20 @@ if __name__ == "__main__":
         parser.error(str(exc))
     if args.backfill_per_source is not None and args.backfill_per_source < 0:
         parser.error("--backfill-per-source must be nonnegative")
+    station_places = None
+    if args.station:
+        from . import station as stations
+        try:
+            STATION_SKIP.update(stations.skipped(args.station, args.output, datetime.now(timezone.utc)))
+        except ValueError as exc:
+            parser.error(str(exc))
+        if args.station != stations.HOSTED:
+            station_places = stations.places_of(args.station)
+            PACE_START_SLOW = True   # a station's own address earns its backfill pace site by site (BACKFILL_PACE)
+        everywhere = sorted(k for k in STATION_SKIP if isinstance(k, str))
+        pairs = sorted(f"{s} in {c}" for c, s in (k for k in STATION_SKIP if isinstance(k, tuple)))
+        print(f"Station {args.station}: leaving to other stations: {', '.join(everywhere + pairs) or 'nothing'}",
+              flush=True)
     only = None
     if args.backfill_keys:
         text = args.backfill_keys.read_text()
@@ -1892,6 +2148,8 @@ if __name__ == "__main__":
     if transport not in ("http", "patchright"):
         parser.error("REALIST_LISTING_TRANSPORT must be http or patchright")
     chosen = [args.city] if args.city else list(getattr(PROVIDERS.get(args.source), "PATHS", CITIES))
+    if station_places is not None:
+        chosen = [c for c in chosen if c in station_places]
     if args.capture:
         source = PROVIDERS[args.capture]
         supported = getattr(source, "PATHS", CITIES)
@@ -1924,12 +2182,15 @@ if __name__ == "__main__":
     robots = Robots()
     print(f"Listing transport: {transport}; mode: {mode}", flush=True)
     watch = WatchBuffer(args.watch) if args.watch else None
+    if watch is not None and args.station:   # what other stations read, logged in the watch too
+        watch.record_absorbed(args.output)
 
     def run_city(city):
         # One browser per city, so a renderer crash cannot take the other cities with it. A crash gets one restart.
         # A city read only by plain-HTTP sources (HTTP_ONLY) never starts the browser.
         keys = [args.source] if args.source else (eligible(city, mode) or eligible(city))
-        plain = bool(keys) and all(getattr(PROVIDERS[k], "HTTP_ONLY", False) for k in keys)
+        # (a place whose every site another station reads opens no browser at all)
+        plain = all(getattr(PROVIDERS[k], "HTTP_ONLY", False) for k in keys)
         for attempt in (1, 2):
             try:
                 with (browser_loader() if transport == "patchright" and not plain else nullcontext(fetch)) as load:
@@ -1942,7 +2203,8 @@ if __name__ == "__main__":
                                    backfill_per_source=args.backfill_per_source)
             except SOURCE_ERRORS as exc:
                 if transport == "patchright" and attempt == 1 and is_browser_closed(exc):
-                    print(f"{city}: browser closed; restarting once", file=sys.stderr, flush=True)
+                    runlog.event(component(mode), "FAILED", "navigation", "browser_page", city, stage="browser",
+                                 restarts=1)
                     continue
                 raise
         return False
@@ -1956,18 +2218,22 @@ if __name__ == "__main__":
         # one named source (--source) still fails when that source gave nothing fresh.
         try:
             fresh = run_city(city)
-        except Exception as exc:
-            print(f"{city}: harvest failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        except Exception as exc:   # the class and kind only: the message can quote a link
+            kind, reason = runlog.classify(exc)
+            if kind not in ("refused", "server", "navigation"):   # sites' own faults are handled inside: ours
+                kind, reason = "internal", type(exc).__name__
+            runlog.event("backfill" if args.backfill_only else component(mode), "FAILED", kind, reason, city,
+                         stage="place")
+            runlog.flush()
             return False
         if not fresh and not args.source:
-            print(f"{city}: no fresh listings this run (a listing source is unavailable); the run carries on",
-                  file=sys.stderr, flush=True)
-            return True
+            return True   # the sites' own lines (and the "(stale)" summary line) already say why
         return fresh
 
     results = [safe_city(c) for c in chosen]
     if watch is not None:   # one segment per run; the Data pipeline seals it into the encrypted vault
         watch.apply()
+    runlog.summary()
     if not args.backfill_only:   # a backfill-only run leaves the cards to the next harvest or Data pipeline
         from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)
         listing_cards.refresh(args.output, chosen)

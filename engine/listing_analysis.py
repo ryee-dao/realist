@@ -151,10 +151,12 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
 
 from .listing_sources import publishing
 from .netguard import urlopen_public
-from .photo_hold import HOLD_DIR, PhotoHold
+from . import ai_answers, ai_health, runlog
+from .photo_hold import HOLD_DIR, PhotoHold, log_report
 
 DEFAULT_MODEL = "haiku"           # Claude Code alias for the current Haiku model
 PROMPT_VERSION = "listing-tags-v6"   # v3: staging labels, edit suspicions, empty/furnished pairs; v4: room ids;
@@ -1080,27 +1082,8 @@ class ClaudeCLI:
 
     @staticmethod
     def parse(stdout):
-        """(result object, rate-limit infos) from json or stream-json output."""
-        text = (stdout or "").strip()
-        try:
-            out = json.loads(text)
-            if isinstance(out, dict):
-                return out, []
-        except ValueError:
-            pass
-        result, limits = None, []
-        for line in text.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(event, dict):
-                continue
-            if event.get("type") == "result":
-                result = event
-            elif event.get("type") == "rate_limit_event" and isinstance(event.get("rate_limit_info"), dict):
-                limits.append(event["rate_limit_info"])
-        return result, limits
+        """(result object, rate-limit infos) from json or stream-json output (engine/ai_answers.py)."""
+        return ai_answers.parse_output(stdout)
 
     def tag(self, prompt, workdir, files=None, schema=SCHEMA, system=INSTRUCTIONS, model=None):
         """Raw result object from the CLI (``structured_output``, ``usage``, ``duration_ms``, ``rate_limits``...)."""
@@ -1746,12 +1729,14 @@ def photos_disabled(source):
     return _source_key(source) in {_source_key(s) for s in PHOTO_DISABLED_SOURCES}
 
 
-def photo_gallery(home):
-    """(photos, publisher, publisher's listing URL) to analyse for a home, or (None, None, None).
+def gallery_hosts_closed(photos, closed):
+    """True when any photo of a gallery is on an image host in ``closed`` (hosts the photo hold leaves alone now:
+    robots.txt not usable, or a refusal cool-down; engine/photo_hold.py closed_host_codes)."""
+    return bool(closed) and any(urlsplit(str(u)).netloc in closed for u in photos)
 
-    A merged home carries ``sources[]``, each with its own gallery. The home's top-level gallery is used when the
-    publisher it came from is allowed (PHOTO_DISABLED_SOURCES); otherwise the largest allowed publisher gallery.
-    """
+
+def _allowed_galleries(home):
+    """[(photos, publisher, publisher's listing URL)] in the order of choice, allowed publishers only."""
     top = list(home.get("photos") or [])
     sources = [s for s in home.get("sources") or [] if isinstance(s, dict) and s.get("photos")]
     # the copy whose gallery this is; only failing that, the largest copy holding its first photo (a thumbnail that
@@ -1763,14 +1748,46 @@ def photo_gallery(home):
         galleries.append((top, (owner or home).get("source"), (owner or home).get("url")))
     galleries += sorted(((list(s["photos"]), s.get("source"), s.get("url")) for s in sources if s is not owner),
                         key=lambda g: -len(g[0]))
-    return next((g for g in galleries if not photos_disabled(g[1])), (None, None, None))
+    return [g for g in galleries if not photos_disabled(g[1])]
 
 
-def photo_subject(home):
-    """The home as the photo tagger sees it: the chosen gallery, credited to the publisher that published it."""
-    photos, source, url = photo_gallery(home)
-    return dict(home, photos=photos or [], source=source if photos else home.get("source"),
-                photoListingUrl=url if photos else None)
+def photo_gallery(home, closed=()):
+    """(photos, publisher, publisher's listing URL) to analyse for a home, or (None, None, None).
+
+    A merged home carries ``sources[]``, each with its own gallery. The home's top-level gallery is used when the
+    publisher it came from is allowed (PHOTO_DISABLED_SOURCES); otherwise the largest allowed publisher gallery.
+    ``closed``: image hosts the photo hold leaves alone now. When the usual choice is on one of them, the largest
+    allowed gallery on open hosts is used instead (ties: the usual order), so the home is not passed over run after
+    run while another site's copy of its photos may be read. This only picks a host that lets us in: a closed host
+    is still never asked. With every gallery on a closed host the usual choice stands, and the hold passes the home
+    over with its reason as before.
+    """
+    galleries = _allowed_galleries(home)
+    if not galleries:
+        return None, None, None
+    if not gallery_hosts_closed(galleries[0][0], closed):
+        return galleries[0]
+    open_ = [g for g in galleries if not gallery_hosts_closed(g[0], closed)]
+    return max(open_, key=lambda g: len(g[0])) if open_ else galleries[0]   # max keeps the first of equals
+    return [g for g in galleries if not photos_disabled(g[1])]
+
+
+def photo_subject(home, closed=(), record=None):
+    """The home as the photo tagger sees it: the chosen gallery, credited to the publisher that published it (the
+    credit always follows the gallery actually used). ``closed``: see photo_gallery. ``record``: the home's stored
+    tags; one made from another site's gallery because the usual one was on a closed host (``galleryFallback``)
+    keeps that gallery while it is still the home's, so the home is not tagged again when the host reopens."""
+    if record and record.get("galleryFallback"):
+        for photos, source, url in _allowed_galleries(home):
+            subject = dict(home, photos=photos, source=source, photoListingUrl=url, galleryFallback=True)
+            if record_valid(record, subject):
+                return subject
+    photos, source, url = photo_gallery(home, closed)
+    subject = dict(home, photos=photos or [], source=source if photos else home.get("source"),
+                   photoListingUrl=url if photos else None)
+    if photos and closed and photos != (photo_gallery(home)[0] or []):
+        subject["galleryFallback"] = True   # chosen because the usual gallery's image host is closed now
+    return subject
 
 
 PILLOW_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")   # what sniff_image lets in; no other decoder (EPS, PSD...) is tried
@@ -2038,7 +2055,7 @@ def make_crops(workdir, files, tags, crop_dir, cropper, min_confidence=CROP_MIN_
         try:
             data = cropper(path, d["box"])
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"  crop skipped: {exc}", file=sys.stderr)
+            runlog.event("photos.analyse", "FAILED", "internal", type(exc).__name__, stage="crop")
             continue
         name = hashlib.sha256(data).hexdigest()[:20] + ".jpg"
         Path(crop_dir).mkdir(parents=True, exist_ok=True)
@@ -2098,9 +2115,10 @@ def locate_batch(backend, items):
             shutil.copyfile(path, Path(workdir, name))
             files.append(name)
         out = backend.locate(build_locate_prompt(items), workdir, files)
-    if "structured_output" not in out:
+    answer = ai_answers.structured(out)
+    if answer is ai_answers.MISSING:
         raise ValueError("locate: no structured output")
-    return parse_checks(out["structured_output"], len(items)), out
+    return parse_checks(answer, len(items)), out
 
 
 def crop_verified(d):
@@ -2213,18 +2231,19 @@ def locate_backfill(cache_dir, city, backend, workers=LOCATE_WORKERS, limit=None
                     rep["failed"] += len(batch)
                     ledger_append(ledger_path, {"at": stamp().isoformat(), "backend": "claude", "kind": "locate", "calls": 1,
                                                 "limitHit": True, "resetsAt": exc.resets_at, "message": str(exc)[:200]}, stamp())
-                    if rep["stopped"] is None:
-                        rep["stopped"] = f"usage limit: {exc}"
-                        log(f"{city}: usage limit; no new locate calls, the next run resumes ({exc})")
+                    if rep["stopped"] is None:   # no new locate calls; the next run resumes
+                        rep["stopped"] = "usage limit"
+                        runlog.event("photos.analyse", None, "ai", "usage_limit", city, "claude", "locate")
                     continue
                 except BackendUnavailable as exc:
                     rep["failed"] += len(batch)
-                    rep["stopped"] = rep["stopped"] or f"unavailable: {exc}"
+                    rep["stopped"] = rep["stopped"] or "unavailable"
                     continue
-                except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                except (ValueError, OSError, subprocess.SubprocessError) as exc:   # asked again next run
                     rep["calls"] += 1
                     rep["failed"] += len(batch)
-                    log(f"{city}: locate call failed ({len(batch)} crops, asked again next run): {exc}")
+                    runlog.event("photos.analyse", place=city, site="claude", stage="locate", error=exc, ai=True,
+                                 crops=len(batch))
                     continue
                 rep["calls"] += 1
                 u = out.get("usage") or {}
@@ -2362,12 +2381,13 @@ def find_pass(checker, workdir, files, tags, defects, account):
                     out = checker.find(build_find_prompt(group, shown), tmp, [n for _, n in shown], find_schema(labels))
                     calls += 1
                     account(out)
-                    if "structured_output" not in out:
+                    answer = ai_answers.structured(out)
+                    if answer is ai_answers.MISSING:
                         raise ValueError("find: no structured output")
                     answers = {j: (None if place is None else candidates[place], box)
-                               for j, (place, box) in parse_found(out["structured_output"], len(group), labels).items()}
+                               for j, (place, box) in parse_found(answer, len(group), labels).items()}
                 except (ValueError, OSError, BackendUnavailable, subprocess.SubprocessError) as exc:
-                    print(f"  find pass skipped: {exc}", file=sys.stderr)
+                    runlog.event("photos.analyse", stage="find", error=exc, ai=True)
         for j, d in enumerate(group):
             index, box = answers.get(j, (None, None))
             if index is None:
@@ -2393,7 +2413,7 @@ def check_pass(checker, defects, crop_dir, account):
         except UsageLimit as exc:
             return calls, exc
         except (ValueError, OSError, BackendUnavailable, subprocess.SubprocessError) as exc:
-            print(f"  locate pass skipped: {exc}", file=sys.stderr)
+            runlog.event("photos.analyse", stage="locate", error=exc, ai=True)
             break
         calls += 1
         account(out)
@@ -2667,7 +2687,7 @@ def make_diff_crops(workdir, files, diffs, crop_dir, cropper):
                 names.append(name)
                 marks.append(crop_mark(box, *size))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            print(f"  difference crop skipped: {exc}", file=sys.stderr)
+            runlog.event("photos.analyse", "FAILED", "internal", type(exc).__name__, stage="compare.crop")
             d["cropSkipped"] = "no_crop"
             continue
         d.update(crops=names, marks=marks, shares=shares, cropVersion=CROP_VERSION)
@@ -2716,15 +2736,16 @@ def check_diffs(checker, diffs, crop_dir, account):
                     out = checker.check_pairs(build_diff_check_prompt(group), tmp, names)
                 calls += 1
                 account(out)
-                if "structured_output" not in out:
+                answer = ai_answers.structured(out)
+                if answer is ai_answers.MISSING:
                     raise ValueError("difference check: no structured output")
-                answers = parse_diff_checks(out["structured_output"], len(group))
+                answers = parse_diff_checks(answer, len(group))
             except UsageLimit as exc:
                 for d in todo[start:]:
                     d["withheld"] = d.get("withheld") or "pending_check"
                 return calls, exc
             except (ValueError, OSError, BackendUnavailable, subprocess.SubprocessError) as exc:
-                print(f"  difference check skipped: {exc}", file=sys.stderr)
+                runlog.event("photos.analyse", stage="compare.check", error=exc, ai=True)
         for i, d in enumerate(group):
             if i not in answers:
                 d["withheld"] = "pending_check"
@@ -2765,9 +2786,10 @@ def compare_pass(checker, workdir, files, tags, crop_dir, cropper, account, labe
             return [], calls, exc
         calls += 1
         account(out)
-        if "structured_output" not in out:
+        answer = ai_answers.structured(out)
+        if answer is ai_answers.MISSING:
             raise ValueError("compare: no structured output")
-        diffs = validate_differences(out["structured_output"], labels)
+        diffs = validate_differences(answer, labels)
         # the room the answer gives must be the room the tagger gave both photos: a label slip (an entry naming the
         # photo read just before or after the one meant) points at a photo of another room and is dropped
         rooms = {p["index"]: p.get("room") for p in tags.get("photos") or [] if isinstance(p, dict)}
@@ -2826,7 +2848,7 @@ def compare_stored(record, subject, checker, loader, crop_dir, cropper, labeller
             try:
                 body, ext = loader(subject["photos"][pos])
             except (OSError, ValueError) as exc:
-                print(f"  photo {pos + 1} unavailable: {exc}", file=sys.stderr)
+                runlog.event("photos.analyse", site=urlsplit(subject["photos"][pos]).netloc, stage="photo", error=exc)
                 continue
             name = f"photo-{len(files):02d}.{ext}"
             Path(workdir, name).write_bytes(body)
@@ -2879,7 +2901,7 @@ def analyse_photos(row, backend, k, loader=download_image, crop_dir=None, croppe
             try:
                 body, ext = loader(row["photos"][pos])
             except (OSError, ValueError) as exc:
-                print(f"  photo {pos + 1} unavailable: {exc}", file=sys.stderr)
+                runlog.event("photos.analyse", site=urlsplit(row["photos"][pos]).netloc, stage="photo", error=exc)
                 continue
             label = labels[len(files)]
             name = f"photo-{label}.{ext}"
@@ -2894,9 +2916,10 @@ def analyse_photos(row, backend, k, loader=download_image, crop_dir=None, croppe
             out = backend.tag(build_prompt(row, batch), workdir, [name for _, name, _, _ in batch],
                               schema=tag_schema(batch_labels))
             calls += 1
-            if "structured_output" not in out:
+            answer = ai_answers.structured(out)
+            if answer is ai_answers.MISSING:
                 raise ValueError("no structured output (the model may have declined)")
-            parts.append((validate_tags(out["structured_output"], len(batch), repairs, labels=batch_labels), start))
+            parts.append((validate_tags(answer, len(batch), repairs, labels=batch_labels), start))
             account(out)
         tags = merge_tags(parts)
         defects = tags["defects"]
@@ -2923,7 +2946,7 @@ def analyse_photos(row, backend, k, loader=download_image, crop_dir=None, croppe
                 diffs, compared, limit_hit = compare_pass(checker, workdir, files, tags, crop_dir, cropper, account,
                                                           labeller)
             except (ValueError, OSError, BackendUnavailable, subprocess.SubprocessError) as exc:
-                print(f"  compare pass skipped: {exc}", file=sys.stderr)
+                runlog.event("photos.analyse", stage="compare", error=exc, ai=True)
         for d in defects:
             if d.get("photoCheck", "ok") not in PHOTO_CHECKS and not d.get("withheld"):
                 d["withheld"] = "photo_unverified"   # never cropped from a guessed photo
@@ -3085,12 +3108,6 @@ def photo_priority(home, compare, requested=False):
     return 3, 0, "newest first"
 
 
-def result_line(r):
-    defects = ", ".join(f"{t} {c:.2f}{' (crop)' if crop else ''}" for t, c, crop in r["defects"]) or "no defects"
-    return (f"{r['address']}: condition {r['condition']}, score {r['score'] if r['score'] is not None else '-'}; "
-            f"{r.get('findings', '?')} findings from {len(r['defects'])} detections: {defects}; {r['crops']} crops written")
-
-
 RECUT_LIMIT = 30                  # photos fetched per run to re-cut crops made before the minimum crop size
 
 
@@ -3137,7 +3154,8 @@ def recut_small_crops(cache, homes, city, crop_store, cropper, hold=None, loader
             try:
                 body, ext = source(subject["photos"][position])
             except (OSError, ValueError) as exc:
-                log(f"{city}: crop backfill skipped for {record.get('address')}: {exc}")
+                runlog.event("photos.analyse", place=city, site=urlsplit(subject["photos"][position]).netloc,
+                             stage="recut", error=exc)
                 for d in here:
                     d["recutTried"] = True
                 continue
@@ -3343,8 +3361,9 @@ def capped_not_read(cache, homes, city, hold, k, now):
     remembers as serving no usable robots.txt (PhotoHold.closed). Hosts in a refusal cool-down are left out: they are
     asked again within days, so those homes are still pending."""
     out, by_key = {}, records_by_key(cache)
+    closed = set(hold.closed_host_codes(now))   # the gallery the tagger would use (photo_gallery), not the usual one
     for home in homes:
-        subject = photo_subject(home)
+        subject = photo_subject(home, closed)
         if stored_record(cache, home, by_key) or len(subject["photos"]) < MIN_PHOTOS:
             continue
         chosen = [subject["photos"][i] for i in choose_photos(subject["photos"], k)]
@@ -3420,9 +3439,14 @@ def _compact_photo(record, city, site_crops, facts=None, gallery_count=None, des
 # ---------------------------------------------------------------------------- scheduling: usage, mode, backends
 
 SLOW_LIMIT = 5                    # listings per run in slow mode
-SLOW_5H, SLOW_7D = 0.60, 0.75     # slow down at 60% of the 5-hour or 75% of the weekly limit (or budget)
-BUDGET_5H_USD = 1.00              # stand-in budgets for the ledger estimate, in the CLI's API-equivalent dollars;
-BUDGET_7D_USD = 10.00             # calibrate against /usage: they only count this tagger's own runs
+SLOW_5H, SLOW_7D = 0.60, 0.75     # slow down at 60% of the 5-hour or 75% of the weekly limit
+# How long a plan-usage reading from the CLI is trusted. A 5-hour reading only inside its own 5 hours; a weekly one up
+# to READING_MAX_AGE_HOURS (weekly use moves slowly, and a reading whose window has reset since is not used at all).
+# There is no longer a dollar stand-in: it compared this tagger's own API-equivalent spend with a made-up $10 a week
+# and, after any 5-hour gap in readings, put every run in slow mode while the CLI itself said weekly use was 6-53%
+# (2026-12-08 logs). The owner's limits stay as they were: the 60%/75% marks, the per-run caps in photo-tags.yml
+# (75 minutes, capped places 8 listings / 15 minutes) and the usage-limit stop below.
+READING_MAX_AGE_HOURS = 48
 COOL_DOWN_HOURS = 5               # after a usage-limit stop with no reset time, wait this long
 SLOW_MAX_VS_PCT = -10             # slow mode with estimates: asking at least 10% under the estimate
 DEFAULT_CODEX_SHARE = 0.2
@@ -3507,14 +3531,32 @@ def _utilization(info):
     return value / 100 if value > 1 else value
 
 
-def decide_mode(entries, now, budget_5h=BUDGET_5H_USD, budget_7d=BUDGET_7D_USD, backend="claude"):
+def _ledger_windows(entry):
+    """{"five_hour"|"seven_day": info} from one ledger entry's stored ``rateLimits`` (both stored shapes)."""
+    stored = entry.get("rateLimits") or {}
+    out = {_window_name(k_): v for k_, v in stored.items() if _window_name(k_) and isinstance(v, dict)}
+    # Seen on the first real run: each stored entry wraps both windows in its own ``unifiedWindows``.
+    out.update(rate_limit_windows(stored.values()))
+    return out
+
+
+def _window_reset(info, now):
+    """True when a reading's own window has reset since it was taken (its ``resetsAt``, epoch seconds, is past)."""
+    reset = info.get("resetsAt", info.get("resets_at"))
+    return type(reset) in (int, float) and reset <= now.timestamp()
+
+
+def decide_mode(entries, now, backend="claude"):
     """("normal" | "slow" | "stop", reason).
 
     1. stop: a usage-limit stop is still cooling down (its reset time, or COOL_DOWN_HOURS when none was given).
-    2. Plan usage reported by the CLI (rate-limit events from the last 5 hours, when the CLI emits them): slow at
-       SLOW_5H of the 5-hour limit or SLOW_7D of the weekly limit.
-    3. Otherwise this tagger's own spend in the ledger against the stand-in budgets, same thresholds. That is an
-       estimate of our usage only: the owner's own Claude use on the same plan is not in it.
+    2. Plan usage reported by the CLI (rate-limit events, stored in the ledger by every tagging and summary call):
+       slow at SLOW_5H of the 5-hour limit or SLOW_7D of the weekly limit. The newest reading of each window is used:
+       the 5-hour one only if it is under 5 hours old, the weekly one up to READING_MAX_AGE_HOURS; neither once its
+       window has reset. The summaries run before tagging in photo-tags.yml, so a run that wrote any summary starts
+       with a reading a few minutes old.
+    3. No usable reading: normal. The run's own caps (minutes, listings) and the usage-limit stop still apply, and the
+       first call of the run stores a fresh reading that the mid-run check reads.
     """
     mine = [e for e in entries if e.get("backend", "claude") == backend]
     for e in reversed(mine):
@@ -3525,25 +3567,29 @@ def decide_mode(entries, now, budget_5h=BUDGET_5H_USD, budget_7d=BUDGET_7D_USD, 
             if until > now:
                 return "stop", f"usage limit hit at {e['at'][:16]}Z; cooling down until {until.isoformat()[:16]}Z"
             break
-    recent = (now - timedelta(hours=5)).isoformat()
-    reported = {}
-    for e in mine:
-        if str(e.get("at", "")) >= recent:
-            stored = e.get("rateLimits") or {}
-            reported.update({_window_name(k_): v for k_, v in stored.items() if _window_name(k_) and isinstance(v, dict)})
-            # Seen on the first real run: each stored entry wraps both windows in its own ``unifiedWindows``.
-            reported.update(rate_limit_windows(stored.values()))
-    u5, u7 = _utilization(reported.get("five_hour", {})), _utilization(reported.get("seven_day", {}))
-    if u5 is not None or u7 is not None:
-        if (u5 or 0) >= SLOW_5H or (u7 or 0) >= SLOW_7D:
-            return "slow", f"plan usage reported by the CLI: 5-hour {100 * (u5 or 0):.0f}%, weekly {100 * (u7 or 0):.0f}%"
-        return "normal", f"plan usage reported by the CLI: 5-hour {100 * (u5 or 0):.0f}%, weekly {100 * (u7 or 0):.0f}%"
-    w5, w7 = ledger_window(mine, now, 5, backend), ledger_window(mine, now, 24 * 7, backend)
-    share5 = w5["usd"] / budget_5h if budget_5h else 0
-    share7 = w7["usd"] / budget_7d if budget_7d else 0
-    reason = (f"estimate of this tagger's own usage: ${w5['usd']:.2f} of ${budget_5h:.2f} in 5 hours, "
-              f"${w7['usd']:.2f} of ${budget_7d:.2f} in 7 days")
-    return ("slow" if share5 >= SLOW_5H or share7 >= SLOW_7D else "normal"), reason
+    oldest = (now - timedelta(hours=READING_MAX_AGE_HOURS)).isoformat()
+    newest = {}   # window -> (at, info): the newest reading of each window
+    for e in sorted(mine, key=lambda x: str(x.get("at", ""))):
+        at = str(e.get("at", ""))
+        if at < oldest:
+            continue
+        for name, info in _ledger_windows(e).items():
+            if name in ("five_hour", "seven_day") and _utilization(info) is not None:
+                newest[name] = (at, info)
+    usable = {}
+    for name, (at, info) in newest.items():
+        limit_hours = 5 if name == "five_hour" else READING_MAX_AGE_HOURS
+        if at >= (now - timedelta(hours=limit_hours)).isoformat() and not _window_reset(info, now):
+            usable[name] = (at, _utilization(info))
+    if not usable:
+        return "normal", (f"no usable plan usage reading from the CLI in the last {READING_MAX_AGE_HOURS} hours; "
+                          "the run's own caps and the usage-limit stop apply")
+    u5, u7 = (usable.get(n, (None, None))[1] for n in ("five_hour", "seven_day"))
+    newest_at = max(at for at, _ in usable.values())
+    hours = (now - datetime.fromisoformat(newest_at)).total_seconds() / 3600
+    parts = ([f"5-hour {100 * u5:.0f}%"] if u5 is not None else []) + ([f"weekly {100 * u7:.0f}%"] if u7 is not None else [])
+    reason = f"plan usage reported by the CLI: {', '.join(parts)}" + (f" (last reading {hours:.0f} h ago)" if hours >= 1 else "")
+    return ("slow" if (u5 or 0) >= SLOW_5H or (u7 or 0) >= SLOW_7D else "normal"), reason
 
 
 def slow_mode_priority(home, card):
@@ -3618,18 +3664,19 @@ def run_compare(root, city, backends, n, *, k=PHOTOS_PER_LISTING, per_call=PHOTO
         if not record_valid(record, subject):
             continue
         entry["results"][primary] = _comparison_view(record)
-        log(f"{city}: compare {record.get('address')} ({primary} -> {other}) ...")
+        log(f"{city}: compare listing {log_id(record.get('url') or record.get('address'))} ({primary} -> {other}) ...")
         try:
             other_record = analyse_photos(subject, backends[other], k, loader, None, None, per_call)
             other_record.update(model=backend_model(backends[other]), promptVersion=PROMPT_VERSION,
                                 analysedAt=now.isoformat())
             entry["results"][other] = _comparison_view(other_record)
         except (UsageLimit, BackendUnavailable) as exc:
-            entry["errors"][other] = str(exc)[:200]
-            log(f"{city}: {other} stopped the comparison: {exc}")
+            # a code, never the CLI's words: the comparison file sits in the analysis store (the public data branch)
+            entry["errors"][other] = runlog.code(*runlog.classify(exc, ai=True))
+            runlog.event("photos.analyse", place=city, site=other, stage="compare", error=exc)
             break
         except (ValueError, OSError) as exc:
-            entry["errors"][other] = str(exc)[:200]
+            entry["errors"][other] = runlog.code(*runlog.classify(exc, ai=True))
         done += 1
     _write(path, {"version": 1, "pairs": store})
     return store
@@ -3694,8 +3741,8 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                  per_call=PHOTOS_PER_CALL, cache_dir=None, history=True, dry_run=False, loader=download_image,
                  cropper="auto", crop_confidence=CROP_MIN_CONFIDENCE, urls=None, now=None, log=print,
                  codex=None, codex_share=0.0, listings_root=None, cards=None, slow_limit=SLOW_LIMIT,
-                 budget_5h=BUDGET_5H_USD, budget_7d=BUDGET_7D_USD, force_mode=None, hold=None, max_minutes=0,
-                 check_limit=CHECK_PER_RUN):
+                 force_mode=None, hold=None, max_minutes=0,
+                 check_limit=CHECK_PER_RUN, closed_hosts=None):
     """Text signals for every listing; photo tags and defect crops (PHOTO_CITIES only) through ``backend``.
 
     Returns (document, report). Unless dry_run, writes ``<root>/<city>/listing-tags.json``, the photo-tag cache
@@ -3732,12 +3779,17 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
     docs = {h["url"]: (normalize_address(h.get("address"), city) or h["url"], text_of(h)) for h in homes if text_of(h)}
     desc = description_stats(docs)
 
+    runlog.set_place(city)   # the run log's place for this city's lines (the photo passes below do not know it)
     report = {"planned": [], "results": [], "tagged": 0, "failed": 0, "calls": 0, "stopped": None, "usage": Counter(),
               "apiEquivalentUsd": 0.0, "seconds": [], "crops": 0, "mode": None, "modeReason": None,
-              "byBackend": Counter(), "withheld": Counter()}
+              "byBackend": Counter(), "withheld": Counter(), "failedWhy": Counter()}
     ledger_path = cache_dir / "usage-ledger.jsonl"
+    # image hosts the photo hold leaves alone now (robots.txt not usable, or a refusal cool-down): a home whose usual
+    # gallery is on one is read from another site's copy of its photos when it has one (photo_gallery)
+    closed = (set(closed_hosts) if closed_hosts is not None
+              else set(hold.closed_host_codes(now)) if hold is not None else set())
     if city in PHOTO_CITIES and (backend is not None or dry_run):
-        mode, why = decide_mode(ledger_read(ledger_path, now), now, budget_5h, budget_7d)
+        mode, why = decide_mode(ledger_read(ledger_path, now), now)
         if force_mode:
             mode, why = force_mode, f"forced with --mode {force_mode}"
         report["mode"], report["modeReason"] = mode, why
@@ -3765,7 +3817,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 log(f"{city}: neither Pillow nor ImageMagick is available; photo tags are kept, defect crops skipped")
         queue, by_key = [], records_by_key(cache)
         for home in homes if report["stopped"] is None else []:
-            subject = photo_subject(home)
+            subject = photo_subject(home, closed, stored_record(cache, home, by_key))
             if len(subject["photos"]) < MIN_PHOTOS:
                 continue
             requested = bool(urls) and bool(set(urls) & set(home.get("urls") or [home["url"]]))
@@ -3809,9 +3861,9 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             if not dry_run and max_minutes and time.monotonic() - started >= max_minutes * 60:
                 report["stopped"] = f"time budget of {max_minutes} minutes reached"
                 break
-            if over:
+            if over:   # the next run starts in slow mode
                 report["stopped"] = over
-                log(f"{city}: {over}; stopping, the next run starts in slow mode")
+                runlog.event("photos.analyse", "SKIPPED", "limit", "budget", city, stage="tag")
                 break
             if backends.get(chosen) is None and not dry_run:
                 chosen = "claude"
@@ -3828,7 +3880,8 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 report["calls"] += needed
                 continue
             report["calls"] += needed
-            log(f"{city}: [{len(report['planned'])}] {home.get('address')} ({reason}; {chosen}; {needed} calls) ...")
+            runlog.detail("photos.analyse", "OK", None, None, city, chosen, "start", listing=log_id(home["url"]),
+                          n=len(report["planned"]), calls=needed)
             try:
                 # held photos first (engine/photo_hold.py), the publisher only for photos not held
                 home_loader = hold.loader(city, home["url"], _not_held if capped else loader) if hold is not None else loader
@@ -3847,26 +3900,31 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 if record is None:
                     ledger_append(ledger_path, {"at": now.isoformat(), "backend": chosen, "calls": needed, "limitHit": True,
                                                 "resetsAt": exc.resets_at, "message": str(exc)[:200]}, now)
+                    # Codex: the rest of this run uses Claude; Claude: stop, the next run resumes from the cache
+                    runlog.event("photos.analyse", None, "ai", "usage_limit", city, chosen, "tag")
+                    ai_health.note("photos.analyse", city, ("ai", "usage_limit"))
                     if chosen == "codex":
-                        log(f"{city}: Codex reported a usage limit; the rest of this run uses Claude ({exc})")
                         backends["codex"] = None
                         continue
-                    report["stopped"] = f"usage limit: {exc}"
-                    log(f"{city}: Claude reported a usage limit; stopping, will resume from cache next run ({exc})")
+                    report["stopped"] = "usage limit"
                     break
             except BackendUnavailable as exc:
-                if chosen == "codex":
-                    log(f"{city}: Codex unavailable; the rest of this run uses Claude ({exc})")
+                runlog.event("photos.analyse", None, "ai", "unavailable", city, chosen, "tag")
+                ai_health.note("photos.analyse", city, ("ai", "unavailable"))
+                if chosen == "codex":   # the rest of this run uses Claude
                     if os.environ.get("GITHUB_ACTIONS"):
                         print("::notice::Codex login expired — reseed CODEX_AUTH_JSON", flush=True)
                     backends["codex"] = None
                     continue
-                report["stopped"] = f"unavailable: {exc}"
-                log(f"{city}: photo tagging unavailable: {exc}")
+                report["stopped"] = "unavailable"
                 break
             except (ValueError, OSError) as exc:
                 report["failed"] += 1
-                log(f"{city}: photo tagging skipped {home['url']}: {exc}")
+                kind, why = runlog.classify(exc, ai=True)
+                report["failedWhy"][runlog.code(kind, why)] += 1
+                runlog.event("photos.analyse", None, kind, why, city, chosen, "tag")
+                runlog.detail("photos.analyse", None, kind, why, city, chosen, "tag", listing=log_id(home["url"]))
+                ai_health.note("photos.analyse", city, (kind, why))   # a photo not loaded is not counted (data/...)
                 continue
             u = record["usage"]
             ledger_append(ledger_path, {"at": now.isoformat(), "backend": chosen, "calls": record["calls"],
@@ -3875,18 +3933,19 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                                         "usd": record.get("apiEquivalentUsd") or 0, "rateLimits": record.get("rateLimits") or {}},
                           now)
             if mode == "normal" and force_mode is None and chosen == "claude":
-                stored = record.get("rateLimits") or {}     # same two shapes decide_mode reads from the ledger
-                seen = {_window_name(k_): v for k_, v in stored.items() if _window_name(k_) and isinstance(v, dict)}
-                seen.update(rate_limit_windows(stored.values()))
+                seen = _ledger_windows(record)   # same two shapes decide_mode reads from the ledger
                 u5, u7 = _utilization(seen.get("five_hour", {})), _utilization(seen.get("seven_day", {}))
                 if (u5 or 0) >= SLOW_5H or (u7 or 0) >= SLOW_7D:
                     over = f"plan usage reached the slow-down mark mid-run: 5-hour {100 * (u5 or 0):.0f}%, weekly {100 * (u7 or 0):.0f}%"
             report["byBackend"][chosen] += 1
+            ai_health.note("photos.analyse", city)   # an answered tagging call (engine/ai_health.py)
             model_used = backend_model(active)
             record.update(key=cache_key(subject, model_used), photoListingUrl=subject["photoListingUrl"], model=model_used,
                           galleryCount=len(subject["photos"]), photosPerListing=k, facts=home_facts(home, city),
                           descriptionLabel=staging_label_text(text_of(home)) or "", promptVersion=PROMPT_VERSION, analysedAt=now.isoformat(),
                           signals=signal_names(text_signals(text_of(home))))
+            if subject.get("galleryFallback"):   # another site's gallery: its usual one's image host was closed
+                record["galleryFallback"] = True
             previous = stored_record(cache, home, by_key)
             if previous and record_valid(previous, subject) and needs_retag(previous):
                 record["retagAttempts"] = previous.get("retagAttempts", 0) + 1   # never re-tagged for this again
@@ -3897,8 +3956,6 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             report["crops"] += sum(1 for d in record["tags"]["defects"] if d.get("crop"))
             if record.get("withheld"):
                 report["withheld"].update(record["withheld"])
-                log(f"{city}:     {sum(record['withheld'].values())} findings withheld, not published: "
-                    + ", ".join(f"{n} {WITHHELD_REASONS.get(why, why)}" for why, n in sorted(record["withheld"].items())))
             report["usage"].update(record["usage"])
             report["apiEquivalentUsd"] += record.get("apiEquivalentUsd") or 0
             report["seconds"].append(record["seconds"])
@@ -3909,15 +3966,19 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                       "defects": [(d["type"], d["confidence"], bool(d.get("crop"))) for d in tags["defects"]],
                       "crops": sum(1 for d in tags["defects"] if d.get("crop")), "seconds": record["seconds"]}
             report["results"].append(result)
-            log(f"{city}:     done in {record['seconds']:.0f} s: {result_line(result)}")
+            runlog.event("photos.analyse", "OK", None, None, city, chosen, "tag", tagged=1, crops=result["crops"],
+                         seconds=round(record["seconds"]), withheld=sum((record.get("withheld") or {}).values()))
+            runlog.detail("photos.analyse", "OK", None, None, city, chosen, "tag", listing=log_id(home["url"]),
+                          seconds=round(record["seconds"]), findings=result["findings"], crops=result["crops"],
+                          condition=result["condition"])
             # the locate and compare passes' calls (compare: one call, plus one check call per DIFF_CHECK_PER_CALL
             # crop pairs) count against --max-calls like the tagging calls
             report["calls"] += record.get("locateCalls", 0) + record.get("compareCalls", 0)
             if late_limit is not None:
                 ledger_append(ledger_path, {"at": now.isoformat(), "backend": chosen, "calls": 0, "limitHit": True,
                                             "resetsAt": late_limit.resets_at, "message": str(late_limit)[:200]}, now)
-                report["stopped"] = f"usage limit: {late_limit}"
-                log(f"{city}: usage limit in the locate pass; stopping, will resume from cache next run ({late_limit})")
+                report["stopped"] = "usage limit"   # in the locate pass; the next run resumes from the cache
+                runlog.event("photos.analyse", None, "ai", "usage_limit", city, "claude", "locate")
                 break
 
     changed = False
@@ -3929,7 +3990,9 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         hold.expire(city, {h["url"]: h.get("date") for h in homes}, now, log)
     if not dry_run:
         history_path = cache_dir / "tag-history" / f"{city}.jsonl" if history else None
-        changed = apply_retention(cache, now.date(), crop_store, site_crops, history_path)
+        # "or changed": the crop backfill above (recut_small_crops) changed records too; losing that would leave the
+        # store naming crops that apply_retention has just deleted as unreferenced
+        changed = apply_retention(cache, now.date(), crop_store, site_crops, history_path) or changed
         changed = changed or bool(publishing.withheld_sources(city) and dropped)
 
     if capped and hold is not None and not dry_run and backend is not None:
@@ -3944,7 +4007,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 "inSnapshot": True, "signals": home_signals(home),
                 "description": desc.get(home["url"], {"words": 0}), "compare": areas.compare(home, city)}
         record = stored_record(cache, home, by_key)
-        subject = photo_subject(home)
+        subject = photo_subject(home, closed, record)
         # Stored tags are shown even when they were made from another reading of the home (another publisher's
         # gallery, or a home known here only from the listing seed); the tagging queue above re-tags a home whose
         # gallery here differs, and that replaces them.
@@ -4047,6 +4110,7 @@ def compare_listings(root, city, urls, backend, hold, *, cache_dir=None, listing
                   "photoUrls": photos} for _, h, s, _, photos in jobs]
         rep["fetch"] = hold.fetch(city, items, loader=(lambda u: download_image(u, pause=lambda _s: None)) if capped
                                   else loader, shrink=load_shrinker(), listing_limit=len(items), log=log, **caps)
+        log_report(city, rep["fetch"])   # the run log's per-host counts and reasons, as after --fetch-photos
     for key, home, subject, record, photos in jobs:
         if rep["calls"] + 2 > max_calls:
             rep["stopped"] = "run cap reached"
@@ -4054,14 +4118,14 @@ def compare_listings(root, city, urls, backend, hold, *, cache_dir=None, listing
         if hold is None or not hold.ready(city, home["url"], photos):
             rep["skipped"].append((home["url"], "photos not held (host refused, resting or not reached)"))
             continue
-        log(f"{city}: compare {home.get('address')} ({len(photos)} photos from the hold) ...")
+        log(f"{city}: compare listing {log_id(home.get('url') or home.get('address'))} ({len(photos)} photos from the hold) ...")
         try:
             calls, limit = compare_stored(record, subject, backend, hold.loader(city, home["url"], _not_held),
                                           crop_store, cropper)
         except UsageLimit as exc:
             calls, limit = 1, exc
         except (ValueError, OSError, BackendUnavailable) as exc:
-            rep["skipped"].append((home["url"], f"compare failed: {exc}"))
+            rep["skipped"].append((home["url"], f"compare failed: {runlog.code(*runlog.classify(exc, ai=True))}"))
             continue
         rep["calls"] += calls
         ledger_append(ledger_path, {"at": now.isoformat(), "backend": "claude", "kind": "compare", "calls": calls,
@@ -4075,8 +4139,8 @@ def compare_listings(root, city, urls, backend, hold, *, cache_dir=None, listing
             rep["listings"].append({"url": key, "address": home.get("address"), "calls": calls,
                                     "differences": len(record.get("photoDifferences") or [])})
         else:
-            rep["stopped"] = f"usage limit: {limit}"
-            log(f"{city}: usage limit; stopping ({limit})")
+            rep["stopped"] = "usage limit"
+            runlog.event("photos.analyse", None, "ai", "usage_limit", city, "claude", "compare")
             break
     return rep
 
@@ -4095,6 +4159,11 @@ def write_store(path, results, not_read=None):
     if not_read is None:
         not_read = (_read_json(path) or {}).get("notRead") or {}
     _write(path, {"version": 1, "results": results, **({"notRead": not_read} if not_read else {})})
+
+
+def log_id(url):
+    """A short stable code for a listing in the public run log, in place of its address or link."""
+    return hashlib.sha256(str(url).encode()).hexdigest()[:8]
 
 
 def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
@@ -4129,9 +4198,6 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
                         help="auto: slow down near the usage thresholds (default); normal or slow to force")
     parser.add_argument("--max-minutes", type=float, default=0, help="stop starting new listings after this many minutes (0 = no clock)")
     parser.add_argument("--slow-limit", type=int, default=SLOW_LIMIT, help=f"listings per run in slow mode ({SLOW_LIMIT})")
-    parser.add_argument("--budget-5h-usd", type=float, default=BUDGET_5H_USD,
-                        help="ledger stand-in for the 5-hour limit, in the CLI's API-equivalent dollars")
-    parser.add_argument("--budget-7d-usd", type=float, default=BUDGET_7D_USD, help="ledger stand-in for the weekly limit")
     parser.add_argument("--claude-output", choices=["stream-json", "json"], default="stream-json",
                         help="stream-json also reads rate-limit events when the CLI emits them (default)")
     parser.add_argument("--codex-share", type=float, default=None,
@@ -4193,10 +4259,11 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
             _, plan = analyse_city(args.output, city, dry_run=True, model=args.model, limit=fetch_limit + 400,
                                    max_calls=10 ** 6, k=args.k, per_call=args.per_call, cache_dir=args.cache_dir,
                                    listings_root=args.listings, cards=load_cards(args.cards) if args.cards else None,
-                                   slow_limit=args.slow_limit, budget_5h=args.budget_5h_usd, budget_7d=args.budget_7d_usd,
-                                   force_mode=None if args.mode == "auto" else args.mode, log=lambda *_: None)
-            if plan["mode"] == "stop":
-                print(f"{city}: photo tagging is cooling down ({plan['modeReason']}); fetching anyway for the next run")
+                                   slow_limit=args.slow_limit,
+                                   force_mode=None if args.mode == "auto" else args.mode, log=lambda *_: None,
+                                   closed_hosts=set(hold.closed_host_codes()))
+            if plan["mode"] == "stop":   # the tagger rests (its usage budget); photos are fetched for the next run
+                runlog.event("photos.analyse", "SKIPPED", "limit", "budget", city, stage="plan")
             caps = (dict(strict_robots=True, host_gap=CAPPED_HOST_GAP, host_jitter=CAPPED_HOST_JITTER,
                          host_cap=args.capped_host_cap or None) if capped else {})
             got = hold.fetch(city, plan["planned"],
@@ -4204,20 +4271,17 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
                              loader=(lambda u: download_image(u, pause=lambda _s: None)) if capped else download_image,
                              shrink=load_shrinker(), listing_limit=fetch_limit, byte_budget=int(args.photo_fetch_mb * 1e6),
                              log=lambda m: print(m, flush=True), **caps)
-            if capped:
-                print(f"{city}: refusals {got.get('refusals') or 'none'}", flush=True)
-                print(f"{city}: photo requests by host {got['hostRequests'] or 'none'}; robots.txt requests "
-                      f"{got['robotsRequests']}; hosts left alone for their robots.txt {got['robotsRefused'] or 'none'}; "
-                      f"hosts at the per-run cap {got['capReached'] or 'none'}", flush=True)
-                print(f"{city}: hosts not read now {hold.closed_hosts() or 'none'}", flush=True)
             homes = load_listings(args.listings or args.output, city)
             expired = hold.expire(city, {h["url"]: h.get("date") for h in homes})
             st = hold.status()
-            print(f"{city}: photo hold fetched {got['photos']} photos ({got['bytes'] / 1e6:.1f} MB) for "
-                  f"{got['listings']} queued listings ({got.get('unreachable', 0)} more passed over: every missing "
-                  f"photo on a host cooling down or without a usable robots.txt); {got['ready']} ready, {got['failures']} failures, "
-                  f"hosts stopped {got['stoppedHosts'] or 'none'}, {expired} expired; hold now {st['listings']} listings, "
-                  f"{st['bytes'] / 1e6:.1f} MB", flush=True)
+            # every place: the listings' outcomes and one line per image host with the reasons photos were not
+            # fetched (run-log lines: counts, host names and codes only; the log is public)
+            runlog.event("photos.fetch", "OK", place=city, stage="hold", failures=got["failures"], expired=expired,
+                         heldListings=st["listings"], heldMb=round(st["bytes"] / 1e6, 1))
+            # hosts.json is shared by every place: only this place's image hosts are reported under its name
+            here = {urlsplit(u).netloc for it in plan["planned"] for u in it["photoUrls"]}
+            log_report(city, got, {h: v for h, v in hold.closed_host_codes().items() if h in here})
+        runlog.summary()
         return 0
     if args.locate_points:
         if not 1 <= args.locate_workers <= 32:
@@ -4247,10 +4311,10 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
         print(f"{args.city}: photo fetch: {f.get('photos', 0)} photos, requests by host {f.get('hostRequests') or 'none'}, "
               f"robots.txt requests {f.get('robotsRequests', 0)}, refusals {f.get('refusals') or 'none'}, "
               f"hosts stopped {f.get('stoppedHosts') or 'none'}, robots refused {f.get('robotsRefused') or 'none'}")
-        for x in r["listings"]:
-            print(f"  {x['address']}: {x['differences']} differences, {x['calls']} calls")
+        for x in r["listings"]:   # never an address or a link in the log
+            print(f"  listing {log_id(x.get('url') or x['address'])}: {x['differences']} differences, {x['calls']} calls")
         for url, why in r["skipped"]:
-            print(f"  skipped {url}: {why}")
+            print(f"  skipped listing {log_id(url)}: {why}")
         print(f"{args.city}: {r['calls']} calls" + (f"; stopped: {r['stopped']}" if r["stopped"] else ""))
         return 0
     if args.compare_report:
@@ -4289,31 +4353,42 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
         print(f"{args.city}: no photo tagging here; writing text signals only.")
     backend = None if (args.no_photos or args.dry_run) else make_backend(model=args.model, effort=args.effort,
                                                                          output=args.claude_output)
+    ai_health.reset()   # this run's tagging calls only (engine/ai_health.py; saved below, also on a crash)
+    tagging = backend is not None   # kept: `backend` is set to None after an "unavailable" stop, the health is saved
     for city in cities:
         if not (args.output / city).is_dir():
             print(f"{city}: no data directory, skipped")
             continue
-        doc, report = analyse_city(args.output, city, backend=backend if city in PHOTO_CITIES else None,
-                                   model=args.model, limit=args.limit, max_calls=args.max_calls, k=args.k,
-                                   per_call=args.per_call, cache_dir=args.cache_dir, history=args.tag_history,
-                                   dry_run=args.dry_run, urls=args.url, crop_confidence=args.crop_confidence,
-                                   log=lambda message: print(message, flush=True), codex=codex, codex_share=share,
-                                   listings_root=args.listings, cards=load_cards(args.cards) if args.cards else None,
-                                   slow_limit=args.slow_limit, budget_5h=args.budget_5h_usd, budget_7d=args.budget_7d_usd,
-                                   force_mode=None if args.mode == "auto" else args.mode, max_minutes=args.max_minutes,
-                                   hold=hold if city in PHOTO_CITIES and not args.no_photos else None)
+        try:
+            doc, report = analyse_city(args.output, city, backend=backend if city in PHOTO_CITIES else None,
+                                       model=args.model, limit=args.limit, max_calls=args.max_calls, k=args.k,
+                                       per_call=args.per_call, cache_dir=args.cache_dir, history=args.tag_history,
+                                       dry_run=args.dry_run, urls=args.url, crop_confidence=args.crop_confidence,
+                                       log=lambda message: print(message, flush=True), codex=codex, codex_share=share,
+                                       listings_root=args.listings, cards=load_cards(args.cards) if args.cards else None,
+                                       slow_limit=args.slow_limit,
+                                       force_mode=None if args.mode == "auto" else args.mode, max_minutes=args.max_minutes,
+                                       hold=hold if city in PHOTO_CITIES and not args.no_photos else None)
+        except Exception as exc:
+            if backend is not None and city in PHOTO_CITIES:   # our own fault while tagging: counted, then raised
+                ai_health.note("photos.analyse", city, ("internal", type(exc).__name__), ai_health.where_of(exc))
+            if tagging:
+                ai_health.save(cache_dir)
+            raise
         s = doc["summary"]
         line = (f"{city}: {s['listings']} listings, {s['withDescription']} with descriptions, "
                 f"{s['photoTagged']} photo-tagged; signals {s['signals'] or 'none'}")
         if args.dry_run and city in PHOTO_CITIES:
             line += (f"; mode {report['mode']} ({report['modeReason']}); would photo-tag {len(report['planned'])} "
                      f"listings in {report['calls']} calls, in this order:")
-            line += "".join(f"\n  {i}. {p['address']} ({p['date']}, ${p['price'] or 0:,.0f}, {p['photos']} photos, "
+            line += "".join(f"\n  {i}. listing {log_id(p['url'])} ({p['date']}, ${p['price'] or 0:,.0f}, {p['photos']} photos, "
                             f"{p['calls']} calls, {p['backend']}): {p['reason']}" for i, p in enumerate(report["planned"], 1))
         elif report["calls"]:
             u, secs = report["usage"], report["seconds"]
             line += (f"; mode {report['mode']} ({report['modeReason']}); this run {report['tagged']} tagged "
-                     f"({dict(report['byBackend'])}; {report['crops']} defect crops), {report['failed']} skipped, "
+                     f"({dict(report['byBackend'])}; {report['crops']} defect crops), {report['failed']} skipped"
+                     + (" (" + ", ".join(f"{why} {n}" for why, n in sorted(report["failedWhy"].items())) + ")"
+                        if report["failed"] else "") + ", "
                      f"{report['calls']} calls, "
                      f"tokens in {u.get('input_tokens', 0)} (cache write {u.get('cache_creation_input_tokens', 0)}, "
                      f"read {u.get('cache_read_input_tokens', 0)}) out {u.get('output_tokens', 0)}, "
@@ -4329,17 +4404,20 @@ def main(argv=None, make_backend=ClaudeCLI, make_codex=CodexCLI):
         if report["stopped"]:
             line += f"; stopped: {report['stopped']}"
         print(line, flush=True)
-        for r in report["results"]:
-            print(f"  {result_line(r)}", flush=True)
+        runlog.flush()   # this place's run-log lines (per-listing lines only with REALIST_LOG_DETAIL=1)
         if report["stopped"] and report["stopped"].startswith("unavailable"):
             backend = None
+    if tagging:
+        ai_health.save(cache_dir)   # the tagging calls' health between runs (engine/ai_health.py): counts and codes
     if args.dry_run:
         print("dry run: nothing written")
     else:
         from . import listing_cards   # the New listings page's cards carry these tags and crops
         listing_cards.refresh(args.output, cities)
+    runlog.summary()
     return 0
 
 
 if __name__ == "__main__":
+    runlog.begin()
     sys.exit(main())

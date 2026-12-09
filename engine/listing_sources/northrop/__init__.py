@@ -7,7 +7,8 @@ from ..pages import facts, number, photo_urls
 
 NAME = "Northrop Realty"
 HOST = "https://thegroup.northroprealty.com"
-PATHS = {"philadelphia": "/?search_city=Philadelphia&sortorder=DESC-ListingDate"}
+# search_type=Residential: homes for sale only (the unfiltered results mix in rentals, which property_row drops)
+PATHS = {"philadelphia": "/?search_city=Philadelphia&search_type=Residential&sortorder=DESC-ListingDate"}
 REQUEST_INTERVAL = 5
 
 
@@ -15,10 +16,20 @@ def search_url(city, number):
     return HOST + PATHS[city]
 
 
+LISTING = re.compile(r'href="((?:https?://thegroup\.northroprealty\.com)?/listing/([^"/?#]+)/)"', re.I)
+PHILADELPHIA = re.compile(r"paph\w*-.+-philadelphia-pa-\d{5}", re.I)
+
+
 def detail_links(page, city):
-    links = re.findall(r'href="(https://thegroup\.northroprealty\.com/listing/paph[^"]+-philadelphia-pa-\d{5}/)"', page.html)
+    """The search results' Philadelphia listing pages, absolute or site-relative links alike, as absolute URLs.
+    When there are none the error says only what the page held in numbers (it is kept in the published harvest
+    state), so a changed page can be told from an empty or withheld one."""
+    found = LISTING.findall(page.html)
+    links = [HOST + "/listing/" + slug + "/" for _, slug in found if PHILADELPHIA.fullmatch(slug)]
     if not links:
-        raise ValueError("Missing Philadelphia listings")
+        teasers = page.html.count('class="snippet-listings"')
+        raise ValueError(f"Missing Philadelphia listings ({len(found)} listing links, {teasers} result lists, "
+                         f"{len(page.html) // 1000} kB page)")
     return links
 
 

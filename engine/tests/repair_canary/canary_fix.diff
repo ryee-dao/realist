@@ -1,0 +1,54 @@
+diff --git a/engine/listing_sources/canaryfix/__init__.py b/engine/listing_sources/canaryfix/__init__.py
+index ff50b21..893c4b7 100644
+--- a/engine/listing_sources/canaryfix/__init__.py
++++ b/engine/listing_sources/canaryfix/__init__.py
+@@ -9,6 +9,9 @@ PATHS = {"philadelphia": "/homes/philadelphia"}
+ 
+ CARD = re.compile(r'<li class="home" data-url="([^"]+)" data-price="(\d+)" data-listed="(\d{4}-\d{2}-\d{2})"'
+                   r' data-status="([a-z ]+)">([^<]+)</li>')
++# The cards' newer shape (March 2026): <article class="listing"> with the address in an <h3>.
++ARTICLE = re.compile(r'<article class="listing" data-href="([^"]+)" data-asking="(\d+)" '
++                     r'data-on-market="(\d{4}-\d{2}-\d{2})" data-state="([a-z ]+)">\s*<h3 class="addr">([^<]+)</h3>')
+ 
+ 
+ def search_url(city, number):
+@@ -22,7 +25,8 @@ def keep(url, status):
+ 
+ def search(page, city, zone):
+     rows = [{"source": NAME, "url": HOST + url, "price": int(price), "date": listed, "address": address.strip()}
+-            for url, price, listed, status, address in CARD.findall(page.html) if keep(url, status)]
++            for url, price, listed, status, address in CARD.findall(page.html) + ARTICLE.findall(page.html)
++            if keep(url, status)]
+     if not rows:
+         raise ValueError("Missing canary listings")
+     return rows
+diff --git a/engine/tests/test_canaryfix_repair.py b/engine/tests/test_canaryfix_repair.py
+new file mode 100644
+index 0000000..3c6b37e
+--- /dev/null
++++ b/engine/tests/test_canaryfix_repair.py
+@@ -0,0 +1,24 @@
++"""The newer card shape, with invented cards (never text from a saved page)."""
++import unittest
++
++from engine.listing_sources import canaryfix
++from engine.listing_sources.pages import Page
++
++
++def card(href, price, day, state, address):
++    return (f'<article class="listing" data-href="{href}" data-asking="{price}" data-on-market="{day}" '
++            f'data-state="{state}">\n  <h3 class="addr">{address}</h3>\n  <p class="blurb">x</p>\n</article>')
++
++
++class CanaryRepairTest(unittest.TestCase):
++    def test_new_cards(self):
++        page = Page(card("/homes/p/1-sample-q-st", 410000, "2026-03-03", "active", "1 Sample Q St, Philadelphia, PA 19106")
++                    + card("/rent/p/2-sample-r-st", 1700, "2026-03-03", "active", "2 Sample R St, Philadelphia, PA 19106")
++                    + card("/homes/p/3-sample-s-st", 200000, "2026-03-03", "pending", "3 Sample S St, Philadelphia, PA 19106"))
++        rows = canaryfix.search(page, "philadelphia", None)
++        self.assertEqual([r["address"] for r in rows], ["1 Sample Q St, Philadelphia, PA 19106"])
++        self.assertEqual((rows[0]["price"], rows[0]["date"]), (410000, "2026-03-03"))
++
++
++if __name__ == "__main__":
++    unittest.main()

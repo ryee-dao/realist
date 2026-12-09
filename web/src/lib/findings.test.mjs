@@ -67,4 +67,17 @@ const { pairedOnly } = await import('./findings.ts')
 assert.deepEqual(pairedOnly(pairs).map((p) => p.text), [pairs[0].text, pairs[1].text])
 assert.equal(lessClearCount(pairedOnly([{ text: 'Same room shown empty and furnished', confidence: 0.5, lowConfidence: true }])), 0)
 for (const p of pairs) assert.doesNotMatch(p.text, conclusion)
+
+// 6. the listing's own staging label reads as the listing's statement, for new card files and for those built before
+const { isPhotoLabelNote, photoLabelNote, listingLabel, LABEL_NOTE_PREFIX } = await import('./findings.ts')
+const oldNote = { text: 'Photos virtually staged (labelled)', kind: 'photo' }
+const newNote = { text: 'Listing says: digitally altered', kind: 'photo' }
+assert.equal(isPhotoLabelNote(oldNote), true)
+assert.equal(isPhotoLabelNote(newNote), true)
+assert.equal(isPhotoLabelNote({ text: 'Not shown in photos: kitchen', kind: 'photo' }), false)
+assert.equal(isPhotoLabelNote({ text: 'Listing says: as-is', kind: 'text' }), false)   // a description tag, not this
+assert.equal(photoLabelNote(oldNote.text), 'Listing says: virtually staged')
+assert.equal(photoLabelNote(newNote.text), newNote.text)
+assert.equal(listingLabel('Digitally Altered'), 'Listing label: “Digitally Altered”')
+assert.ok(photoLabelNote(oldNote.text).startsWith(LABEL_NOTE_PREFIX))
 console.log('findings tests passed')

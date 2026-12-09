@@ -1,0 +1,28 @@
+"""Canary reader for the reader repair job's self-check: an invented site (canary.invalid), never read, never in
+PROVIDERS. The canary copies it into a scratch checkout as engine/listing_sources/canaryfix/__init__.py, where it
+breaks on the hand-made page (the site "changed" its cards from <li class="home"> to <article class="listing">)."""
+import re
+
+NAME = "Canary Homes"
+HOST = "https://canary.invalid"
+PATHS = {"philadelphia": "/homes/philadelphia"}
+
+CARD = re.compile(r'<li class="home" data-url="([^"]+)" data-price="(\d+)" data-listed="(\d{4}-\d{2}-\d{2})"'
+                  r' data-status="([a-z ]+)">([^<]+)</li>')
+
+
+def search_url(city, number):
+    return HOST + PATHS[city] if number == 1 else None
+
+
+def keep(url, status):
+    """Active homes for sale only: no rentals, nothing coming soon or pending."""
+    return status == "active" and not url.startswith("/rent/")
+
+
+def search(page, city, zone):
+    rows = [{"source": NAME, "url": HOST + url, "price": int(price), "date": listed, "address": address.strip()}
+            for url, price, listed, status, address in CARD.findall(page.html) if keep(url, status)]
+    if not rows:
+        raise ValueError("Missing canary listings")
+    return rows

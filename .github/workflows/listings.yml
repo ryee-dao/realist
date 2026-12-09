@@ -24,7 +24,8 @@ jobs:
     # to 20 property pages 8-12 s apart (about 4-5 minutes a place).
     # The backfill (below) adds at most 60 pages a run in Philadelphia and 15 each in Chicago and NYC (browser, about
     # 5-15 s a page with the reader's own gap: up to 15 minutes for Philadelphia, about 4 each for the other two) and 10
-    # in each Bay Area place (3-12 s apart: about 2 minutes a place), so up to about 27 more minutes.
+    # in each Bay Area place (3-12 s apart: about 2 minutes a place), so up to about 27 more minutes. A slowed site
+    # opens fewer pages at a longer gap, so it never takes longer than that.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
@@ -65,6 +66,27 @@ jobs:
           else
             echo "No listing-seed/ on the data branch."
           fi
+      # Harvest stations (engine/station.py): the owner's machine (`home`) is the primary reader of every for-sale site
+      # and delivers its results, encrypted with REALIST_CACHE_KEY, to stations/home/ on the data branch; this
+      # workflow is the standby. Every part not taken in before is opened: newer snapshots, backfill pages, cool-downs
+      # and per-site records (cool-downs even from a stale drop). While home delivered within STALE_HOURS (10) this run
+      # leaves alone, per place, the sites home reads there (resting ones too: no stepping in after a refusal); when
+      # home is stale, or its drop cannot be opened, this run reads every site as before, except Movoto
+      # (STANDBY_NEVER: it refuses GitHub's runners). GitHub's own cool-downs reach home through stations/github/
+      # (the Data pipeline). A failure here only means no station is taken in, so nothing is skipped.
+      - name: Take in the other stations' results
+        continue-on-error: true
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: |
+          rm -f harvested-listings/stations-absorbed.json
+          mkdir -p "$RUNNER_TEMP/stations-data"
+          if git fetch --quiet --depth 1 origin data 2>/dev/null && git cat-file -e FETCH_HEAD:stations 2>/dev/null; then
+            git archive FETCH_HEAD stations | tar -x -C "$RUNNER_TEMP/stations-data"
+            python -m engine.station absorb --stations "$RUNNER_TEMP/stations-data/stations" --output harvested-listings
+          else
+            echo "No stations/ on the data branch; every site is read here."
+          fi
       # For-sale listing history (engine/listing_watch.py), OFF unless the repository variable REALIST_LISTING_WATCH is
       # "on". The watch directory rides in the sealed cache; the encrypted vault on the data branch fills in whatever
       # the cache lacks (after eviction, or segments other writers added). The Data pipeline seals new segments into the
@@ -93,10 +115,14 @@ jobs:
       # existing readers, newest first, each home rotating through its sites (fewest recent refusals first; in
       # Philadelphia also an EveryHome link built from the address) until it is filled, one request at a time at the
       # reader's usual pace. Philadelphia first: at most 60 pages a run there, 15 each in Chicago and NYC, 10 in each
-      # Bay Area place (its local sites only); at most half of a place's budget per site. A refusal ends that site for
-      # the run with the usual cool-down; each link is tried at most twice, a day apart. Every run here reads for sale
+      # Bay Area place (its local sites only); at most half of a place's budget per site, and at most 2 a run in each
+      # place for the three Bay Area brokerages together (one platform, one rate limit). A refusal ends that site (its
+      # platform) for the run and slows its backfill only (BACKFILL_PACE in engine/live_listings.py): a quarter of its
+      # pages at twice the gap and no backfill for a day after a first refusal, a tenth at three times for 3 days after
+      # a second, one page a run at four times for a week after more; three clean runs earn one step back. The search
+      # reading keeps its own cool-downs. Each link is tried at most twice, a day apart. Every run here reads for sale
       # (no --store), so at 3 scheduled runs a day that is at most 90 extra pages a day per site in Philadelphia, 24
-      # in Chicago and in NYC (8 a run), and 15 in each Bay Area place.
+      # in Chicago and in NYC (8 a run), 15 for MLSListings and 6 for the brokerage platform in each Bay Area place.
       - id: listings
         name: Refresh listings and galleries
         continue-on-error: true
@@ -105,7 +131,7 @@ jobs:
           REALIST_LISTING_HEADLESS: "0"
           WATCH_ARGS: ${{ steps.watchvault.outcome == 'success' && '--watch harvested-listings/watch' || '' }}
           BACKFILL: philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10
-        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings --backfill "$BACKFILL" $WATCH_ARGS
+        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings --backfill "$BACKFILL" --station github $WATCH_ARGS
       - name: Summarize the hosted scout
         if: always()
         run: |
@@ -122,7 +148,19 @@ jobs:
               print(f"| {city} | {snapshot.get('source', '—')} | {status} | {len(rows)} | "
                     f"{sum(bool(r.get('photos')) for r in rows)} | {sum(bool(r.get('description')) for r in rows)} |")
           PYTHON
-      # No downloadable artifact: in a public repository anyone signed in could download publishers' full text.
+      # The run log's report (engine/runlog.py, README "Run log"): per component, place and site the counts and reason
+      # codes only (no link, no address, no page or description text), so a person or an AI can read one small file
+      # instead of the whole log. Kept 5 days.
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: run-report
+          path: ${{ runner.temp }}/run-report.json
+          retention-days: 5
+          if-no-files-found: ignore
+      # No downloadable artifact of the harvest itself: in a public repository anyone signed in could download
+      # publishers' full text. (The run report above holds counts and codes only.)
       - name: Seal the listings cache
         if: always()
         env:

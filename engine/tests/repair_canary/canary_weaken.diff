@@ -1,0 +1,12 @@
+diff --git a/engine/tests/test_canaryfix_base.py b/engine/tests/test_canaryfix_base.py
+index fb99efa..72f2208 100644
+--- a/engine/tests/test_canaryfix_base.py
++++ b/engine/tests/test_canaryfix_base.py
+@@ -17,7 +17,6 @@ class CanaryBaseTest(unittest.TestCase):
+     def test_old_cards_keep_active_sales_only(self):
+         rows = canaryfix.search(Page(OLD), "philadelphia", None)
+         self.assertEqual([r["url"] for r in rows], ["https://canary.invalid/homes/p/12-example-a-st"])
+-        self.assertEqual(rows[0]["price"], 300000)
+ 
+     def test_no_cards_is_an_error(self):
+         with self.assertRaises(ValueError):

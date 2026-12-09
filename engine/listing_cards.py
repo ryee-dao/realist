@@ -60,13 +60,21 @@ from . import last_sales
 from . import listing_summary
 from . import listings_intake
 from . import photo_condition
+from . import runlog
 
 # The photo-adjusted figure stays off the cards for now. It passed its blind test narrowly (and not without the homes
 # under $100k), most of its shift is the fit's level and price slope rather than the photos, and its own range is
 # untested. Turn on only after a pre-registered test on fresh homes.
 SHOW_PHOTO_ESTIMATE = False
-from .listing_analysis import AreaIndex, _publishable, infer_type, normalize_address
+from .listing_analysis import AreaIndex, _publishable, infer_type, normalize_address, staging_label_text
 from .schema import MULTI, ROLL_PRICE, SINGLE
+
+
+def _why(exc):
+    """An exception for the public log: its class and the run log's code (engine/runlog.py), never its message,
+    which can quote a request URL, an address or a server's answer."""
+    return f"{type(exc).__name__}, {runlog.code(*runlog.classify(exc))}"
+
 
 CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
 # Places with no per-home city records yet (no price model): their listings are placed and pinned from the recorded
@@ -427,7 +435,7 @@ class AddressRecords:
         except Exception as exc:   # noqa: BLE001  the cards never depend on this lookup
             self.log(f"{self.city}: property records by address not looked up for "
                      f"{max(len(locs) - self.fetched, 0) or 'some'} listings "
-                     f"({type(exc).__name__}: {str(exc)[:120]}); they keep the area comparison")
+                     f"({_why(exc)}); they keep the area comparison")
             asked = asked or self._asked
         if (self.fetched or asked) and self.path:
             try:
@@ -436,7 +444,7 @@ class AddressRecords:
                                                 "(engine/listing_cards.py AddressRecords); refreshed after "
                                                 f"{ADDRESS_REFRESH_DAYS} days", "addresses": self.entries})
             except OSError as exc:
-                self.log(f"{self.city}: address lookups not cached ({exc})")
+                self.log(f"{self.city}: address lookups not cached ({_why(exc)})")
         for street, e in self.entries.items():
             for p in e["parcels"]:
                 if not isinstance(p, dict) or not p.get("p"):
@@ -720,10 +728,6 @@ def rating_held(predictor, rating):
     return x.get("held") if (x.get("n") or 0) >= 50 else None
 
 
-def _baths_level(n):
-    return "3+" if n >= 3 else str(n)
-
-
 def record_vs_listing(facts, features, home_type):
     """The listing's own beds, baths, size and type against the city record the estimate is built from. Returns
     {"listing": {...}, "record": {...}, "differ": [fields]}; "differ" is empty when they agree (or cannot be compared).
@@ -998,8 +1002,11 @@ def photo_summary(photo):
                                                     (f.get("points") or []) + [None] * 99)]
     editing = photo.get("editing") or {}
     if editing.get("labelled"):
-        minus.append({"text": "Photos virtually staged (labelled)", "kind": "photo",
-                      "why": f"Labelled by the publisher: “{editing['labelled'][0].get('text', '')}”"})
+        # the listing's own label, worded as the listing's statement: the site never itself says a photo is staged
+        # or edited (web/src/lib/findings.ts reads this and the older "Photos virtually staged (labelled)")
+        label = str(editing["labelled"][0].get("text") or "").strip()
+        minus.append({"text": f"Listing says: {staging_label_text(label) or 'photos labelled'}", "kind": "photo",
+                      "why": f"Listing label: “{label}”"})
     missing = (photo.get("coverage") or {}).get("missing") or []
     if missing:
         minus.append({"text": f"Not shown in photos: {', '.join(missing)}", "kind": "photo",
@@ -1763,7 +1770,7 @@ def _condos(store, city, log):
     try:
         return condo_rule.Condos.from_store(store, city)
     except Exception as exc:   # noqa: BLE001  condos then simply get no estimate
-        log(f"{city}: condo data not read ({type(exc).__name__}: {exc}); condos get no estimate")
+        log(f"{city}: condo data not read ({_why(exc)}); condos get no estimate")
         return None
 
 
@@ -1947,7 +1954,7 @@ def refresh(root, cities=CITY_IDS, store_dir="store", log=print):
         try:
             publish(root, city, store, log=log, client=client, sales_client=sales_client)
         except Exception as exc:   # noqa: BLE001  the cards are a derived view; the next run rebuilds them
-            log(f"{city}: listing cards not rebuilt ({type(exc).__name__}: {exc})")
+            log(f"{city}: listing cards not rebuilt ({_why(exc)})")
 
 
 def main(argv=None):

@@ -1,8 +1,9 @@
 name: Schedule watchdog
 
 # GitHub skips or delays scheduled runs without notice. This checks, many times a day, that the listings harvest,
-# the photo tagging and the daily data pipeline each ran for their latest slot, and starts any that were skipped or
-# that failed (.github/scripts/watchdog.py: 30 minutes' grace, at most 3 runs per slot).
+# the photo tagging, the daily data pipeline and the reader repair job's daily canary each ran for their latest slot,
+# and starts any that were skipped or that failed (.github/scripts/watchdog.py: 30 minutes' grace, at most 3 runs per
+# slot; after 3 failed runs of a slot it fails itself with an ::error::).
 # It is itself on a timer, so it has several chances an hour and also runs whenever one of the three finishes.
 on:
   schedule:

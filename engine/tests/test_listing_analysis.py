@@ -600,6 +600,66 @@ class MagickAndSourceTests(unittest.TestCase):
             la.PHOTO_DISABLED_SOURCES.clear()
             la.PHOTO_DISABLED_SOURCES.update(old)
 
+    @staticmethod
+    def two_gallery_home():
+        """Gallery A (the usual choice, 10 photos on a.img.test) and gallery B (8 photos on b.img.test)."""
+        a = [f"https://a.img.test/p{i}.jpg" for i in range(10)]
+        b = [f"https://b.img.test/p{i}.jpg" for i in range(8)]
+        return {"url": "https://site-a.test/h", "source": "Site A", "address": "9 Main St Philadelphia, PA 19123",
+                "date": "2026-11-23", "price": 300000, "description": "Bright home.", "photos": a,
+                "sources": [{"source": "Site A", "url": "https://site-a.test/h", "photos": a},
+                            {"source": "Site B", "url": "https://site-b.test/h", "photos": b},
+                            {"source": "Site C", "url": "https://site-c.test/h",
+                             "photos": [f"https://a.img.test/c{i}.jpg" for i in range(12)]}]}
+
+    def test_gallery_on_an_open_host_is_preferred_and_credited(self):
+        home = self.two_gallery_home()
+        # both open: the usual choice, unchanged
+        self.assertEqual(la.photo_gallery(home, {"other.test"})[1:], ("Site A", "https://site-a.test/h"))
+        self.assertNotIn("galleryFallback", la.photo_subject(home, {"other.test"}))
+        # A's host refused or resting: B, the largest gallery on an open host (C is bigger but on A's host)
+        photos, source, url = la.photo_gallery(home, {"a.img.test"})
+        self.assertEqual((len(photos), source, url), (8, "Site B", "https://site-b.test/h"))
+        subject = la.photo_subject(home, {"a.img.test"})
+        self.assertEqual((subject["source"], subject["photoListingUrl"], subject["galleryFallback"]),
+                         ("Site B", "https://site-b.test/h", True))
+        self.assertTrue(all("b.img.test" in u for u in subject["photos"]))   # the closed host is never in the plan
+        # every gallery closed: the usual choice, passed over by the hold with its reason as before
+        self.assertEqual(la.photo_gallery(home, {"a.img.test", "b.img.test"})[1], "Site A")
+        self.assertNotIn("galleryFallback", la.photo_subject(home, {"a.img.test", "b.img.test"}))
+        # a record made from B keeps B after A's host reopens (no second tagging); its card credit is Site B
+        record = {"key": la.cache_key(subject, la.DEFAULT_MODEL), "model": la.DEFAULT_MODEL,
+                  "promptVersion": la.PROMPT_VERSION, "galleryFallback": True, "source": "Site B",
+                  "photoListingUrl": "https://site-b.test/h"}
+        again = la.photo_subject(home, set(), record)
+        self.assertEqual((again["source"], len(again["photos"])), ("Site B", 8))
+        self.assertTrue(la.record_valid(record, again))
+        self.assertEqual(la._compact_photo(dict(record, tags={}, positions=[]), "philadelphia", Path("/nonexistent"),
+                                           {}, 8, "")["credit"], "Site B")
+        self.assertEqual(la.photo_subject(home, set(), dict(record, galleryFallback=None))["source"], "Site A")
+
+    def test_tagging_plan_and_not_read_follow_the_open_gallery(self):
+        home = self.two_gallery_home()
+        until = (NOW + timedelta(days=5)).isoformat()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_city(root, "philadelphia", [home])
+            hold = la.PhotoHold(root / "hold")
+            (root / "hold").mkdir()
+            (root / "hold" / "hosts.json").write_text(json.dumps({"a.img.test": {"robotsUnreadableUntil": until}}))
+            _, plan = la.analyse_city(root, "philadelphia", dry_run=True, now=NOW, log=lambda *_: None,
+                                      closed_hosts=set(hold.closed_host_codes(NOW)))
+            self.assertEqual([(p["source"], {la.urlsplit(u).netloc for u in p["photoUrls"]}) for p in plan["planned"]],
+                             [("Site B", {"b.img.test"})])
+            self.assertEqual(la.capped_not_read({}, [home], "san-francisco", hold, 24, NOW), {})
+            # only refused hosts: the home is not read, for the same reason as before
+            (root / "hold" / "hosts.json").write_text(json.dumps({"a.img.test": {"robotsUnreadableUntil": until},
+                                                                  "b.img.test": {"robotsUnreadableUntil": until}}))
+            self.assertEqual(la.capped_not_read({}, [home], "san-francisco", hold, 24, NOW), {home["url"]: "robots"})
+            _, plan = la.analyse_city(root, "philadelphia", dry_run=True, now=NOW, log=lambda *_: None,
+                                      closed_hosts=set(hold.closed_host_codes(NOW)))
+            self.assertEqual([p["source"] for p in plan["planned"]], ["Site A"])
+
     def test_publisher_types_and_coordinates(self):
         self.assertEqual(la.infer_type({"type": "Interior Row/Townhouse"}, "philadelphia"), "Single family")
         self.assertEqual(la.infer_type({"type": "Multi Family"}, "philadelphia"), "Multi-family")
@@ -655,7 +715,7 @@ class PriorityTests(unittest.TestCase):
             first = FakeBackend([ok(good_tags(4))])
             doc, report = run(first)
             self.assertEqual([r["url"] for r in report["results"]], ["https://a.test/old"])
-            self.assertIn("water_stain_ceiling 0.90", la.result_line(report["results"][0]))
+            self.assertIn(("water_stain_ceiling", 0.9), [(t, c) for t, c, _ in report["results"][0]["defects"]])
             again = FakeBackend([ok(good_tags(4))])
             run(again)
             self.assertEqual(len(again.prompts), 1)  # requested listings are re-tagged even when cached
@@ -675,7 +735,8 @@ class PriorityTests(unittest.TestCase):
             with redirect_stdout(buf):
                 la.main(["--city", "philadelphia", "--dry-run", "--output", tmp])
             out = buf.getvalue()
-            self.assertIn("1. 1 Main St Philadelphia, PA 19123", out)
+            self.assertRegex(out, r"1\. listing [0-9a-f]{8} \(")   # a code: never an address in the log
+            self.assertNotIn("Main St", out)
             self.assertIn("text: needs_work, as_is", out)
             with self.assertRaises(SystemExit):
                 with redirect_stdout(io.StringIO()), unittest.mock.patch("sys.stderr", io.StringIO()):
@@ -1042,25 +1103,54 @@ class LedgerAndModeTests(unittest.TestCase):
                 la.ledger_append(path, e, NOW)
             self.assertEqual(len(la.ledger_read(path, NOW)), 5)        # the 9-day-old entry is dropped
 
-    def test_mode_switching_on_estimate(self):
+    def test_no_dollar_stand_in(self):
+        """Spend alone never slows the tagger: only the CLI's own plan-usage readings do (2026-12-08: a $10 stand-in
+        put every run in slow mode while the CLI said weekly use was 6-53%)."""
         self.assertEqual(la.decide_mode([], NOW)[0], "normal")
-        self.assertEqual(la.decide_mode([entry(1, 0.55)], NOW, budget_5h=1.0)[0], "normal")
-        mode, why = la.decide_mode([entry(1, 0.61)], NOW, budget_5h=1.0)
-        self.assertEqual(mode, "slow")
-        self.assertIn("estimate of this tagger's own usage", why)
-        week = [entry(24 * d, 1.6) for d in range(1, 6)]                    # $8 of $10 over the week
-        self.assertEqual(la.decide_mode(week, NOW, budget_7d=10.0)[0], "slow")
-        self.assertEqual(la.decide_mode([entry(1, 0.9, "codex")], NOW, budget_5h=1.0)[0], "normal")  # Claude budget only
+        week = [entry(24 * d, 12.0) for d in range(1, 6)]                    # $60 "spent" this week, no reading
+        mode, why = la.decide_mode(week, NOW)
+        self.assertEqual(mode, "normal")
+        self.assertIn("no usable plan usage reading", why)
+
+    def test_fresh_reading_under_the_mark_is_normal(self):
+        fresh = entry(0.2, 51.0, rateLimits={"five_hour": {"utilization": 0.12}, "seven_day": {"utilization": 0.53}})
+        mode, why = la.decide_mode([fresh], NOW)
+        self.assertEqual(mode, "normal")
+        self.assertIn("5-hour 12%, weekly 53%", why)
 
     def test_reported_plan_usage_wins(self):
         low = entry(1, 0.9, rateLimits={"five_hour": {"utilization": 0.3}, "seven_day": {"utilization": 0.2}})
-        self.assertEqual(la.decide_mode([low], NOW, budget_5h=1.0)[0], "normal")   # real numbers override the estimate
+        self.assertEqual(la.decide_mode([low], NOW)[0], "normal")
         high = entry(1, 0.0, rateLimits={"five_hour": {"utilization": 0.65}})
         mode, why = la.decide_mode([high], NOW)
         self.assertEqual(mode, "slow")
         self.assertIn("reported by the CLI", why)
         week = entry(1, 0.0, rateLimits={"seven_day": {"used_percentage": 76}})
         self.assertEqual(la.decide_mode([week], NOW)[0], "slow")
+        self.assertEqual(la.decide_mode([entry(1, 0.0, "codex", rateLimits={"seven_day": {"utilization": 0.9}})],
+                                        NOW)[0], "normal")                  # Claude readings only
+
+    def test_stale_reading_falls_back_to_the_last_known(self):
+        later = int((NOW + timedelta(days=3)).timestamp())
+        # 20 hours old, nothing newer: the weekly figure is still used, the 5-hour one is not (its window is over)
+        old = entry(20, 0.0, rateLimits={"five_hour": {"utilization": 0.9}, "seven_day": {"utilization": 0.53,
+                                                                                         "resetsAt": later}})
+        mode, why = la.decide_mode([old, entry(1, 0.4)], NOW)               # a newer entry without a reading
+        self.assertEqual(mode, "normal")
+        self.assertIn("weekly 53%", why)
+        self.assertNotIn("5-hour", why)
+        self.assertIn("last reading 20 h ago", why)
+        high = entry(30, 0.0, rateLimits={"seven_day": {"utilization": 0.8, "resetsAt": later}})
+        self.assertEqual(la.decide_mode([high], NOW)[0], "slow")            # a high weekly reading still counts
+        # the newest reading wins over an older one
+        newer = entry(2, 0.0, rateLimits={"seven_day": {"utilization": 0.4}})
+        self.assertEqual(la.decide_mode([high, newer], NOW)[0], "normal")
+        # too old, or its week has reset since: not used
+        self.assertEqual(la.decide_mode([entry(50, 0.0, rateLimits={"seven_day": {"utilization": 0.8}})], NOW)[0],
+                         "normal")
+        gone = int((NOW - timedelta(hours=1)).timestamp())
+        reset = entry(10, 0.0, rateLimits={"seven_day": {"utilization": 0.8, "resetsAt": gone}})
+        self.assertEqual(la.decide_mode([reset], NOW)[0], "normal")
 
     def test_cool_down(self):
         hit = entry(2, limitHit=True, resetsAt=None)
@@ -1089,9 +1179,10 @@ class LedgerAndModeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write_city(root, "philadelphia", rows)
-            la.ledger_append(root / "analysis" / "usage-ledger.jsonl", entry(1, 0.8), NOW)
+            la.ledger_append(root / "analysis" / "usage-ledger.jsonl",
+                             entry(1, 0.8, rateLimits={"five_hour": {"utilization": 0.7}}), NOW)
             doc, report = la.analyse_city(root, "philadelphia", dry_run=True, cards=cards, slow_limit=2, now=NOW,
-                                          budget_5h=1.0, log=lambda *_: None)
+                                          log=lambda *_: None)
             self.assertEqual(report["mode"], "slow")
             self.assertEqual([p["url"][-3:] for p in report["planned"]], ["old", "new"])
             self.assertEqual(report["stopped"], "run cap reached")
@@ -1409,6 +1500,31 @@ class MarkAndBackfillTests(unittest.TestCase):
             self.assertEqual(la.recut_small_crops(cache, rows, "philadelphia", Path(tmp), cut, None, loader,
                                                   log=lambda *_: None), 0)  # taken down: never re-created
 
+    def test_backfilled_crops_are_saved_when_nothing_is_tagged(self):
+        # a run that tags nothing but backfills a crop must write the store: otherwise the next run reads the old
+        # record while the retention pass has already treated the new crop as the one in use
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            row = {"url": "https://a.test/b", "address": "1 Main St Philadelphia, PA 19123", "date": "2026-11-23",
+                   "price": 200000, "photos": [f"https://img.test/b{i}.jpg" for i in range(4)]}
+            write_city(root, "philadelphia", [row])
+            box = {"x": 0.3, "y": 0.3, "w": 0.3, "h": 0.3}
+            record = {"url": row["url"], "date": row["date"], "model": la.DEFAULT_MODEL, "positions": [0, 1, 2, 3],
+                      "promptVersion": la.PROMPT_VERSION, "key": la.cache_key(la.photo_subject(row), la.DEFAULT_MODEL),
+                      "tags": good_tags(4, defects=[dict(defect("peeling_paint", 1, 0.9, box), gallery_position=1)])}
+            store = root / "analysis" / "philadelphia.json"
+            store.parent.mkdir(parents=True)
+            store.write_text(json.dumps({"version": 1, "results": {row["url"]: record}}))
+            backend = FakeBackend([])
+            _, report = la.analyse_city(root, "philadelphia", backend=backend, loader=lambda u: (png(100, 80), "png"),
+                                        cropper=lambda path, b: b"\xff\xd8\xff" + repr(b).encode(),
+                                        now=datetime(2026, 11, 24, tzinfo=timezone.utc), log=lambda *_: None)
+            self.assertEqual((report["tagged"], backend.prompts), (0, []))
+            self.assertEqual(report["recut"], 1)
+            saved = json.loads(store.read_text())["results"][row["url"]]["tags"]["defects"][0]
+            self.assertTrue(la.crop_name_ok(saved.get("crop")))
+            self.assertTrue((root / "analysis" / "crops" / "philadelphia" / saved["crop"]).is_file())
+
     def test_cards_carry_caption_low_and_marks(self):
         from engine import listing_cards as lc
         self.assertEqual(lc.finding_caption({"type": "missing_kitchen_or_bath_fixtures", "item": "faucet"}), "Faucet missing")
@@ -1486,7 +1602,17 @@ class MarkAndBackfillTests(unittest.TestCase):
         card, minus = lc.photo_summary(photo)
         self.assertEqual((card["findings"], card["clearFindings"], card["inconsistencies"], card["allLow"]), (0, 0, 0, False))
         self.assertNotIn("possiblyEdited", card)
-        self.assertIn("Photos virtually staged (labelled)", [m["text"] for m in minus])    # the seller's own label stays
+        # the seller's own label stays, worded as the listing's statement, never as the site's own judgement
+        note = next(m for m in minus if m["text"].startswith("Listing says: "))
+        self.assertEqual((note["text"], note["kind"]), ("Listing says: virtually staged", "photo"))
+        self.assertEqual(note["why"], "Listing label: “virtually staged”")
+        digital = dict(photo, editing={"labelled": [{"text": "Digitally Altered"}]})
+        self.assertEqual([(m["text"], m["why"]) for m in lc.photo_summary(digital)[1] if m["kind"] == "photo"],
+                         [("Listing says: digitally altered", "Listing label: “Digitally Altered”")])
+        other = dict(photo, editing={"labelled": [{"text": "Artist rendering"}]})
+        self.assertIn("Listing says: photos labelled", [m["text"] for m in lc.photo_summary(other)[1]])
+        for m in minus + lc.photo_summary(digital)[1]:
+            self.assertFalse(m["text"].lower().startswith(("photos virtually", "virtually staged", "staged")), m)
         self.assertFalse(any(k in json.dumps(odd).lower() for k in ("ai_generated", "virtually_staged", "kind")))
 
 
@@ -1551,8 +1677,9 @@ class ItemAndRepairTests(unittest.TestCase):
 
 class RateLimitShapeTests(unittest.TestCase):
     def test_unified_windows_from_the_first_real_run(self):
-        info = {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0, "resetsAt": 1},
-                                                        "seven_day": {"utilization": 0.49, "resetsAt": 2}}}
+        later = int((NOW + timedelta(days=2)).timestamp())
+        info = {"status": "allowed", "unifiedWindows": {"five_hour": {"utilization": 0, "resetsAt": later},
+                                                        "seven_day": {"utilization": 0.49, "resetsAt": later}}}
         windows = la.rate_limit_windows([info])
         self.assertEqual((windows["five_hour"]["utilization"], windows["seven_day"]["utilization"]), (0, 0.49))
         self.assertEqual(set(la.rate_limit_windows([{"rate_limit_type": "five_hour", "utilization": 0.7}])), {"five_hour"})
@@ -1560,7 +1687,7 @@ class RateLimitShapeTests(unittest.TestCase):
         self.assertEqual(listed["seven_day"]["utilization"], 0.6)
         # as the first run stored it in the ledger (keyed "unknown"), the real figures still decide, not the estimate
         stored = entry(1, 0.95, rateLimits={"unknown": info})
-        mode, why = la.decide_mode([stored], NOW, budget_5h=1.0)
+        mode, why = la.decide_mode([stored], NOW)
         self.assertEqual(mode, "normal")
         self.assertIn("weekly 49%", why)
         high = entry(1, 0.0, rateLimits={"unknown": dict(info, unifiedWindows={"seven_day": {"utilization": 0.76}})})
@@ -1788,7 +1915,11 @@ class LocateTests(unittest.TestCase):
             self.assertIn("4 crops asked", buf.getvalue())
             self.assertIn("4 points found", buf.getvalue())
             self.assertFalse(backend.prompts)                            # no tagging call
-            with redirect_stdout(io.StringIO()):
+            from engine import listing_cards
+            refresh = listing_cards.refresh
+            # the cards from this test's own folder only: not the checkout's store/ (slow, and not this test's data)
+            with redirect_stdout(io.StringIO()), unittest.mock.patch.object(
+                    listing_cards, "refresh", lambda root, cities: refresh(root, cities, store_dir=None)):
                 la.main(["--city", "philadelphia", "--output", tmp, "--no-photos"], make_backend=lambda **k: backend)
             tags = json.loads(Path(root, "philadelphia", "listing-tags.json").read_text())
             findings = tags["listings"][0]["photo"]["findings"]
@@ -1836,6 +1967,27 @@ class CLITests(unittest.TestCase):
             la.ClaudeCLI(run=fake(auth), binary="python3").tag("x", ".")
         with self.assertRaises(la.BackendUnavailable):
             la.ClaudeCLI(binary="definitely-not-installed-claude").tag("x", ".")
+
+    def test_health_is_saved_after_an_unavailable_stop(self):
+        # answered calls, then the CLI became unavailable (the run drops its backend): the answered calls still
+        # count, so an old failing streak is cleared (engine/ai_health.py)
+        from engine import ai_health
+
+        def fake_city(root, city, **kw):
+            for _ in range(3):
+                ai_health.note("photos.analyse", city)
+            ai_health.note("photos.analyse", city, ("ai", "unavailable"))
+            return ({"summary": {"listings": 0, "withDescription": 0, "photoTagged": 0, "signals": {}}},
+                    {"calls": 0, "stopped": "unavailable", "planned": []})
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "philadelphia").mkdir()
+            health = Path(tmp, "analysis", ai_health.FILE)
+            ai_health.write(health, {"version": 1, "components": {"photos.analyse:philadelphia": {
+                "streak": 2, "code": "ai/unreadable_answer"}}})
+            with unittest.mock.patch.object(la, "analyse_city", fake_city), \
+                    unittest.mock.patch("engine.listing_cards.refresh"), redirect_stdout(io.StringIO()):
+                la.main(["--city", "philadelphia", "--output", tmp], make_backend=lambda **k: FakeBackend([]))
+            self.assertEqual(json.loads(health.read_text())["components"], {})
 
     def test_main_text_only_and_city_message(self):
         with tempfile.TemporaryDirectory() as tmp:

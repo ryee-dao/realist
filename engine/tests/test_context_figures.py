@@ -147,6 +147,21 @@ class CrimeHarvestTests(unittest.TestCase):
         c = cells["40.700,-73.900"]
         self.assertEqual((c["violent_cur"], c["property_cur"], c["change_cur"], c["change_prev"]), ("3", "2", "5", "5"))
 
+    def test_a_future_incident_date_does_not_move_the_windows(self):
+        # one record dated next year (a typo) must not slide the 12-month windows past the data
+        class Client:
+            stats = {"requests": 0}
+
+            def get_json(self, url, params):
+                q = params.get("$query") or params.get("q")
+                return [{"d": "2027-03-15T00:00:00"}] if "max(" in q else []
+
+        with tempfile.TemporaryDirectory() as d:
+            state = {}
+            ctx = Context(client=Client(), store=Store(d), state=state, since="", full=False, today=dt.date(2026, 11, 26))
+            context.harvest_crime(ctx, "chicago", {"fetched": 0, "kept": 0, "rejected": {}})
+        self.assertEqual(state["crime_through"], "2026-10")          # the last complete month before today
+
     def test_property_kinds_are_kept_beside_the_total(self):
         class Client:
             stats = {"requests": 0}

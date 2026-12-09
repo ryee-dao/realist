@@ -7,6 +7,7 @@ home's size, type and assessed value attached.
 """
 import datetime as dt
 from collections import Counter
+from zoneinfo import ZoneInfo
 
 from ..http import sql_int
 from ..schema import CONDO, MULTI, SINGLE, title
@@ -45,6 +46,21 @@ CONDO_REASON = "condo (the city's records do not identify condo sales consistent
 TAIL_DAYS = 45     # deeds are recorded up to several weeks after the sale
 
 
+CITY_TZ = ZoneInfo("America/New_York")
+
+
+def local_day(value):
+    """The day, in Philadelphia, of a timestamp from either city file. The API gives UTC instants: a deed filed in the
+    evening ("2019-02-01T00:23:18Z") belongs to the day before (31 January), so its first ten characters would date
+    it a day late (8% of 2025's deeds, 128 of them in the next month). A bare date is kept as it is."""
+    text = str(value or "")
+    try:
+        moment = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text[:10]
+    return moment.astimezone(CITY_TZ).date().isoformat() if moment.tzinfo else text[:10]
+
+
 def sale_id(document):
     """Both city files carry the recorded deed's document number, so it identifies a sale in either."""
     return f"doc-{document}" if document else ""
@@ -52,7 +68,8 @@ def sale_id(document):
 
 def normalize(norm, row):
     unit = f" #{row['unit_num']}" if row.get("unit_num") else ""
-    norm.peek(date=row.get("display_date"), price=row.get("price"), address=title(row.get("street_address")) + unit,
+    day = local_day(row.get("display_date"))
+    norm.peek(date=day, price=row.get("price"), address=title(row.get("street_address")) + unit,
               kind=title(row.get("cat")) or "No property record")
     if not row.get("cat"):
         return norm.reject("no matching property record")
@@ -65,7 +82,7 @@ def normalize(norm, row):
     if row.get("unit_num"):
         address += f" #{row['unit_num']}"
     return norm.sale(
-        id=sale_id(row.get("doc")), date=row.get("display_date"), price=row.get("price"),
+        id=sale_id(row.get("doc")), date=day, price=row.get("price"),
         type=kind, address=address, zip=row.get("zip"),
         sqft=row.get("sqft"), year_built=row.get("yb"), beds=row.get("beds"),
         lat=row.get("lat"), lon=row.get("lon"), assessed=row.get("mv"),
@@ -112,14 +129,14 @@ FORCED_SQL = "select distinct document_id doc from rtt_summary where document_ty
 
 
 def normalize_record(norm, row, shared=()):
-    norm.peek(date=row.get("sale_date"), price=row.get("sale_price"), address=title(row.get("location")), kind=title(row.get("cat")))
+    date = local_day(row.get("sale_date"))
+    norm.peek(date=date, price=row.get("sale_price"), address=title(row.get("location")), kind=title(row.get("cat")))
     if not row.get("doc"):
         return norm.reject("no deed reference")
     if row["doc"] in shared:
         return norm.reject("deed covers several properties")
     if classify(row) == CONDO:
         return norm.reject(CONDO_REASON)
-    date = str(row.get("sale_date") or "")[:10]
     address = title(row.get("location"))
     if row.get("unit") and "#" not in address:
         address += f" #{row['unit']}"
@@ -142,7 +159,9 @@ def harvest_property_records(ctx, multi=frozenset(), docs=frozenset(), sold=None
     """The newest sales, from each home's property record.
 
     The property file runs weeks ahead of the deeds file, so it fills the gap after the newest recorded deeds.
-    When the deeds file catches up, the same sale arrives with the same document number and replaces it.
+    When the deeds file holds the same document, this pass runs second and its date and price win. That is on
+    purpose: the property file corrects the deeds' wrong-year dates and doubled or $0 prices (checked December 2026
+    on 109,415 shared documents: about 1 in 700 differ, and the property file is the plausible one about 2 to 1).
     """
     run = SourceRun(ctx, "philadelphia", "Newest sales from property records", "opa_properties_public")
     last, pulled = 0, []
@@ -160,7 +179,7 @@ def harvest_property_records(ctx, multi=frozenset(), docs=frozenset(), sold=None
     shared |= multi                                          # ...including deeds the deeds file already flagged
     for row in pulled:
         # the same sale is occasionally filed under a different document number in the two files
-        day = str(row.get("sale_date") or "")[:10]
+        day = local_day(row.get("sale_date"))
         run.norm.peek(date=day, price=row.get("sale_price"), address=title(row.get("location")), kind=title(row.get("cat")))
         if str(row.get("doc")) not in docs and any(_days_apart(day, d) <= 45 for d in (sold or {}).get(row.get("parcel_number") or "", [])):
             run.norm.reject("already in the deeds file under another document")

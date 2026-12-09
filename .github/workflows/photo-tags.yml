@@ -8,7 +8,7 @@ name: Photo tags
 # ledger and tag history live under listing-analysis/ on the `data` branch, next to the harvest store; the daily
 # Data pipeline publishes listing-tags.json and the crops with the site.
 #
-# After tagging, every place's new descriptions get a short fact list and a card summary (engine/listing_summary.py,
+# Before tagging, every place's new descriptions get a short fact list and a card summary (engine/listing_summary.py,
 # Sonnet, 20 listings a call), stored as listing-analysis/summaries/<city>.json next to the photo tags: facts and
 # summaries only, never the description or the words that back a fact. Each run works through the whole waiting
 # backlog, newest first, up to 15 calls (about 300 listings) and 40 minutes; the daily need is about 4 calls.
@@ -84,8 +84,9 @@ jobs:
     # 2 x 7 minutes of photo fetching (8 listings of up to 24 photos, so at most 192 photos a place, 1-1.5 s apart,
     # one request at a time, one place after the other) and 2 x 15 minutes of tagging. Only a backlog fills the 192;
     # an ordinary run fetches a few listings in a minute or two.
-    # +45 for the listing summaries (at most 15 calls, about 30-60 seconds each on Sonnet; no new call after 40 minutes).
-    # A manual catch-up may ask for more summary minutes; 350 leaves room for it (GitHub's own limit is 360).
+    # +45 for the listing summaries, which run first (at most 15 calls, about 30-60 seconds each on Sonnet; no new call
+    # after 40 minutes, so at most about 45). A manual catch-up may ask for more summary minutes; 350 leaves room for it
+    # (GitHub's own limit is 360): keep summary_minutes under about 190 so the tagging after it still fits.
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 350 || 195 }}
     permissions:
       contents: write     # push listing-analysis/ to the data branch
@@ -123,11 +124,15 @@ jobs:
         with:
           node-version: 22
 
+      # Exact versions, so a new CLI release cannot change the output the tagger and the summaries parse in the middle
+      # of the night. Claude Code's version is in .github/claude-code-version (read by reader-repair.yml too); to bump
+      # it, see README "Listing tags". Codex and Pillow are pinned here only (Pillow 13.0.0 and Claude Code 2.1.337:
+      # what the last successful runs installed, 2026-12-08; Codex 0.175.0: npm's current release that day).
       - name: Install Claude Code, Pillow (crops) and, if configured, Codex
         run: |
-          npm install -g @anthropic-ai/claude-code@latest
-          pip install pillow || echo "::warning::Pillow not installed; ImageMagick is used for crops if present"
-          if [ "$CODEX_MODE" != "none" ]; then npm install -g @openai/codex@latest; fi
+          npm install -g "@anthropic-ai/claude-code@$(tr -d '[:space:]' < .github/claude-code-version)"
+          pip install pillow==13.0.0 || echo "::warning::Pillow not installed; ImageMagick is used for crops if present"
+          if [ "$CODEX_MODE" != "none" ]; then npm install -g @openai/codex@0.175.0; fi
           claude --version
 
       - id: listings
@@ -167,6 +172,31 @@ jobs:
             done
             test -s "harvested-listings/$city/listings.json" || echo "::warning::No merged $city listings in the cache"
           done
+
+      # Fact lists and card summaries from the listing descriptions (engine/listing_summary.py), every place:
+      # Philadelphia, Chicago and NYC share the calls first (call by call, newest listings first in each); San Francisco
+      # and Alameda County get calls only when those three have nothing waiting. Each run works through the waiting
+      # backlog in calls of 20 listings, the second pass (summaries rewritten from facts) taking turns: at most 15 calls
+      # (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
+      # descriptions); this workflow runs every hour on its timer plus after each of the 3 daily harvests, so a
+      # backlog clears within a run or two. A usage limit stops it cleanly (the tagger's usage ledger is shared) and the
+      # next run resumes. The log line per place shows the backlog: waiting, done, left.
+      # FIRST, before any photo work: every card needs a summary and they are cheap, so a new home's card text no longer
+      # waits behind up to 75 + 30 minutes of tagging. Nothing here reads what the photo steps write (and they read
+      # nothing of this): the two share only the usage ledger in store/listing-analysis, where each call stores the
+      # CLI's plan-usage reading, so the tagger starts from a reading minutes old (listing_analysis.decide_mode), and a
+      # usage limit hit here stops the tagging calls too (photos are still fetched for the next run). This step never
+      # fails the job (|| echo below), so the photo steps always run, and the store is saved at the end (if: always()).
+      - name: Summarise listing descriptions
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
+          SUMMARY_MINUTES: ${{ inputs.summary_minutes || '40' }}
+        run: |
+          case "$SUMMARY_CALLS$SUMMARY_MINUTES" in *[!0-9]*) echo "::error::summary_calls and summary_minutes must be whole numbers"; exit 1;; esac
+          python -m engine.listing_summary --output photo-data --listings harvested-listings \
+            --cache-dir store/listing-analysis --run-calls "$SUMMARY_CALLS" --max-calls "$SUMMARY_CALLS" --max-minutes "$SUMMARY_MINUTES" \
+            || echo "::warning::Listing summaries failed; the next run resumes"
 
       # Seed the ChatGPT-plan login into a private CODEX_HOME (only if the file is absent), without echoing it.
       - name: Prepare the Codex login
@@ -244,25 +274,6 @@ jobs:
               --codex-share 0 --photo-hold-max-gb 0.6 || echo "::warning::Photo tagging failed for $city"
           done
 
-      # Fact lists and card summaries from the listing descriptions (engine/listing_summary.py), every place:
-      # Philadelphia, Chicago and NYC share the calls first (call by call, newest listings first in each); San Francisco
-      # and Alameda County get calls only when those three have nothing waiting. Each run works through the waiting
-      # backlog in calls of 20 listings, the second pass (summaries rewritten from facts) taking turns: at most 15 calls
-      # (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
-      # descriptions); this workflow runs every hour on its timer plus after each of the 3 daily harvests, so a
-      # backlog clears within a run or two. A usage limit stops it cleanly (the tagger's usage ledger is shared) and the
-      # next run resumes. The log line per place shows the backlog: waiting, done, left.
-      - name: Summarise listing descriptions
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
-          SUMMARY_MINUTES: ${{ inputs.summary_minutes || '40' }}
-        run: |
-          case "$SUMMARY_CALLS$SUMMARY_MINUTES" in *[!0-9]*) echo "::error::summary_calls and summary_minutes must be whole numbers"; exit 1;; esac
-          python -m engine.listing_summary --output photo-data --listings harvested-listings \
-            --cache-dir store/listing-analysis --run-calls "$SUMMARY_CALLS" --max-calls "$SUMMARY_CALLS" --max-minutes "$SUMMARY_MINUTES" \
-            || echo "::warning::Listing summaries failed; the next run resumes"
-
       # Codex can refresh its tokens in any run; the refreshed file must replace the secret or the next run breaks.
       - name: Save a refreshed Codex login back to its secret
         if: always() && needs.check.outputs.codex == 'file'
@@ -307,6 +318,17 @@ jobs:
           gh cache list --repo "$GITHUB_REPOSITORY" --key photo-hold-v --json id,key --jq '.[] | select(.key != "photo-hold-v2-${{ github.run_id }}") | .id' \
             | while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || true; done
 
+      # The run log's report (engine/runlog.py, README "Run log"): per component, place and site the counts and reason
+      # codes only (no link, no address, no page or description text), so a person or an AI can read one small file
+      # instead of the whole log. Kept 5 days.
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: run-report
+          path: ${{ runner.temp }}/run-report.json
+          retention-days: 5
+          if-no-files-found: ignore
       - name: Check that no held photo reaches the data branch
         if: always()
         run: |

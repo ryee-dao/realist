@@ -362,7 +362,8 @@ def harvest_crime(ctx, city, report):
     """Incidents per grid cell: the latest 12 months and the 12 before (rates, map), and, for a city whose latest
     months are still filling in (`lag`), all counted offences in the two 12-month windows the 1-year change uses."""
     spec = CRIME[city]
-    latest = _max_date(ctx.client, spec)
+    # one mis-keyed future date would otherwise slide both windows past the data: rates read low, trends read "down"
+    latest = min(str(_max_date(ctx.client, spec))[:10], ctx.today.isoformat())
     win = windows(latest)
     lag = spec.get("lag", 0)
     blank = dict.fromkeys(CRIME_COLUMNS, 0)

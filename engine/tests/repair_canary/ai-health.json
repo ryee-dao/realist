@@ -1,0 +1,8 @@
+{
+ "version": 1,
+ "components": {
+  "photos.analyse:philadelphia": {"streak": 3, "code": "ai/no_structured_answer", "since": "2026-03-10T09:41:00+00:00", "updatedAt": "2026-03-10T11:41:00+00:00", "calls": 6, "failed": 6, "where": null},
+  "photos.analyse:alameda": {"streak": 1, "code": "ai/no_structured_answer", "since": "2026-03-10T11:41:00+00:00", "updatedAt": "2026-03-10T11:41:00+00:00", "calls": 3, "failed": 3, "where": null},
+  "summary:-": {"streak": 5, "code": "ai/usage_limit", "since": "2026-03-10T07:41:00+00:00", "updatedAt": "2026-03-10T11:41:00+00:00", "calls": 4, "failed": 4, "where": null}
+ }
+}

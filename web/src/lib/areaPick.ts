@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 // encodeURIComponent, as the site's ?area= links do, and the keys are joined with a plain comma.
 
 /** The raw (still encoded) value of a parameter in the hash query, or null. */
-export function rawHashParam(name: string): string | null {
-  const q = window.location.hash.split('?')[1] ?? ''
+export function rawHashParam(name: string, hash = window.location.hash): string | null {
+  const q = hash.split('?')[1] ?? ''
   for (const part of q.split('&')) {
     const i = part.indexOf('=')
     if ((i < 0 ? part : part.slice(0, i)) === name) return i < 0 ? '' : part.slice(i + 1)

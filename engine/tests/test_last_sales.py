@@ -239,10 +239,13 @@ class CacheTests(unittest.TestCase):
             class Down:
                 def get_json(self, *a, **k):
                     from engine.http import FetchError
-                    raise FetchError("phl.carto.com returned 403: refused")
+                    raise FetchError("phl.carto.com returned 400: where location in ('1214 S 21ST ST')")
             idx = ls.LastSales(store, "philadelphia", Down(), TODAY, logs.append).prepare(
                 [{"address": "1214 S 21st St Philadelphia, PA 19146"}])
             self.assertTrue(idx.failed and logs)
+            # the public log gets the error's class and code, never its message (it can quote the asked addresses)
+            self.assertNotIn("21ST", " ".join(logs) + idx.failed)
+            self.assertIn("FetchError", logs[0])
             self.assertFalse(Path(tmp, "_lookups", "philadelphia_last_sales.json").exists())
 
 

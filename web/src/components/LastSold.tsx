@@ -60,7 +60,7 @@ export function transferText(t: Transfer, cityId = ''): Text & { label: string; 
 
 /** The line under the asking price: a small caps label and its value, or null. A value with a tip is dotted-underlined. */
 export function LastSoldBadge({ c, cityId }: { c: Card; cityId: string }) {
-  if (c.lastSale) return <span className="lc-sold"><span className="lc-sold-k">Last sold</span><b className="lc-sold-v">{usd(c.lastSale.price)}</b> · {monthYear(c.lastSale.date)}</span>
+  if (c.lastSale) return <span className="lc-sold"><span className="lc-sold-k">Last sold</span><b className="lc-sold-v">{usd(c.lastSale.price)}</b> <span className="lc-sold-d">· {monthYear(c.lastSale.date)}</span></span>
   if (c.lastTransfer) {
     const t = transferText(c.lastTransfer, cityId)
     return <span className="lc-sold is-transfer"><span className="lc-sold-k">{t.label}</span>

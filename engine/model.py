@@ -1137,9 +1137,11 @@ def write_city(store, city, rows, out_dir, through=None, log=print, area_names=N
     if condo:
         result["condo"] = condo
     os.makedirs(os.path.join(out_dir, city), exist_ok=True)
-    for path, obj in zip(paths, (result, residuals, predictor)):
+    # serialised before any file is opened, and NaN refused (as analytics._dump): a failure keeps all three old files
+    texts = [json.dumps({"city": city, **obj}, separators=(",", ":"), allow_nan=False) for obj in (result, residuals, predictor)]
+    for path, text in zip(paths, texts):
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"city": city, **obj}, f, separators=(",", ":"))
+            f.write(text)
     publish_photo_effects(city, out_dir)
     log(f"  model: {result['modelled']:,} sales, {result['seconds']}s")
     return result

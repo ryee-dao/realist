@@ -489,6 +489,21 @@ class City(unittest.TestCase):
         ledger = (self.cache / "usage-ledger.jsonl").read_text().splitlines()
         self.assertEqual(json.loads(ledger[0])["task"], "summary")
 
+    def test_the_plan_usage_reading_goes_to_the_ledger_for_the_tagger(self):
+        class Reporting(FakeBackend):
+            def summarise(self, message):
+                out = super().summarise(message)
+                out["rate_limits"] = [{"status": "allowed", "unifiedWindows": {
+                    "five_hour": {"utilization": 0.12}, "seven_day": {"utilization": 0.53}}}]
+                return out
+        self.run_city(Reporting(facts_from_text))
+        from engine import listing_analysis as la
+        entries = la.ledger_read(self.cache / "usage-ledger.jsonl", NOW)
+        self.assertEqual(entries[0]["rateLimits"]["seven_day"]["utilization"], 0.53)
+        mode, why = la.decide_mode(entries, NOW)                 # what the tagger, run next, decides from it
+        self.assertEqual(mode, "normal")
+        self.assertIn("weekly 53%", why)
+
     def test_asked_once_and_again_only_when_the_text_changes(self):
         self.run_city(FakeBackend(facts_from_text))
         be = FakeBackend(facts_from_text)

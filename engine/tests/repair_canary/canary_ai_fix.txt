@@ -1,0 +1,11 @@
+
+
+# The canary's hand-made fix (appended by `python3 -m engine.repair.job canary` in a scratch copy, never here): the
+# command now names the structured answer "canary_structured_answer"; read it there too.
+_canary_structured_before = structured
+
+
+def structured(out, default=MISSING):
+    if isinstance(out, dict) and STRUCTURED_KEY not in out and "canary_structured_answer" in out:
+        return out["canary_structured_answer"]
+    return _canary_structured_before(out, default)

@@ -3,7 +3,7 @@ import { InfoTip } from './InfoTip'
 import { CSSProperties, useState } from 'react'
 import { usdCompact } from '../lib/format'
 import { dataPath } from '../lib/safeUrl'
-import { clearCount, ODD_MSG } from '../lib/findings'
+import { clearCount, isPhotoLabelNote, ODD_MSG, photoLabelNote } from '../lib/findings'
 import { placeTip } from './bits'
 import { cardTags, DescTag, LISTING_SAYS } from './listingTags'
 
@@ -158,7 +158,8 @@ export function checks(c: Card): Check[] {
   if (n) out.push({ key: 'defects', text: seenCount(n) })
   const miss = c.minus.find((x) => x.kind === 'photo' && x.text.startsWith(NOT_SHOWN))
   if (miss) out.push({ key: 'missing', text: miss.text })
-  if ([...c.minus, ...c.plus].some((x) => x.kind === 'photo' && x.text.startsWith('Photos virtually staged'))) out.push({ key: 'staged', text: 'Photos virtually staged' })
+  const label = [...c.minus, ...c.plus].find(isPhotoLabelNote)   // the listing's own staging label (old or new card words)
+  if (label) out.push({ key: 'staged', text: photoLabelNote(label.text) })
   for (const t of cardTags(c)) if (t.tone === 'minus') out.push({ key: t.signal, text: `${LISTING_SAYS}: ${t.label}`, tag: t })
   return out
 }

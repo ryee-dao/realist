@@ -187,11 +187,14 @@ def main(argv=None):
     problems = check_public(args.check, cities, args.all)
     for p in problems:
         print(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
-    if problems:
-        return 1
-    print(f"publish switch: nothing from a withheld source under {', '.join(args.check)}")
-    return 0
+    from .. import runlog
+    runlog.event("publish", None, *(("data", "guard") if problems else (None, None)), stage="sources",
+                 problems=len(problems), folders=len(args.check))
+    runlog.summary()
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    from .. import runlog
+    runlog.begin()
     sys.exit(main())

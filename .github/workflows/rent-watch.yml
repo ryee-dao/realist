@@ -146,6 +146,16 @@ jobs:
             if [ "$attempt" = 3 ]; then echo "::error::Could not push the listing watch"; exit 1; fi
             sleep $((attempt * 10))
           done
+      # The run log's report (engine/runlog.py, README "Run log"): counts and reason codes per source CODE only (never
+      # a source's name, a link or any text), so a person or an AI can read one small file instead of the whole log.
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: run-report
+          path: ${{ runner.temp }}/run-report.json
+          retention-days: 5
+          if-no-files-found: ignore
       # Last, once everything above is saved: a red run when the read itself failed or a rental source NEWLY went
       # down since the previous run (one coded annotation each, engine/source_status.py). A source still down from an
       # earlier run is a warning only. Nothing is held back by it; the next run reads as usual.

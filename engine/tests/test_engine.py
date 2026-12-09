@@ -70,6 +70,22 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(philadelphia.classify({"cat": "SINGLE FAMILY", "bdesc2": "CONDO"}), CONDO)
         self.assertIsNone(philadelphia.normalize_record(norm, {**record, "bdesc": "RES CONDO 3 STY"}))
 
+    def test_philadelphia_dates_are_local_days(self):
+        # the city's API gives UTC instants: a deed filed on the evening of 31 January (EST) reads 1 February in UTC
+        base = {"doc": 53474293, "street_address": "1 MAIN ST", "price": 48000, "pc": 1, "opa": "1", "cat": "SINGLE FAMILY"}
+        row = philadelphia.normalize(Normalizer(TODAY), {**base, "display_date": "2019-02-01T00:23:18Z"})
+        self.assertEqual(row["date"], "2019-01-31")
+        summer = philadelphia.normalize(Normalizer(TODAY), {**base, "display_date": "2026-08-01T02:10:58Z"})
+        self.assertEqual(summer["date"], "2026-07-31")                              # EDT: four hours behind
+        morning = philadelphia.normalize(Normalizer(TODAY), {**base, "display_date": "2025-03-04T10:00:00Z"})
+        self.assertEqual(morning["date"], "2025-03-04")
+        # the property file's sale dates are local midnights (04:00/05:00 UTC): the same day either way
+        record = {"parcel_number": "1", "doc": "53474293", "sale_date": "2019-01-31T05:00:00Z", "sale_price": 48000,
+                  "location": "1 MAIN ST", "cat": "SINGLE FAMILY"}
+        self.assertEqual(philadelphia.normalize_record(Normalizer(TODAY), record)["date"], "2019-01-31")
+        self.assertEqual(philadelphia.local_day("2026-06-02"), "2026-06-02")
+        self.assertEqual(philadelphia.local_day(None), "")
+
     def test_nyc(self):
         norm = Normalizer(TODAY)
         raw = {"borough": "3", "neighborhood": "PARK SLOPE", "building_class_category": "02 TWO FAMILY DWELLINGS",
@@ -106,6 +122,38 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(counts["updated"], 1)
             row = next(store.iter_rows("x"))
             self.assertEqual((row["price"], row["lat"]), ("260000", "39.9"))
+
+    def test_a_corrected_date_moves_the_sale_to_its_month(self):
+        # a sale first stored a day late (1 June) and corrected to 31 May: one copy, the corrected one. Before the fix
+        # the June copy stayed and won (iter_rows lets the later month win), so the correction never reached the site.
+        with tempfile.TemporaryDirectory() as tmp:
+            store, norm = Store(tmp), Normalizer(TODAY)
+            store.upsert("x", [sale(norm, date="2026-06-01", lat=39.9, lon=-75.1)])
+            counts = Store(tmp).upsert("x", [sale(norm, date="2026-05-31")])     # a new run: the index is read from disk
+            self.assertEqual(counts, {"new": 0, "updated": 1, "unchanged": 0})
+            rows = list(store.iter_rows("x"))
+            self.assertEqual([(r["date"], r["lat"]) for r in rows], [("2026-05-31", "39.9")])   # merged: nothing erased
+            self.assertEqual(store.read_month("x", "2026-06"), {})
+            self.assertEqual(store.summary("x")["rows"], 1)
+
+    def test_a_copy_left_in_another_month_is_removed_on_the_next_upsert(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, norm = Store(tmp), Normalizer(TODAY)
+            store.upsert("x", [sale(norm, date="2026-05-31")])
+            stale = {c: "" for c in store.read_month("x", "2026-05")["a1"]}
+            store._write_month("x", "2026-06", {"a1": {**stale, "id": "a1", "date": "2026-06-01", "price": "250000"}})
+            store = Store(tmp)                     # as left by the old upsert: the same id in two months
+            self.assertEqual(next(store.iter_rows("x"))["date"], "2026-06-01")
+            store.upsert("x", [sale(norm, date="2026-05-31")])
+            self.assertEqual([r["date"] for r in store.iter_rows("x")], ["2026-05-31"])
+
+    def test_remove_keeps_the_month_index_in_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, norm = Store(tmp), Normalizer(TODAY)
+            store.upsert("x", [sale(norm, date="2026-05-31")])
+            self.assertEqual(store.remove("x", lambda r: r["id"] == "a1"), 1)
+            self.assertEqual(store.upsert("x", [sale(norm, date="2026-07-02")])["new"], 1)
+            self.assertEqual([r["date"] for r in store.iter_rows("x")], ["2026-07-02"])
 
 
 class IntakeTests(unittest.TestCase):
@@ -170,6 +218,17 @@ class AnalyticsTests(unittest.TestCase):
         counts = [100] * 14 + [70, 5]
         self.assertEqual(months[analytics.last_complete_month(months, counts)], "2026-02")
 
+    def test_a_month_holding_exactly_90_percent_counts_as_complete(self):
+        counts = [100] * 12 + [90]
+        self.assertTrue(analytics.month_is_complete(counts, 12))
+        self.assertFalse(analytics.month_is_complete(counts[:12] + [89], 12))
+        # no year-earlier month: 75% of the trailing median
+        self.assertTrue(analytics.month_is_complete([100, 0] + [100] * 11 + [75], 13))
+        self.assertFalse(analytics.month_is_complete([100, 0] + [100] * 11 + [74], 13))
+        # never walks back more than six months, however thin the tail
+        months = analytics.month_range("2025-01", "2026-12")
+        self.assertEqual(analytics.last_complete_month(months, [100] * 12 + [1] * 12), 23 - analytics.COMPLETE_MAX_BACK)
+
     def test_by_month_keeps_the_filling_in_tail(self):
         months = analytics.month_range("2024-01", "2026-04")
         counts = list(range(len(months)))
@@ -178,6 +237,34 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(out[-1], {"month": "2026-04", "count": counts[-1]})
         self.assertEqual(out[0]["month"], "2024-05")
         self.assertEqual(analytics.sales_by_month(months[:3], counts[:3]), [{"month": m, "count": c} for m, c in zip(months[:3], counts[:3])])
+
+
+class QualityCheckTests(unittest.TestCase):
+    def test_a_source_whose_rows_are_all_unreadable_is_flagged(self):
+        # a renamed price column: every row becomes a "nominal price", nothing new is kept, and the run looked healthy
+        from engine.__main__ import quality_checks, unreadable_sources
+        broken = {"name": "Sales", "fetched": 5000, "kept": 0, "rejected": {"nominal price (under $10,000)": 5000}}
+        normal = {"name": "Deeds", "fetched": 5000, "kept": 3000, "rejected": {"not a residential home type": 2000}}
+        tiny = {"name": "Few", "fetched": 50, "kept": 0, "rejected": {"bad or missing sale date": 50}}
+        skipped = {**broken, "name": "Skipped", "skipped": "unchanged"}
+        self.assertEqual(unreadable_sources([broken, normal, tiny, skipped]), ["Sales"])
+        facts = {"nyc": {"rows": 100, "latestSale": "2026-11-01", "kpi": {"medianYoY": 2.0, "median": 700000},
+                         "coverage": {"area": 99, "coordinates": 99}}}
+        checks = quality_checks(facts, {"nyc": {"error": None, "sources": [broken, normal]}}, None, TODAY)
+        flagged = [c for c in checks if c["name"] == "Source format"]
+        self.assertEqual([(c["status"], c["detail"][:6]) for c in flagged], [("warn", "Sales:")])
+
+
+class DumpTests(unittest.TestCase):
+    def test_a_nan_is_refused_and_the_old_file_kept(self):
+        # json.dump writes a bare NaN by default, which the browser's JSON.parse rejects: the page would not load
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "areas.json")
+            analytics._dump(path, {"median": 1})
+            with self.assertRaises(ValueError):
+                analytics._dump(path, {"median": float("nan")})
+            with open(path) as f:
+                self.assertEqual(json.load(f), {"median": 1})
 
 
 class QueryFileTests(unittest.TestCase):
@@ -242,6 +329,52 @@ class QueryFileTests(unittest.TestCase):
         self.assertEqual([g[0] for g in got], ["Astoria", "Sunnyside, Queens", "Sunnyside, Staten Island", None])   # area, then date
         self.assertEqual((str(got[0][1]), got[0][2], got[1][3]), ("2026-06-02", 200002, None))
         self.assertEqual({c: types[c] for c in ("date", "price", "zip", "lat")}, {"date": "DATE", "price": "INTEGER", "zip": "VARCHAR", "lat": "DOUBLE"})
+
+
+class CityKpiTests(unittest.TestCase):
+    def test_price_per_sqft_change_needs_30_sales_with_a_floor_area(self):
+        # 45 condo sales in each 3-month window, only 6 with a floor area: the $/sq ft level shows (5+), its change does
+        # not (it rested on the 45 sales of any kind before the fix, though only 6 carry a $/sq ft)
+        norm, rows = Normalizer(TODAY), []
+        for month in analytics.month_range("2024-01", "2026-09"):
+            for k in range(15):
+                rows.append(sale(norm, id=f"{month}-{k}", date=f"{month}-{10 + k:02d}", type=CONDO,
+                                 price=400000 + 1000 * k + (20000 if month >= "2026" else 0),
+                                 sqft=800 if k < 2 else None, area="Astoria", group="Queens", lat=40.76, lon=-73.92))
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(os.path.join(tmp, "store"))
+            store.upsert("nyc", rows)
+            facts = analytics.build_city(store, "nyc", os.path.join(tmp, "out"))
+        kpi = facts["kpi"]
+        self.assertIsNotNone(kpi["ppsf"])
+        self.assertIsNotNone(kpi["medianYoY"])
+        self.assertIsNone(kpi["ppsfYoY"])
+
+    def test_area_sales_change_uses_one_floor_in_both_files(self):
+        # Astoria: 19 sales in the year before, 24 in the latest; Sunnyside: 20 and 24. Only Sunnyside has a change, on
+        # the Areas page (areas.json) and the Market page (area-series.json) alike. Before the fix areas.json published
+        # Astoria's +26.3% on 10+ sales while area-series.json withheld it below 20.
+        from engine.area_trends import YOY_FLOOR
+        self.assertEqual(analytics.YOY_MIN_SALES, YOY_FLOOR)
+        norm, rows = Normalizer(TODAY), []
+        for area, before in (("Astoria", 19), ("Sunnyside", 20)):
+            for i in range(before + 24):
+                month = f"2024-{1 + i % 12:02d}" if i < before else f"2025-{1 + i % 12:02d}"
+                rows.append(sale(norm, id=f"{area}-{i}", date=f"{month}-{1 + i % 27:02d}", price=300000 + 1000 * i,
+                                 area=area, group="Queens", lat=40.76, lon=-73.92))
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(os.path.join(tmp, "store"))
+            store.upsert("nyc", rows)
+            analytics.build_city(store, "nyc", os.path.join(tmp, "out"))
+            with open(os.path.join(tmp, "out", "nyc", "areas.json")) as f:
+                areas = {a["name"]: a for a in json.load(f)["areas"]}
+            with open(os.path.join(tmp, "out", "nyc", "area-series.json")) as f:
+                series = json.load(f)["areas"]
+        self.assertEqual(areas["Astoria"]["sales12"], 24)
+        self.assertIsNone(areas["Astoria"]["salesYoY"])
+        self.assertEqual(areas["Sunnyside"]["salesYoY"], 20.0)
+        for a in areas.values():
+            self.assertEqual(a["salesYoY"], series[a["key"]]["kpi"]["salesYoY"], a["name"])
 
 
 class CompletenessTests(unittest.TestCase):
@@ -358,6 +491,30 @@ class FakeSocrata:
             after = q.split("document_date > '")[1].split("'")[0]
             return [row for row in table if row["document_date"] > after]
         return list(table)
+
+
+class PhiladelphiaPropertyRecordTests(unittest.TestCase):
+    def test_property_record_wins_when_deeds_hold_the_same_document(self):
+        row = {"cid": 1, "parcel_number": "888000001", "doc": "X", "sale_date": "2023-01-23T05:00:00Z", "sale_price": 290000,
+               "location": "1 MAIN ST", "zip_code": "19147", "cat": "SINGLE FAMILY"}
+
+        class Client:
+            stats = {"requests": 0, "retries": 0, "bytes": 0}
+
+            def get_json(self, url, params):
+                self.stats["requests"] += 1
+                return {"rows": [row] if "opa_properties_public" in params["q"] else []}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(tmp)
+            # the deeds file holds document X with a wrong-year date and a doubled price
+            store.upsert("philadelphia", [sale(Normalizer(TODAY), id="doc-X", date="2022-01-23", price=580000, parcel="888000001")])
+            ctx = Context(client=Client(), store=store, state={}, since="2019-01-01", full=False, today=TODAY, log=lambda m: None)
+            philadelphia.harvest_property_records(ctx, docs={"X"}, sold={"888000001": ["2022-01-23"]}, reach="2023-06-30")
+            report = ctx.reports[-1]
+            self.assertEqual(report["rejected"], {})
+            stored = [r for r in store.iter_rows("philadelphia") if r["id"] == "doc-X"]
+            self.assertEqual([(r["date"], int(r["price"])) for r in stored], [("2023-01-23", 290000)])
 
 
 class AcrisHandOverTests(unittest.TestCase):

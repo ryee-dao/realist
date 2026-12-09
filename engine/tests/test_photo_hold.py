@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from engine import listing_analysis as la
-from engine.photo_hold import MANIFEST, PhotoHold, Robots, check_published
+from engine import runlog
+from engine.photo_hold import MANIFEST, PhotoHold, Robots, check_published, log_report
 from engine.tests.test_listing_analysis import FakeBackend, good_tags, ok, png, write_city
 
 NOW = datetime(2026, 11, 24, 12, tzinfo=timezone.utc)
@@ -25,6 +26,16 @@ class AllowAll:
 def item(url="https://a.test/1", n=4, host="img.test", source="Movoto", date="2026-11-23"):
     return {"url": url, "photoUrls": [f"https://{host}/{url[-1]}-{i}.jpg" for i in range(n)], "source": source,
             "date": date, "address": "1 Main St"}
+
+
+def report_text(city, rep, closed=None):
+    """The run-log lines log_report prints for a fetch report (a fresh run log, so nothing else is in it)."""
+    out = []
+    log = runlog.RunLog(out=type("Out", (), {"write": lambda self, t: out.append(t), "flush": lambda self: None})(),
+                        env={})
+    with unittest.mock.patch.object(runlog, "LOG", log):
+        log_report(city, rep, closed)
+    return "".join(out)
 
 
 def http_error(code):
@@ -87,12 +98,14 @@ class FetchTests(unittest.TestCase):
         self.fetch([a], refuse, now=NOW + timedelta(days=2))       # second refusal: 3 days
         hosts = json.loads(Path(self.tmp, "hold", "hosts.json").read_text())
         self.assertEqual(hosts["img.test"]["coolUntil"][:10], "2026-11-29")
-        self.assertIn("HTTP 403", self.logs[0])
+        self.assertIn("img.test photo REFUSED refused/http_403 until=", self.logs[0])   # a run-log line
 
     def test_robots_disabled_source_and_budget(self):
         robots = Robots(read=lambda url: "User-agent: *\nDisallow: /\n")
         rep = self.fetch([item()], lambda u: (JPEG, "jpg"), robots=robots)
-        self.assertEqual((rep["photos"], rep["failures"]), (0, 4))
+        # nothing it may ask for: passed over with its reason, not queued, not counted as failures
+        self.assertEqual((rep["photos"], rep["listings"], rep["failures"]), (0, 0, 0))
+        self.assertEqual(rep["passedOver"], {"refused/robots_disallow": 1})
         missing = Robots(read=lambda url: "")                      # no robots.txt: allowed
         self.assertTrue(missing.allowed("https://img.test/a.jpg"))
 
@@ -141,6 +154,206 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(self.hold.purge_where("philadelphia", url="https://a.test/6"), 1)
         self.hold.purge_all()
         self.assertFalse(Path(self.tmp, "hold").exists())
+
+
+class FetchAuditTests(unittest.TestCase):
+    """The fetch report says, per image host and per listing, why photos were not fetched (hand-made loaders)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.hold = PhotoHold(Path(self.tmp, "hold"))
+        self.logs = []
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def fetch(self, items, loader, robots=None, **kw):
+        kw.setdefault("now", NOW)
+        return self.hold.fetch("philadelphia", items, loader=loader, robots=robots or AllowAll(),
+                               log=self.logs.append, **kw)
+
+    def test_held_listings_and_robots_refused_hosts_do_not_take_places(self):
+        # the Philadelphia case: listings already held, and listings whose only host will not serve robots.txt
+        held = [item(f"https://a.test/{i}", host="ok.test") for i in range(3)]
+        self.fetch(held, lambda u: (JPEG, "jpg"))
+        robots_asked = []
+
+        def robots_read(url):
+            robots_asked.append(url)
+            if "blocked.test" in url:
+                raise http_error(403)
+            return ""
+        doomed = [item(f"https://b.test/{i}", host="blocked.test") for i in range(2)]
+        fresh = item("https://c.test/1", host="ok.test")
+
+        def loader(url):
+            if "blocked.test" in url:
+                raise AssertionError("asked a host whose robots.txt was not usable")
+            return JPEG, "jpg"
+        for run in range(2):    # every run: the same answer, and the doomed listings never queued
+            robots_asked.clear()
+            rep = self.fetch(held + doomed + [fresh], loader, robots=Robots(read=robots_read), listing_limit=2)
+            # run 1 fetches the fresh listing (the held ones take no place); run 2 finds it held too
+            self.assertEqual((rep["listings"], rep["alreadyHeld"]), (1 - run, 3 + run))
+            self.assertEqual((rep["unreachable"], rep["failures"]), (2, 0))
+            self.assertEqual(rep["passedOver"], {"refused/robots_unreadable": 2})
+            self.assertEqual(sum("blocked.test" in u for u in robots_asked), 1)   # robots.txt read once a run
+            self.assertEqual(rep["robotsRefused"], ["blocked.test"])
+        text = report_text("philadelphia", rep)
+        self.assertIn("[photos.fetch] philadelphia - listings OK - queued=0", text)
+        self.assertIn(" held=4 passedOver=2 ", text)
+        self.assertIn("[photos.fetch] philadelphia - listing SKIPPED refused/robots_unreadable listings=2", text)
+
+    def test_per_host_reasons_and_listing_outcomes(self):
+        def loader(url):
+            if "slow.test" in url:
+                raise OSError("timed out reading https://slow.test/secret/path.jpg")
+            if url.endswith("/1-0.jpg"):
+                raise urllib.error.HTTPError(url, 404, "gone", {}, None)
+            if url.endswith("/1-1.jpg"):
+                raise urllib.error.HTTPError(url, 500, "fault", {}, None)
+            if url.endswith("/1-2.jpg"):
+                raise ValueError("not an image: text/html")
+            return JPEG, "jpg"
+        a = item("https://a.test/1", host="img.test")          # 3 failures, 1 fetched: partly held
+        b = item("https://a.test/2", host="slow.test")         # nothing held: timeouts
+        c = item("https://a.test/3", host="img.test")          # completed
+        rep = self.fetch([a, b, c], loader)
+        self.assertEqual(rep["hosts"]["img.test"], {
+            "wanted": 8, "fetched": 5,
+            "notFetched": {"navigation/gone": 1, "server/http_5xx": 1, "parse/not_image": 1}})
+        self.assertEqual(rep["hosts"]["slow.test"], {"wanted": 4, "fetched": 0,
+                                                     "notFetched": {"server/timeout": 4}})
+        out = rep["outcomes"]
+        self.assertEqual((out["completed"], out["partly"], out["nothing"]), (1, 1, 1))
+        self.assertEqual(out["nothingWhy"], {"server/timeout": 1})
+        self.assertEqual(sum(out["partlyWhy"].values()), 1)
+        self.assertEqual(rep["failures"], 7)
+        text = report_text("philadelphia", rep)
+        self.assertIn("[photos.fetch] philadelphia img.test photo OK - wanted=8 fetched=5 requests=8", text)
+        self.assertIn("[photos.fetch] philadelphia img.test photo FAILED server/http_5xx photos=1", text)
+        self.assertIn("[photos.fetch] philadelphia img.test photo FAILED navigation/gone photos=1", text)
+        self.assertIn("[photos.fetch] philadelphia slow.test photo FAILED server/timeout photos=4", text)
+        self.assertIn("[photos.fetch] philadelphia - listing FAILED server/timeout listings=1", text)
+        for private in ("https://", "/1-0.jpg", "secret", "Main St", "a.test"):
+            self.assertNotIn(private, text)
+        # a gone photo is never asked again, in every place; the next run fetches only what can still come
+        asked = []
+
+        def again(url):
+            asked.append(url)
+            return loader(url)
+        rep = self.fetch([a], again)
+        self.assertNotIn(a["photoUrls"][0], asked)
+        self.assertEqual(rep["hosts"]["img.test"]["notFetched"]["navigation/gone"], 1)
+
+    def test_only_gone_photos_missing_is_passed_over(self):
+        def loader(url):
+            if url.endswith("-0.jpg"):
+                raise urllib.error.HTTPError(url, 410, "gone", {}, None)
+            return JPEG, "jpg"
+        it = item()
+        self.fetch([it], loader)
+        rep = self.fetch([it], lambda u: self.fail("asked again"))
+        self.assertEqual((rep["listings"], rep["passedOver"]), (0, {"navigation/gone": 1}))
+
+    def test_refusal_cooling_cap_and_budget_reasons(self):
+        def loader(url):
+            if url.endswith("/1-1.jpg"):
+                raise http_error(429)
+            return JPEG, "jpg"
+        rep = self.fetch([item("https://a.test/1"), item("https://a.test/2", host="capped.test", n=3)], loader,
+                         host_cap=2)
+        self.assertEqual(rep["hosts"]["img.test"]["notFetched"], {"refused/http_429": 1, "refused/cooling_down": 2})
+        self.assertEqual(rep["hosts"]["capped.test"]["notFetched"], {"limit/cap": 1})
+        self.assertIn("[photos.fetch] philadelphia img.test photo REFUSED refused/http_429 until=2026-11-25T12:00Z",
+                      self.logs[0])
+        text = report_text("philadelphia", rep)
+        self.assertIn("img.test photo SKIPPED refused/cooling_down photos=2", text)
+        self.assertIn("capped.test photo SKIPPED limit/cap photos=1", text)
+        # the next run: the host cooling down passes the listing over; the host's line has the date
+        rep = self.fetch([item("https://a.test/1")], loader, now=NOW + timedelta(hours=1))
+        self.assertEqual(rep["passedOver"], {"refused/cooling_down": 1})
+        text = report_text("philadelphia", rep, self.hold.closed_host_codes(NOW + timedelta(hours=1)))
+        self.assertIn("img.test host SKIPPED refused/cooling_down until=2026-11-25T12:00Z", text)
+        rep = self.fetch([item("https://a.test/4", host="big.test")], loader, byte_budget=len(JPEG) * 2)
+        self.assertEqual(rep["hosts"]["big.test"]["notFetched"], {"limit/budget": 1})
+        self.assertIn("budgetReached=1", report_text("philadelphia", rep))
+
+    def test_listings_on_a_host_at_its_cap_do_not_take_places(self):
+        # three listings on one capped host, then one on another host: once the host has its photos for the run, its
+        # later listings are passed over (they could get nothing) instead of using up the run's places
+        items = [item(f"https://a.test/{i}", host="capped.test", n=2) for i in range(3)]
+        items.append(item("https://b.test/9", host="other.test", n=2))
+        rep = self.fetch(items, lambda u: (JPEG, "jpg"), host_cap=2, listing_limit=2)
+        self.assertEqual((rep["listings"], rep["ready"]), (2, 2))   # the first capped listing and the other host's
+        self.assertEqual(rep["passedOver"], {"limit/cap": 2})
+        self.assertEqual(rep["capReached"], ["capped.test"])
+        self.assertTrue(self.hold.ready("philadelphia", items[3]["url"], items[3]["photoUrls"]))
+        out = rep["outcomes"]
+        self.assertEqual(sum(out[k] for k in ("completed", "partly", "nothing")), rep["listings"])
+        self.assertEqual(rep["listings"] + rep["alreadyHeld"] + rep["unreachable"] + rep["skipped"]
+                         + rep["notReached"], len(items))   # every listing of the queue is accounted for once
+
+    def test_a_refusal_is_counted_once_in_the_run_report(self):
+        def loader(url):
+            raise http_error(403)
+        log = runlog.RunLog(out=open(os.devnull, "w"), env={})
+        self.addCleanup(log.out.close)
+        with unittest.mock.patch.object(runlog, "LOG", log):
+            rep = self.fetch([item()], loader)
+            log_report("philadelphia", rep)
+            doc = log.report()
+        self.assertEqual(doc["photos.fetch"]["philadelphia"]["img.test"]["failures"],
+                         {"refused/http_403": 1, "refused/cooling_down": 1})   # one refusal, then 3 photos resting
+        self.assertIn("img.test photo REFUSED refused/http_403", self.logs[0])  # still said at once
+
+    def test_held_loader_never_asks_the_publisher_for_a_gone_photo(self):
+        it = item(n=3)
+
+        def loader(url):
+            if url.endswith("-0.jpg"):
+                raise http_error(404)
+            return JPEG, "jpg"
+        self.fetch([it], loader)
+        asked = []
+        load = self.hold.loader("philadelphia", it["url"], lambda u: asked.append(u) or (JPEG, "jpg"))
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            load(it["photoUrls"][0])
+        self.assertEqual(runlog.classify(caught.exception), ("navigation", "gone"))
+        self.assertEqual(load(it["photoUrls"][1])[1], "jpg")     # held
+        self.assertEqual(asked, [])
+
+    def test_step_summary_and_run_report_are_written_only_when_asked(self):
+        summary, report = Path(self.tmp, "summary.md"), Path(self.tmp, "run-report.json")
+        rep = self.fetch([item()], lambda u: (JPEG, "jpg"))
+        for env, written in (({}, False), ({"GITHUB_STEP_SUMMARY": str(summary), "REALIST_RUN_REPORT": str(report)},
+                                           True)):
+            log = runlog.RunLog(out=open(os.devnull, "w"), env=env)
+            self.addCleanup(log.out.close)
+            log.begun = True   # as after runlog.begin() in a job's entry point
+            with unittest.mock.patch.object(runlog, "LOG", log):
+                log_report("philadelphia", rep)
+                log.summary()
+            self.assertEqual((summary.exists(), report.exists()), (written, written))
+        text = summary.read_text()
+        self.assertIn("#### photos.fetch", text)
+        self.assertIn("| philadelphia | img.test | photo | OK | - | 1 | wanted=4 fetched=4 requests=4 |", text)
+        doc = json.loads(report.read_text())
+        self.assertEqual(doc["components"]["photos.fetch"]["philadelphia"]["img.test"]["counts"]["fetched"], 4)
+
+
+class FailureWordsTests(unittest.TestCase):
+    def test_end_of_run_failure_kinds(self):
+        # the tagger's and the summariser's failed calls use the run log's one vocabulary (engine/runlog.py)
+        classify = lambda exc: runlog.classify(exc, ai=True)
+        self.assertEqual(classify(ValueError("no photos could be downloaded")), ("data", "no_photos"))
+        self.assertEqual(classify(ValueError("claude -p timed out after 600s")), ("ai", "timeout"))
+        self.assertEqual(classify(ValueError("claude -p failed: boom")), ("ai", "cli_error"))
+        self.assertEqual(classify(ValueError("no structured output (the model may have declined)")),
+                         ("ai", "no_structured_answer"))
+        self.assertEqual(classify(ValueError("expected a list")), ("ai", "unreadable_answer"))
+        self.assertEqual(classify(OSError("disk full")), ("server", "no_answer"))
 
 
 class TaggerTests(unittest.TestCase):
@@ -241,6 +454,27 @@ class GuardTests(unittest.TestCase):
             for text in ("leak.jpg: identical to a held photo", "photo.jpg: image outside a crops folder",
                          "hold-manifest.json: photo-hold manifest", "philadelphia.json: contains publisher photo URLs"):
                 self.assertIn(text, problems)
+
+    def test_the_health_record_in_the_store_is_checked(self):
+        # engine/ai_health.py writes repair-health.json into the analysis store (the public data branch): what it
+        # writes passes the guard, and the guard reads it like any other store file
+        from engine import ai_health
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp, "listing-analysis")
+            tracker = ai_health.Tracker()
+            for _ in range(3):
+                tracker.note_error("photos.analyse", "philadelphia", KeyError("https://x.test/a.jpg"))
+            tracker.save(store)
+            health = store / ai_health.FILE
+            self.assertEqual(json.loads(health.read_text())["components"]["photos.analyse:philadelphia"]["code"],
+                             "parse/missing_field")
+            self.assertNotIn("x.test", health.read_text())
+            self.assertEqual(check_published(stores=[store], hold_root=Path(tmp, "hold")), [])
+            health.write_text(json.dumps({"components": {"summary:-": {"description": "Lovely home",
+                                                                       "seen": "https://x.test/a.jpg"}}}))
+            problems = "\n".join(check_published(stores=[store], hold_root=Path(tmp, "hold")))
+            self.assertIn("repair-health.json: contains publisher photo URLs", problems)
+            self.assertIn("repair-health.json: publisher description", problems)
 
     def test_real_trees_are_clean(self):
         # what the deploy path ships, as present in this checkout

@@ -19,23 +19,52 @@ WATCH = {"rent": {"paths": {"philadelphia": "/pa/philadelphia/rentals/"}, "inter
 AGO = {"minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400, "year": 365 * 86400}
 
 
+# The "Newest" results pin every "Coming Soon" home to the top, and those pages never carry an active listing's date.
+# In December 2026 there were two to three pages of them (Philadelphia and Chicago), so a page that mixes them with
+# active homes is read only when it has at least this many active cards; otherwise the reader goes on to the next page,
+# where the newest active homes continue.
+MIN_ACTIVE = 8
+
+
 def search_url(city, number):
     base = HOST + PATHS[city]
     return base if number == 1 else f"{base}p_{number}/"
 
 
+def card_statuses(html):
+    """pid -> the status each search card states in its summary ("Active", "Coming Soon", ...; None when missing).
+    The corner badge is not the status: a pinned "Coming Soon" home can wear a "Price Reduced" badge."""
+    out = {}
+    for card in html.split(CARD)[1:]:
+        pid = _attr(card[:card.find(">")], "data-pid")
+        if pid:
+            plain = _card_items(card)
+            out[pid] = plain[1] if len(plain) > 1 else None
+    return out
+
+
 def detail_links(page, city):
+    """Property pages of the active homes on a results page; [] when the page holds only pinned "Coming Soon" homes,
+    or too few active ones to be worth a sample while another page follows."""
     collection = next((s for s in page.schema() if s.get("@type") == "CollectionPage"), None)
     if collection is None:
         raise ValueError("Missing Coldwell Banker collection")
-    badges = re.findall(r'class="property-status-indicator-text"[^>]*>([^<]+)', page.html)
     entries = collection["mainEntity"]["itemListElement"]
-    if len(badges) == len(entries) and all(b == "Coming Soon" for b in badges):
-        return []
+    statuses = card_statuses(page.html)
+    if entries and not statuses:
+        raise ValueError("Missing Coldwell Banker result cards")
     # NYC results use individual borough and postal city slugs.
     prefix = HOST + ("/ny/" if city == "nyc" else PATHS[city])
-    return [s["url"] for s in entries
-            if s.get("url", "").startswith(prefix) and "/pid_" in s["url"]]
+    links = []
+    for s in entries:
+        url = s.get("url", "")
+        pid = re.search(r"/pid_(\d+)/", url)
+        if url.startswith(prefix) and pid and statuses.get(pid[1]) != "Coming Soon":
+            links.append(url)
+    pinned = any(status == "Coming Soon" for status in statuses.values())
+    if pinned and len(links) < MIN_ACTIVE and re.search(r'<link\s+rel="next"', page.html):
+        return []
+    return links
 
 
 def property_row(page, url):
@@ -85,6 +114,13 @@ def _text(fragment):
 def _attr(head, name):
     match = re.search(rf'\b{name}="([^"]*)"', head)
     return unescape(match[1]) if match else None
+
+
+def _card_items(card):
+    """The card's summary list without its "Updated ..." and "MLS #" lines: [type, status, ...]."""
+    summary = re.search(r'<div class="description-summary"><ul>(.*?)</ul>', card, re.S)
+    items = [_text(x) for x in re.findall(r"<li(?![^>]*updated-info)[^>]*>(.*?)</li>", summary[1], re.S)] if summary else []
+    return [x for x in items if not x.upper().startswith("MLS #")]
 
 
 def watch_page(page, city, mode):

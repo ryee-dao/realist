@@ -18,6 +18,7 @@ import time
 from . import analytics, context, intake, listing_cards
 from .cities import CITIES
 from .http import Client
+from .schema import MIN_PRICE
 from .sources import Context
 from .store import Store
 
@@ -55,6 +56,24 @@ def harvest(store, cities, full, today, client, run_id=None):
     return out, state
 
 
+# Rejections that mean a field could not be read at all. A source whose rows are (nearly) all rejected for these has
+# most likely renamed or reformatted a column: the run then keeps nothing new and would otherwise look healthy.
+UNREADABLE = ("bad or missing sale date", f"nominal price (under ${MIN_PRICE:,})", "no record id", "not a residential home type")
+UNREADABLE_SHARE = 0.99
+UNREADABLE_MIN = 100      # fewer rows read than this: too few to tell
+
+
+def unreadable_sources(sources):
+    """Names of the sources that read UNREADABLE_MIN+ rows and rejected UNREADABLE_SHARE of them as unreadable."""
+    out = []
+    for s in sources:
+        if s.get("skipped") or s.get("context") or s["fetched"] < UNREADABLE_MIN:
+            continue
+        if sum(n for reason, n in s["rejected"].items() if reason in UNREADABLE) >= UNREADABLE_SHARE * s["fetched"]:
+            out.append(s["name"])
+    return out
+
+
 def quality_checks(facts, harvested, previous, today):
     checks = []
 
@@ -67,6 +86,8 @@ def quality_checks(facts, harvested, previous, today):
             add(city, "Harvest completed", "warn", f"source unavailable this run, showing stored data ({h['error']})")
         elif h:
             add(city, "Harvest completed", "pass", f"{sum(s['fetched'] for s in h['sources'] if not s.get('context')):,} sale records read")
+        for name in unreadable_sources(h["sources"]) if h else ():
+            add(city, "Source format", "warn", f"{name}: nearly every record was rejected as unreadable (has a column changed?)")
         if h and h.get("context_errors"):
             add(city, "Crime, population and rent data", "warn", "; ".join(h["context_errors"])[:240])
         elif h:

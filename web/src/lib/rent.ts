@@ -32,7 +32,6 @@ export function bedsLine(r: RentPicture): string | null {
 
 /** Where an area holds under this share of its ZIP codes' sales, its ZIP-wide rent is shown muted. */
 export const ZIP_SHARE_MIN = 25
-export const ZIP_NOTE = 'Rent is for the whole ZIP code, not this neighborhood.'
 /** The ZIP-wide rent says little about this area: it holds a small part of the ZIP's sales. */
 export const rentMuted = (r: { rentZipShare?: number | null }) => r.rentZipShare != null && r.rentZipShare < ZIP_SHARE_MIN
 /** What tenants report paying, shown as a second figure beside a new-lease headline (never averaged with it). */

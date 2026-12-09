@@ -1043,6 +1043,7 @@ class AddressBuildTests(unittest.TestCase):
         self.assertEqual(by["https://x/1"]["estimate"]["kind"], "model")
         self.assertEqual(len(logs), 1)
         self.assertIn("not looked up", logs[0])
+        self.assertNotIn("carto", logs[0])          # the public log: the error's class and code, never its message
         self.assertFalse(Path(self.root, "store", "_lookups", "philadelphia_address_records.json").exists())
 
 

@@ -1,0 +1,15 @@
+"""The canary's new answer shape, with an invented answer (never text from a saved output)."""
+import unittest
+
+from engine import ai_answers
+
+
+class CanaryAnswerTest(unittest.TestCase):
+    def test_new_key(self):
+        self.assertEqual(ai_answers.structured({"type": "result", "canary_structured_answer": {"a": 1}}), {"a": 1})
+        self.assertEqual(ai_answers.structured({"structured_output": {"b": 2}}), {"b": 2})
+        self.assertIs(ai_answers.structured({"type": "result"}), ai_answers.MISSING)
+
+
+if __name__ == "__main__":
+    unittest.main()

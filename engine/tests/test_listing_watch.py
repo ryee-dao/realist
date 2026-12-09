@@ -7,6 +7,7 @@ import json
 from contextlib import contextmanager
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -19,6 +20,7 @@ from urllib.error import HTTPError
 
 from engine import listing_watch as lw
 from engine import live_listings as feed
+from engine import runlog
 from engine.listing_sources import coldwell_banker, compass, human, ocf, pages, remax, trulia, zillow
 from engine.listing_sources.pages import Blocked, Page
 
@@ -255,6 +257,8 @@ class StorageTests(WatchCase):
         home = tempfile.mkdtemp(prefix="g", dir="/tmp" if os.path.isdir("/tmp") else None)   # short agent socket path
         self.addCleanup(shutil.rmtree, home, True)
         os.chmod(home, 0o700)
+        # the cheapest passphrase hashing gpg allows: the same script and format, without ~1 s of key stretching per file
+        Path(home, "gpg.conf").write_text("s2k-count 65536\n")
         env.update(REALIST_CACHE_KEY="test-only-key", GNUPGHOME=home)
         sealed = subprocess.run(["bash", str(script), "seal", str(self.dir), str(vault)], env=env,
                                 capture_output=True, text=True, cwd=REPO)
@@ -610,9 +614,11 @@ class TruliaWatchTests(WatchCase):
         self.assertEqual(len(pauses), 2)                   # one request at a time, spaced
         self.assertTrue(all(p >= 60 for p in pauses))
         line = logs[-1]
-        self.assertIn("cards 12; left out:", line)
-        self.assertIn("not active 3", line)
-        self.assertIn("kept without: date 9, rent 0", line)
+        self.assertIn(" OK - pages=3 listings=9", line)   # a run-log line (engine/runlog.py)
+        self.assertIn("cards=12", line)
+        self.assertIn("notActive=3", line)
+        self.assertIn("noDate=9", line)
+        self.assertNotIn("noPrice", line)                  # zero counts are left out
         self.assertNotIn("trulia", line.lower())           # the log names the source by its code only
         private = self.watch.sources["watch:trulia:rent"]["lastDropped"]
         self.assertEqual((private["cards"], private["notActive"], private["noDate"]), (12, 3, 9))
@@ -624,10 +630,11 @@ class TruliaWatchTests(WatchCase):
         site = {1: trulia_page([trulia_card(1, currentStatus={"isActiveForRent": False})])}
         read, _, _, logs = self.run_trulia(site)
         self.assertEqual((read["outcome"], read["why"], read["rowsSeen"]), ("partial", "no listings kept", 0))
-        self.assertIn("not active 1", logs[-1])
+        self.assertIn("PARTIAL parse/zero_rows", logs[-1])
+        self.assertIn("notActive=1", logs[-1])
         read, _, _, logs = self.run_trulia({1: trulia_page([])})
         self.assertEqual(read["outcome"], "partial")
-        self.assertIn("pages with no cards 1", logs[-1])
+        self.assertIn("zeroHomes=1", logs[-1])
 
     def test_a_refusal_stops_and_cools_down_every_reader_of_the_host(self):
         site = {1: trulia_page([trulia_card(1)]), 2: Blocked("HTTP 403", 403)}
@@ -670,14 +677,17 @@ class ForSaleHookTests(WatchCase):
     def test_a_watch_failure_never_fails_the_harvest(self):
         (self.dir / "segments").write_text("not a directory")   # the watch cannot load
         buffer = feed.WatchBuffer(self.dir)
-        with patch("sys.stderr") as err:
+        with patch("sys.stdout") as out:
             self.assertEqual(buffer.host_cooldowns(at(1)), {})
             buffer.recorder(CITY, at(1))("weichert", "for_sale", self.candidate(), None, {})
             buffer.apply(at(1))
             buffer.recorder(CITY, at(1))("weichert", "for_sale", {"rows": [None]}, None, {})   # a bad row too
-        printed = "".join(str(c.args[0]) for c in err.write.call_args_list if c.args)
-        self.assertEqual(printed.count("listing watch: not updated this run"), 1)   # logged once, one line
-        self.assertNotIn("/", printed.replace(" / ", ""))                           # no paths
+            runlog.flush()
+        printed = "".join(str(c.args[0]) for c in out.write.call_args_list if c.args)
+        # logged once, one run-log line (engine/runlog.py) naming no source and no path
+        self.assertEqual(len(re.findall(r"\[harvest\.sale\] \S+ - watch FAILED internal/", printed)), 1)
+        self.assertNotIn(str(self.dir), printed)
+        self.assertNotIn("segments", printed)
 
     def test_cooling_host_from_the_rental_reader_pauses_the_for_sale_reader(self):
         self.watch.set_source("host:everyhome", at(1), coolUntil=lw._iso(at(3)))
@@ -1699,7 +1709,7 @@ class RunIsolationTests(WatchCase):
             self.assertEqual(self.run_read(reader, ["trulia"]), 0)   # no browser transport: not read at all
         self.assertEqual(self.calls, [])
         printed = "".join(str(c.args[0]) for c in out.write.call_args_list if c.args)
-        self.assertIn("needs the browser transport", printed)
+        self.assertIn("read SKIPPED limit/paused", printed)   # needs the browser transport
         self.assertNotIn("trulia", printed.lower())
 
 
@@ -1741,6 +1751,9 @@ class FallbackTests(unittest.TestCase):
         self.assertIsNone(lw.fallback_reason(refused, None, "technical"))
         self.assertEqual(lw.fallback_reason(refused, None, "always"), "refusal")
         self.assertIsNone(lw.fallback_reason({"outcome": "clean"}, None, "always"))
+        self.assertIsNone(lw.fallback_reason(None, None, "technical"))   # cooling down after an earlier refusal
+        # a sweep refused part-way (a refusal recorded beside its error) is not a technical fault
+        self.assertIsNone(lw.fallback_reason({"outcome": "partial", "error": "x", "refusal": "429"}, None, "technical"))
         self.assertIsNone(lw.fallback_reason(failed, None, "off"))
         self.assertIsNone(lw.fallback_reason({"outcome": "partial"}, None, "technical"))   # page cap
         self.assertEqual(lw.fallback_reason({"outcome": "partial", "error": "parse"}, None, "technical"),

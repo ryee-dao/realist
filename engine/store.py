@@ -17,6 +17,7 @@ class Store:
     def __init__(self, root):
         self.root = root
         os.makedirs(root, exist_ok=True)
+        self._where = {}     # city -> {id: month holding it}, read on a city's first upsert (_months_of)
 
     # ---- partitions -------------------------------------------------------
     def _path(self, city, month):
@@ -54,32 +55,58 @@ class Store:
                 gz.write(data)
         os.replace(path + ".tmp", path)
 
+    def _months_of(self, city):
+        """{id: month} for every stored row of `city`: read once (ids only), then kept in step by upsert and remove.
+        Where an id is held twice (stored before upsert moved rows), the later month, as iter_rows reads it."""
+        where = self._where.get(city)
+        if where is None:
+            where = self._where[city] = {}
+            for month in self.months(city):
+                with gzip.open(self._path(city, month), "rt", encoding="utf-8", newline="") as f:
+                    reader = csv.reader(f)
+                    col = next(reader, ["id"]).index("id")
+                    for row in reader:
+                        where[row[col]] = month
+        return where
+
     def upsert(self, city, sales):
-        """Merge rows into the store. A blank incoming field never erases a stored value."""
-        by_month = defaultdict(list)
-        for s in sales:
-            by_month[s["date"][:7]].append(s)
+        """Merge rows into the store. A blank incoming field never erases a stored value. A sale whose date moved to
+        another month (a corrected date) is moved there: one copy only, so the corrected date is the one read."""
+        where = self._months_of(city)
+        cache, dirty = {}, set()
+
+        def rows_of(month):
+            if month not in cache:
+                cache[month] = self.read_month(city, month)
+            return cache[month]
+
         counts = {"new": 0, "updated": 0, "unchanged": 0}
-        for month, incoming in sorted(by_month.items()):
-            rows = self.read_month(city, month)
-            dirty = False
-            for s in incoming:
-                new = {c: "" if s.get(c) is None else str(s[c]) for c in COLUMNS}
-                old = rows.get(new["id"])
-                if old is None:
-                    rows[new["id"]] = new
-                    counts["new"] += 1
-                    dirty = True
-                    continue
-                merged = {c: new[c] if new[c] != "" else old.get(c, "") for c in COLUMNS}
-                if merged != old:
-                    rows[new["id"]] = merged
-                    counts["updated"] += 1
-                    dirty = True
-                else:
-                    counts["unchanged"] += 1
-            if dirty:
-                self._write_month(city, month, rows)
+        for s in sales:
+            new = {c: "" if s.get(c) is None else str(s[c]) for c in COLUMNS}
+            key, month = new["id"], new["date"][:7]
+            rows = rows_of(month)
+            old = rows.get(key)
+            held = where.get(key)
+            moved = held is not None and held != month
+            if moved:
+                gone = rows_of(held).pop(key, None)
+                dirty.add(held)
+                old = old if old is not None else gone
+            where[key] = month
+            if old is None:
+                rows[key] = new
+                counts["new"] += 1
+                dirty.add(month)
+                continue
+            merged = {c: new[c] if new[c] != "" else old.get(c, "") for c in COLUMNS}
+            if merged != old or moved:
+                rows[key] = merged
+                counts["updated"] += 1
+                dirty.add(month)
+            else:
+                counts["unchanged"] += 1
+        for month in sorted(dirty):
+            self._write_month(city, month, cache[month])
         return counts
 
     def remove(self, city, drop, since=""):
@@ -93,6 +120,10 @@ class Store:
             if len(keep) < len(rows):
                 removed += len(rows) - len(keep)
                 self._write_month(city, month, keep)
+                where = self._where.get(city)
+                for k in (rows.keys() - keep.keys()) if where is not None else ():
+                    if where.get(k) == month:
+                        del where[k]
         return removed
 
     def iter_rows(self, city):

@@ -37,7 +37,16 @@ How it fetches
   Elsewhere a 403 or 429 stops fetching from that host for the run. Either way a refusal starts a
   cool-down of 1, 3, then 7 days for consecutive refusals (the same steps as engine.live_listings); there are no
   retries around a refusal. Each listing keeps a manifest (photo URL -> file, bytes, fetched time, failures), so a
-  run fetches only what is still missing, and a listing is ready when every wanted photo is held.
+  run fetches only what is still missing, and a listing is ready when every wanted photo is held. A photo the host
+  called gone (404/410) is never asked for again, in every place. A listing takes one of the run's places only when
+  something of it can be asked for now: one already held, or whose missing photos are all gone or on hosts that are
+  stopped, cooling down, at their per-run cap or refused by robots.txt, is passed over and counted with its reason.
+
+The run's audit (``log_report``, run-log lines of engine/runlog.py, component photos.fetch): per image host the photos
+wanted, fetched and the reasons the rest were not; per listing completed, partly held or nothing held, with the main
+reason. Reasons are the run log's "kind/reason" codes (refused/http_403, navigation/gone, limit/cap, ...). The log is
+public, so these carry counts, image host names and codes only, never a URL, an address or anything a publisher
+served.
 
 Crops stay consistent: the tagger copies the held (shrunk) file into its working folder, the model sees exactly that
 image, and defect crops are cut from the same file, so the normalised boxes and the crop source agree.
@@ -58,6 +67,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import runlog
 from .netguard import urlopen_public
 from .robots import MAX_CRAWL_DELAY, RobotsFile
 
@@ -73,10 +83,6 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 HELD_NAME = re.compile(r"p\d{2,4}\.(?:jpg|jpeg|png|gif|webp)")
 CROP_MAX_BYTES = 200_000          # a published crop is a <= 320 px JPEG; anything bigger is not a crop
 ROBOTS_RECHECK_DAYS = 7           # strict mode: a host that would not serve robots.txt is asked again after this
-
-
-class HostBlocked(Exception):
-    pass
 
 
 def _key(url):
@@ -195,6 +201,46 @@ def _no_rules(robots, url):
     return parser is not None and not parser.groups
 
 
+def _code(error, ai=False):
+    """A photo request's failure as the run log's "kind/reason" (engine/runlog.py): never the exception's text (it
+    can carry a URL)."""
+    return runlog.code(*runlog.classify(error, ai))
+
+
+def _split(code):
+    kind, _, reason = code.partition("/")
+    return kind, reason
+
+
+def log_report(city, report, closed_hosts=None):
+    """The fetch report as run-log lines (engine/runlog.py, component photos.fetch), for a public log: counts, image
+    host names and reason codes only (never a photo or listing URL, an address, or anything a publisher served).
+    One line for the listings; one per listing reason; one per image host with its counts and one per host and
+    reason for the photos not fetched (photos=N); one per host not read now (`closed_host_codes`)."""
+    out = report.get("outcomes") or {}
+    runlog.event("photos.fetch", "OK", place=city, stage="listings", queued=report["listings"],
+                 completed=out.get("completed", 0), partly=out.get("partly", 0), nothing=out.get("nothing", 0),
+                 held=report.get("alreadyHeld", 0), passedOver=report.get("unreachable", 0),
+                 switchedOff=report.get("skipped", 0), later=report.get("notReached", 0), photos=report["photos"],
+                 mb=round(report["bytes"] / 1e6, 1), robotsRequests=report.get("robotsRequests") or 0,
+                 budgetReached=1 if report.get("budgetReached") else None)
+    for outcome, field in (("PARTIAL", "partlyWhy"), (None, "nothingWhy")):
+        for code, n in sorted((out.get(field) or {}).items()):
+            runlog.event("photos.fetch", outcome, *_split(code), city, None, "listing", listings=n)
+    for code, n in sorted((report.get("passedOver") or {}).items()):
+        runlog.event("photos.fetch", "SKIPPED", *_split(code), city, None, "listing", listings=n)
+    for host, h in sorted((report.get("hosts") or {}).items()):
+        runlog.event("photos.fetch", "OK", place=city, site=host, stage="photo", wanted=h["wanted"],
+                     fetched=h["fetched"], requests=(report.get("hostRequests") or {}).get(host, 0))
+        for code, n in sorted(h["notFetched"].items()):
+            kind, reason = _split(code)
+            runlog.event("photos.fetch", "SKIPPED" if reason == "cooling_down" else None, kind, reason, city, host,
+                         "photo", photos=n)
+    for host, (code, until) in sorted((closed_hosts or {}).items()):
+        runlog.event("photos.fetch", "SKIPPED", *_split(code), city, host, "host", until=until)
+    runlog.flush()
+
+
 class PhotoHold:
     def __init__(self, root=HOLD_DIR, max_bytes=MAX_BYTES):
         self.root = Path(root)
@@ -266,6 +312,17 @@ class PhotoHold:
                 return None
         return "robots" if verdicts == {"robots"} else "cooling"
 
+    def closed_host_codes(self, now=None):
+        """{host: (run-log code, until)} for hosts not asked now (robots.txt not usable, or cooling down)."""
+        now = (now or datetime.now(timezone.utc)).isoformat()
+        out = {}
+        for host, record in sorted((_read_json(self._hosts_path()) or {}).items()):
+            if (record.get("robotsUnreadableUntil") or "") > now:
+                out[host] = ("refused/robots_unreadable", record["robotsUnreadableUntil"])
+            elif (record.get("coolUntil") or "") > now:
+                out[host] = ("refused/cooling_down", record["coolUntil"])
+        return out
+
     def closed_hosts(self, now=None):
         """{host: "robots.txt not usable until <date>" or "cooling down until <date>"} for hosts not asked now."""
         now = (now or datetime.now(timezone.utc)).isoformat()
@@ -283,6 +340,9 @@ class PhotoHold:
             path = self.held(city, listing_url, photo_url)
             if path:
                 return path.read_bytes(), path.suffix.lstrip(".")
+            if (self.manifest(city, listing_url)["photos"].get(photo_url) or {}).get("gone"):
+                # the host said this photo is gone (404/410): never asked again, the publisher fallback included
+                raise urllib.error.HTTPError(photo_url, 410, "gone at its host (remembered)", {}, None)
             return fallback(photo_url)
         return load
 
@@ -294,9 +354,16 @@ class PhotoHold:
 
         ``loader(url) -> (bytes, ext)`` is the tagger's downloader; ``shrink(path) -> jpeg bytes`` is optional.
         ``strict_robots``, ``host_gap``/``host_jitter`` (seconds) and ``host_cap`` (photos per host this run) are the
-        capped places' rules (module docstring). Returns a report: listings, photos and bytes fetched, ready
-        listings, hosts stopped, failures, and per host the photo requests made (``hostRequests``), robots.txt
-        requests (``robotsRequests``) and hosts left alone for their robots.txt (``robotsRefused``).
+        capped places' rules (module docstring). A listing takes one of the run's ``listing_limit`` places only when
+        something of it can be asked for now: one already fully held, or whose missing photos are all on hosts that
+        are stopped, cooling down, at their cap, refused by robots.txt or gone (404/410, never asked again), is
+        passed over with its reason. Returns a report: listings, photos and bytes fetched, ready listings, hosts stopped, failures,
+        per host the photo requests made (``hostRequests``), robots.txt requests (``robotsRequests``), hosts left
+        alone for their robots.txt (``robotsRefused``), and for the run's audit (``log_report``):
+        ``hosts`` (per image host: photos wanted, fetched, and the reasons the rest were not), ``outcomes`` (per
+        listing taken: completed, partly held, nothing held, with the main reason) and ``passedOver`` (reasons).
+        Reasons are run-log codes ("kind/reason", engine/runlog.py): never a URL, an address or anything a
+        publisher served. ``log`` gets the run-log lines of refusals as they happen.
         """
         from .listing_analysis import photos_disabled, sniff_image   # late import: listing_analysis imports this module
 
@@ -306,7 +373,27 @@ class PhotoHold:
         stopped, spent = set(), 0
         last, made = {}, {}
         report = {"listings": 0, "photos": 0, "bytes": 0, "ready": 0, "stoppedHosts": [], "failures": 0,
-                  "skipped": 0, "budgetReached": False, "hostRequests": made, "robotsRefused": [], "capReached": []}
+                  "skipped": 0, "budgetReached": False, "hostRequests": made, "robotsRefused": [], "capReached": [],
+                  "unreachable": 0, "alreadyHeld": 0, "notReached": 0, "hosts": {}, "passedOver": {},
+                  "outcomes": {"completed": 0, "partly": 0, "nothing": 0, "partlyWhy": {}, "nothingWhy": {}}}
+        stop_why = {}   # host -> why it was stopped this run (for photos of later listings): a run-log code
+
+        def say(outcome, code, host, stage, **counts):
+            """A run-log line through ``log`` at once (a refusal or a host stopped). Not counted here: the photos it
+            leaves unfetched are counted in ``hosts`` (log_report's per-host lines) and the host's date is in
+            ``closed_host_codes``, so counting it too would add each refusal to the run report twice."""
+            kind, reason = _split(code)
+            log(runlog.text("photos.fetch", outcome, kind, reason, city, host, stage, **counts))
+
+        def tally(host, why=None):
+            """One wanted photo's outcome on ``host``: fetched (``why`` None) or not, and why."""
+            h = report["hosts"].setdefault(host, {"wanted": 0, "fetched": 0, "notFetched": {}})
+            h["wanted"] += 1
+            if why is None:
+                h["fetched"] += 1
+            else:
+                h["notFetched"][why] = h["notFetched"].get(why, 0) + 1
+            return why
 
         def robots_ok(host, photo_url, record):
             """Strict mode: the host's robots.txt verdict, remembered ROBOTS_RECHECK_DAYS when it was unreadable."""
@@ -319,11 +406,63 @@ class PhotoHold:
                 why = (getattr(robots, "reasons", None) or {}).get(host) or "not served"
                 record.update(robotsUnreadableUntil=(now + timedelta(days=ROBOTS_RECHECK_DAYS)).isoformat(),
                               lastError=f"robots.txt not usable: {why}")
-                log(f"{city}: {host} robots.txt not usable ({why}); host not read for {ROBOTS_RECHECK_DAYS} days")
+                say("REFUSED", "refused/robots_unreadable", host, "robots", until=record["robotsUnreadableUntil"])
             else:
                 record.pop("robotsUnreadableUntil", None)
                 record["robots"] = "no rules (no file, or none for us)" if _no_rules(robots, photo_url) else "obeyed"
             return ok
+
+        def robots_refusal(host, photo_url, record):
+            """None when robots.txt lets this photo be read, else the reason in words."""
+            if robots_ok(host, photo_url, record):
+                return None
+            if host not in report["robotsRefused"]:
+                report["robotsRefused"].append(host)
+            until = record.get("robotsUnreadableUntil") or ""
+            if host in (getattr(robots, "unreadable", None) or ()) or until > now.isoformat():
+                return "refused/robots_unreadable"
+            return "refused/robots_disallow"
+
+        def closed_why(host, record):
+            """Why nothing may be asked of ``host`` now, before robots.txt (None: it may be asked)."""
+            if host in stopped:
+                return stop_why.get(host, "refused/cooling_down")
+            if (record.get("coolUntil") or "") > now.isoformat():
+                return "refused/cooling_down"
+            return None
+
+        def gone(photos, u):
+            return bool((photos.get(u) or {}).get("gone"))
+
+        def at_cap(host):
+            """"limit/cap" when ``host`` has had its ``host_cap`` photos this run, else None."""
+            if host_cap is None or made.get(host, 0) < host_cap:
+                return None
+            if host not in report["capReached"]:
+                report["capReached"].append(host)
+            return "limit/cap"
+
+        def pass_over_why(item):
+            """None when something of this listing can be asked for now, else why not: every wanted photo is held,
+            or every one still missing is gone (404/410), on a host stopped, cooling down or at its per-run cap, or
+            refused by its robots.txt (read once a run, as fetching would; strict mode remembers an unusable one for
+            a week)."""
+            photos = self.manifest(city, item["url"])["photos"]
+            missing = [u for u in item["photoUrls"] if not self.held(city, item["url"], u)]
+            if not missing:
+                return "already held"
+            open_ = [u for u in missing if not gone(photos, u)]
+            if not open_:
+                return "navigation/gone"   # only photos the host called gone (404/410) are missing
+            whys = []
+            for u in open_:
+                host = urlsplit(u).netloc
+                record = hosts.setdefault(host, {})
+                why = closed_why(host, record) or at_cap(host) or robots_refusal(host, u, record)
+                if why is None:
+                    return None
+                whys.append(why)
+            return max(sorted(set(whys)), key=whys.count)
 
         def wait_for(host, photo_url):
             """Sleep until this host may be asked again; False when its Crawl-delay is too long to honour."""
@@ -338,32 +477,21 @@ class PhotoHold:
                 sleep(gap - since)
             return True
 
-        def unreachable(item):
-            """Every photo still missing is on a host that is stopped, cooling down or (strict mode) remembered as
-            having refused robots.txt: nothing to ask for, so the listing does not take a place in the run."""
-            photos = self.manifest(city, item["url"])["photos"]
-            missing = [u for u in item["photoUrls"] if not self.held(city, item["url"], u)
-                       and not (strict_robots and (photos.get(u) or {}).get("gone"))]
-            if not missing and any(not self.held(city, item["url"], u) for u in item["photoUrls"]):
-                return True   # only gone photos are missing: nothing to ask for
-            if not missing:
-                return False
-            for u in missing:
-                record = hosts.get(urlsplit(u).netloc) or {}
-                if not (urlsplit(u).netloc in stopped or (record.get("coolUntil") or "") > now.isoformat()
-                        or (strict_robots and (record.get("robotsUnreadableUntil") or "") > now.isoformat())):
-                    return False
-            return True
-
         taken = 0
-        for item in items:
+        for index, item in enumerate(items):
             if taken >= listing_limit:
+                report["notReached"] = len(items) - index
                 break
             if photos_disabled(item.get("source")):
                 report["skipped"] += 1
                 continue
-            if unreachable(item):
-                report["unreachable"] = report.get("unreachable", 0) + 1
+            why = pass_over_why(item)
+            if why == "already held":
+                report["alreadyHeld"] += 1
+                continue
+            if why is not None:
+                report["unreachable"] += 1
+                report["passedOver"][why] = report["passedOver"].get(why, 0) + 1
                 continue
             taken += 1
             m = self.manifest(city, item["url"])
@@ -371,54 +499,63 @@ class PhotoHold:
             m["createdAt"] = m.get("createdAt") or now.isoformat()
             m["wanted"] = list(item["photoUrls"])
             report["listings"] += 1
+            missed = []   # this listing's reasons for photos not fetched this run
             for n, photo_url in enumerate(item["photoUrls"]):
                 if self.held(city, item["url"], photo_url):
                     continue
                 host = urlsplit(photo_url).netloc
                 record = hosts.setdefault(host, {})
-                if host in stopped or (record.get("coolUntil") or "") > now.isoformat():
-                    continue
-                if host_cap is not None and made.get(host, 0) >= host_cap:
-                    if host not in report["capReached"]:
-                        report["capReached"].append(host)
-                    continue
                 entry = m["photos"].setdefault(photo_url, {"failures": 0})
-                if strict_robots and entry.get("gone"):
-                    continue   # the host said this photo is gone (404/410): never asked again
-                if not robots_ok(host, photo_url, record):
+                if entry.get("gone"):
+                    # the host said this photo is gone (404/410): never asked again, in every place
+                    missed.append(tally(host, "navigation/gone"))
+                    continue
+                closed = closed_why(host, record)
+                if closed:
+                    missed.append(tally(host, closed))
+                    continue
+                if at_cap(host):
+                    missed.append(tally(host, "limit/cap"))
+                    continue
+                refused = robots_refusal(host, photo_url, record)
+                if refused:
                     entry.update(lastError="robots.txt disallows or is not served", failures=entry["failures"] + 1)
                     report["failures"] += 1
-                    if host not in report["robotsRefused"]:
-                        report["robotsRefused"].append(host)
+                    missed.append(tally(host, refused))
                     continue
-                if not wait_for(host, photo_url):
+                if not wait_for(host, photo_url):   # a Crawl-delay over MAX_CRAWL_DELAY: not read
                     stopped.add(host)
-                    log(f"{city}: {host} asks for a Crawl-delay over {MAX_CRAWL_DELAY} s; not read")
+                    stop_why[host] = "refused/crawl_delay"
+                    say("REFUSED", stop_why[host], host, "robots")
+                    missed.append(tally(host, stop_why[host]))
                     continue
                 made[host] = made.get(host, 0) + 1
                 last[host] = clock()
-                def refuse(why):
+                def refuse(why, code):
                     record["blocks"] = record.get("blocks", 0) + 1
                     days = COOL_DOWN_DAYS[min(record["blocks"], len(COOL_DOWN_DAYS)) - 1]
                     record.update(coolUntil=(now + timedelta(days=days)).isoformat(), lastError=why)
                     stopped.add(host)
-                    report.setdefault("refusals", {})[host] = why
-                    log(f"{city}: {host} answered {why}; no more photos from it for {days} day(s)")
+                    stop_why[host] = "refused/cooling_down"   # its later photos this run: the host rests
+                    report.setdefault("refusals", {})[host] = code
+                    say(None, code, host, "photo", until=record["coolUntil"])
                 try:
                     body, ext = loader(photo_url)
                 except urllib.error.HTTPError as exc:
                     if exc.code in (403, 429) or (strict_robots and exc.code not in (404, 410)):
-                        refuse(f"HTTP {exc.code}")
+                        refuse(f"HTTP {exc.code}", _code(exc))
                     elif exc.code in (404, 410):
                         entry["gone"] = True
                     entry.update(lastError=f"HTTP {exc.code}", failures=entry["failures"] + 1)
                     report["failures"] += 1
+                    missed.append(tally(host, _code(exc)))
                     continue
                 except (OSError, ValueError) as exc:
                     if strict_robots:   # a bot check or other non-image answer, a server fault, no answer: stop
-                        refuse(str(exc)[:200] or type(exc).__name__)
+                        refuse(str(exc)[:200] or type(exc).__name__, _code(exc))
                     entry.update(lastError=str(exc)[:200], failures=entry["failures"] + 1)
                     report["failures"] += 1
+                    missed.append(tally(host, _code(exc)))
                     continue
                 record["blocks"] = 0
                 data, suffix = body, ext
@@ -428,13 +565,16 @@ class PhotoHold:
                         src.write_bytes(body)
                         try:
                             data, suffix = shrink(src), "jpg"
-                        except (OSError, ValueError) as exc:
-                            log(f"{city}: could not shrink a photo, keeping the original ({exc})")
+                        except (OSError, ValueError) as exc:   # the original is kept
+                            runlog.event("photos.fetch", "FAILED", "internal", type(exc).__name__, city, host, "shrink")
                 if not sniff_image(data):
                     entry.update(lastError="not an image after shrinking", failures=entry["failures"] + 1)
+                    report["failures"] += 1
+                    missed.append(tally(host, "parse/not_image"))
                     continue
                 if spent + len(data) > byte_budget:
                     report["budgetReached"] = True
+                    missed.append(tally(host, "limit/budget"))
                     break
                 d = self._dir(city, item["url"])
                 d.mkdir(parents=True, exist_ok=True)
@@ -449,10 +589,19 @@ class PhotoHold:
                 entry.update(file=name, bytes=len(data), fetchedAt=now.isoformat(), lastError=None)
                 spent += len(data)
                 report["photos"] += 1
+                tally(host)
             self._save(city, item["url"], m)
+            out = report["outcomes"]
             if self.ready(city, item["url"], item["photoUrls"]):
                 report["ready"] += 1
+                out["completed"] += 1
+            else:
+                kind = "partly" if any(self.held(city, item["url"], u) for u in item["photoUrls"]) else "nothing"
+                out[kind] += 1
+                main = max(sorted(set(missed)), key=missed.count) if missed else "limit/not_reached"
+                out[kind + "Why"][main] = out[kind + "Why"].get(main, 0) + 1
             if report["budgetReached"]:
+                report["notReached"] = len(items) - index - 1
                 break
         report["bytes"] = spent
         report["stoppedHosts"] = sorted(stopped)
@@ -515,8 +664,8 @@ class PhotoHold:
             total -= sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
             shutil.rmtree(d)
             gone += 1
-        if gone:
-            log(f"photo hold over {self.max_bytes / 1e9:.1f} GB: evicted {gone} listings, oldest first")
+        if gone:   # over max_bytes: whole listings evicted, oldest first
+            runlog.event("photos.fetch", "OK", stage="evict", evicted=gone, capGb=round(self.max_bytes / 1e9, 1))
         return gone
 
     def status(self):
@@ -722,7 +871,6 @@ def _is_snapshot(rel, in_store):
 
 
 def _has_image_url(text):
-    import re
     return bool(re.search(r"https?://[^\"\s]+\.(?:jpe?g|png|gif|webp)\b", text, re.I))
 
 
@@ -743,9 +891,11 @@ def main(argv=None):
         problems = check_published(*args.check, stores=args.check_store, hold_root=args.hold)
         for p in problems:
             print(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
+        runlog.event("publish", None, *(("data", "guard") if problems else (None, None)), stage="photos",
+                     problems=len(problems), folders=len(args.check + args.check_store))
+        runlog.summary()
         if problems:
             return 1
-        print(f"publish guard: no held photos under {', '.join(args.check + args.check_store)}")
     if args.status or not (args.purge_all or args.check):
         s = hold.status()
         print(f"photo hold {args.hold}: {s['listings']} listings, {s['photos']} photos, {s['bytes'] / 1e6:.1f} MB")
@@ -753,4 +903,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    runlog.begin()
     sys.exit(main())

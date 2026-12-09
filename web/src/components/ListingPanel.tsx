@@ -11,7 +11,7 @@ import { num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
 import { Breakdown, Card, ConditionChip, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, NONE_SEEN, Point, money, monthYear, NOT_SHOWN, OddMark, Pair, PHOTO_METHOD, recordDiffers, seenCount, shortDate, WarnMark } from './listingParts'
 import { safeUrl } from '../lib/safeUrl'
-import { clearCount, Inconsistency, lessClearCount, oddHead, pairCrops, pairedOnly, shownFindings } from '../lib/findings'
+import { clearCount, Inconsistency, lessClearCount, listingLabel, oddHead, pairCrops, pairedOnly, shownFindings } from '../lib/findings'
 import { MiniBar, Tip } from './MiniBar'
 import { cardTags, LISTING_SAYS, TagChips } from './listingTags'
 
@@ -60,7 +60,7 @@ export default function ListingPanel({ c, city, area, areas, tier, tierTip, tier
   const [zoom, setZoom] = useState<number | null>(null)
   // low-confidence findings (lib/findings.ts) are listed only after "Show low confidence"; off again for the next listing
   const [showLow, setShowLow] = useState(false)
-  const panel = useRef<HTMLElement>(null)
+  const body = useRef<HTMLDivElement>(null)   // the part that scrolls (the header with the tabs stays put)
   const closeBtn = useRef<HTMLButtonElement>(null)
 
   // focus moves into the panel and returns to where it was on close
@@ -69,7 +69,9 @@ export default function ListingPanel({ c, city, area, areas, tier, tierTip, tier
     closeBtn.current?.focus()
     return () => back?.focus?.()
   }, [])
-  useEffect(() => { setTab('overview'); setShowLow(false); panel.current?.scrollTo(0, 0) }, [c.id])
+  useEffect(() => { setTab('overview'); setShowLow(false); body.current?.scrollTo(0, 0) }, [c.id])
+  // a tab opens at its top, not at the scroll position of the tab before it
+  const openTab = (id: Tab) => { setTab(id); body.current?.scrollTo(0, 0) }
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && zoom == null) onClose() }
     document.addEventListener('keydown', key)
@@ -95,7 +97,7 @@ export default function ListingPanel({ c, city, area, areas, tier, tierTip, tier
   const findingCount = clearCount(c.photo)
 
   return <div className="lp-layer" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose() }}>
-    <aside className="lp" ref={panel} role="dialog" aria-modal="true" aria-label={`Listing: ${c.address ?? 'home for sale'}`}>
+    <aside className="lp" role="dialog" aria-modal="true" aria-label={`Listing: ${c.address ?? 'home for sale'}`}>
       <header className="lp-head">
         <div className="lp-top">
           <div>
@@ -116,11 +118,11 @@ export default function ListingPanel({ c, city, area, areas, tier, tierTip, tier
         </div>}
         <div className="lp-tabs" role="tablist">
           {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Findings (${findingCount})` : 'Findings'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
-            <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>{label}</button>)}
+            <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => openTab(id)}>{label}</button>)}
         </div>
       </header>
 
-      <div className="lp-body">
+      <div className="lp-body" ref={body}>
         {tab === 'overview' && <Overview key={c.id} c={c} detail={detail} loaded={!c.detail || detail != null} publisher={publisher} />}
         {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} odd={odd} hasCrops={crops.length > 0} open={setZoom} publisher={publisher}
           count={findingCount} lowCount={lowCount} showLow={showLow} setShowLow={setShowLow} />}
@@ -277,7 +279,7 @@ function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, publisher, c
     {lowCount > 0 && <button className="lc-link lp-low-toggle" aria-pressed={showLow} onClick={() => setShowLow(!showLow)}>
       {showLow ? 'Hide low confidence' : `Show low confidence (${lowCount})`}</button>}
     {hasCrops && <p className="muted lc-small">Crops of {credit} photos (tap to enlarge) · <a href={safeUrl(p.creditUrl ?? c.url)} target="_blank" rel="noopener noreferrer">all photos on {credit} ↗</a></p>}
-    {p.labelled.length > 0 && <p className="lc-small">Virtually staged (labelled: “{p.labelled[0]}”)</p>}
+    {p.labelled.length > 0 && <p className="lc-small">{listingLabel(p.labelled[0])}</p>}
     {p.missing.length > 0 && <p className="lc-small muted">{NOT_SHOWN}{p.missing.join(', ')}</p>}
   </>
 }

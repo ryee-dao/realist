@@ -17,7 +17,8 @@ on:
     paths: ["engine/**", "web/**", ".github/workflows/pipeline.yml"]
   # After each listings harvest (three a day) and each photo tagging run the site is rebuilt, so new homes and their
   # photo findings show up the same day. These runs do not contact the cities' record systems again: they rebuild
-  # from the stored records (see the harvest step).
+  # from the stored records (see the harvest step). A Photo tags run (hourly) triggers a rebuild only when it changed
+  # something the site shows: see the gate job below.
   workflow_run:
     workflows: ["Harvest live listings", "Photo tags"]
     types: [completed]
@@ -29,9 +30,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Rebuilds: build or skip, in about half a minute (tools/build_gate.py). `workflow_run` cannot read the triggering
+  # run's outputs, so the signal is the data branch itself. Each full build records, on the data branch
+  # (build-state/site-build.json), a hash of the listing-analysis/ files it read (paths and git blob ids only; the usage
+  # ledger, AI health, tag history and comparisons left out: no page reads them). A run started by a successful Photo
+  # tags run compares that with the branch now and skips the build when nothing changed (about 27 such runs a day,
+  # most with nothing new). Every other start builds as before: a push, the daily schedule, a manual run, a listings
+  # harvest (its new homes arrive through the listings cache, which this hash does not see). It also builds when the
+  # last recorded build is 20 hours old or more, when there is no record, and on any doubt or error, so nothing can
+  # stay stale for long if the signal is ever wrong. A skipped run skips every job below; the tests still run on every
+  # real build.
+  gate:
+    # a harvest that failed has nothing new to publish; a Photo tags run that failed may still have saved summaries or
+    # tags (its store is saved whatever happens), so the gate looks at the data branch for it too
+    if: >-
+      github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' ||
+      (github.event.workflow_run.name == 'Photo tags' && github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read     # reads the data branch's file list and the last build's record
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/build_gate.py
+          sparse-checkout-cone-mode: false
+      - id: gate
+        name: Build or skip
+        env:
+          EVENT: ${{ github.event_name }}
+          TRIGGER: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          if [ "$EVENT" = workflow_run ] && [ "$TRIGGER" = "Photo tags" ]; then
+            # the data branch's newest commit, its trees only (no file content is downloaded but the build record)
+            git clone --quiet --depth 1 --filter=blob:none --no-checkout --branch data \
+              "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$RUNNER_TEMP/data" \
+              || echo "::warning::Could not read the data branch; building"
+          fi
+          python3 tools/build_gate.py decide "$RUNNER_TEMP/data"
+
   run:
-    # a harvest or tagging run that failed has nothing new to publish
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: gate
+    if: needs.gate.outputs.build != 'false'
     runs-on: ubuntu-latest
     # 120: room for a first Alameda County backfill (about 550 requests, 17 minutes) should the seeded store be missing,
     # on top of the usual run; an ordinary day adds a few minutes for the two Bay Area places
@@ -112,6 +156,16 @@ jobs:
           else
             mkdir store && cd store && git init -q -b data
             git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+
+      # What this build reads from the photo store, recorded after the build below (the gate job compares it)
+      - id: sitekey
+        name: Note the analysis files this build reads
+        if: steps.mode.outputs.mode != 'fast'
+        continue-on-error: true   # no key only means the next Photo-tags-started run builds
+        run: |
+          if git -C store rev-parse -q --verify HEAD >/dev/null; then
+            echo "key=$(python tools/build_gate.py key store)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Optional engine extras (Parquet export for the Explore page)
@@ -213,7 +267,8 @@ jobs:
                 command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
                 browser_installed=true
               fi
-              xvfb-run -a python -m engine.live_listings --city "$city" --output harvested-listings || echo "::warning::Could not refresh $city listings"
+              # --station github: sites another station delivered lately (stations-absorbed.json, from the harvest) are left to it
+              xvfb-run -a python -m engine.live_listings --city "$city" --output harvested-listings --station github || echo "::warning::Could not refresh $city listings"
             fi
             # The raw snapshot holds publishers' photo links (and every publisher's copy of each description), so
             # it is never copied into the site. The pages read listing-cards.json (our own figures and, for 30 days
@@ -245,7 +300,7 @@ jobs:
           REALIST_LISTING_HEADLESS: "0"
         run: |
           command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
-          xvfb-run -a python -m engine.live_listings --mode sold --store store --output harvested-listings \
+          xvfb-run -a python -m engine.live_listings --mode sold --store store --output harvested-listings --station github \
             || echo "::warning::Could not refresh the sold listing feed"
 
       # For-sale listing history (engine/listing_watch.py), OFF unless the repository variable REALIST_LISTING_WATCH
@@ -282,11 +337,17 @@ jobs:
         if: always() && steps.mode.outputs.mode != 'fast'
         env:
           WATCH_OK: ${{ steps.watchvault.outcome == 'success' }}
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
         run: |
           python -m engine.live_listings --export-seed store/listing-seed --output harvested-listings \
             || echo "::warning::Could not export the listing seed"
+          # GitHub's own cool-downs (its standby reads, this run's sold reading) for the home station, sealed
+          # (engine/station.py export; rewritten only when they change), so a refusal here rests the site there too
+          python -m engine.station export --output harvested-listings --to store/stations/github \
+            || echo "::warning::Could not export GitHub's cool-downs for the stations"
           cd store
           git add listing-seed
+          if [ -d stations/github ]; then git add stations/github; fi
           # the cards' last-sale cache (engine/last_sales.py): public recorded sale dates and prices per listed address,
           # kept so each run asks the city records only about addresses not answered yet
           for f in _lookups/*_last_sales.json; do if [ -e "$f" ]; then git add "$f"; fi; done
@@ -383,10 +444,43 @@ jobs:
         if: steps.mode.outputs.mode == 'fast'
         run: python tools/site_manifest.py verify web/dist/data
 
+      # The run log's report (engine/runlog.py, README "Run log"): per component, place and site the counts and reason
+      # codes only (no link, no address, no page or description text), so a person or an AI can read one small file
+      # instead of the whole log. Kept 5 days.
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: run-report
+          path: ${{ runner.temp }}/run-report.json
+          retention-days: 5
+          if-no-files-found: ignore
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b   # v5.0.0
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa   # v3.0.1
         with:
           path: web/dist
+
+      # The gate job's record (tools/build_gate.py): only after a full build got this far. A failure here never fails
+      # the run; the next Photo-tags-started run then simply builds.
+      - name: Record what this build read
+        if: success() && steps.mode.outputs.mode != 'fast' && steps.sitekey.outputs.key != ''
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.sitekey.outputs.key }}
+        run: |
+          python tools/build_gate.py mark store "$KEY"
+          cd store
+          git config user.name "realist-pipeline"
+          git config user.email "actions@users.noreply.github.com"
+          git add build-state
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -q -m "Site build $(date -u +%Y-%m-%dT%H:%MZ)"
+          for attempt in 1 2 3; do
+            if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase --autostash origin data; fi
+            git push -q origin HEAD:data && exit 0
+            sleep $((attempt * 10))
+          done
+          echo "::warning::Could not record the build; the next Photo tags run rebuilds"
 
   # Deploys in its own job: the site artifact is only reliably visible to the deploy step once the job that
   # uploaded it has finished.

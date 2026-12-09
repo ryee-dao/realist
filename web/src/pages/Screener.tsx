@@ -1,5 +1,5 @@
 import '../styles/finder.css'
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
@@ -39,9 +39,9 @@ function value(a: Area, f: Factor): string | null {
     case 'property': return `${a.propertyRate!.toFixed(1)}`
   }
 }
-/** Factors whose figure is missing only for being too thin (too few sales or residents): shown as N/A. */
 /** The grade each factor shows (lib/grades.ts GRADED), for the N/A box's reason. */
 const GRADED_OF: Partial<Record<Factor, Graded>> = { growth5: 'change5y', growth1: 'change1y', crime: 'violentRate', property: 'propertyRate' }
+/** Factors whose figure is missing only for being too thin (too few sales or residents): shown as N/A. */
 const THIN: Partial<Record<Factor, Thin>> = { growth1: 'change1y', growth5: 'change5y', crime: 'violent', property: 'property' }
 
 interface Scored { area: Area; score: number; pctl: Partial<Record<Factor, number>>; missing: Factor[]; rank: number; tier: Tier; demoted: boolean }
@@ -98,6 +98,9 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   // (lib/goal.ts goalScope; its presets are rebalanced where no incident weight is offered)
   const { offered, presets } = useMemo(() => goalScope(city, data?.areas ?? [], incPool), [city, data, incPool])
   const goal = useGoal(presets, SEED.w)
+  // a ?w= link sets the goal once, on the first Find areas of the visit; the link stays in the address, so without this
+  // every later mount (another city, back from New listings) put the link's weights back over the goal chosen since
+  useEffect(() => { SEED.w = null }, [])
   const { w } = goal
   const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
   const shown = FACTORS_HERE.filter((f) => offered(f.id))

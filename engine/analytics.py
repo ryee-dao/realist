@@ -969,6 +969,7 @@ def window_stats(rows):
         "n": len(prices),
         "median": round(quantile(prices, 0.5)) if len(prices) >= MIN_N else None,
         "ppsf": round(quantile(ppsf, 0.5)) if len(ppsf) >= MIN_N else None,
+        "nPpsf": len(ppsf),
     }
 
 
@@ -1047,8 +1048,9 @@ def build_city(store, city, out_dir):
         now3, now12 = window_stats(rows3[0]), window_stats(last12)
         # the changes: like with like (basis); None where there is none
         c3, c12 = pb.pair(rows3, (cur3, prev3), type=tkey), pb.pair(rows12, (cur12, prev12), type=tkey)
-        a3, was3 = (window_stats(c3[0]), window_stats(c3[1])) if c3 else ({"n": 0}, {"n": 0})
-        a12, was12 = (window_stats(c12[0]), window_stats(c12[1])) if c12 else ({"n": 0}, {"n": 0})
+        none = {"n": 0, "nPpsf": 0}
+        a3, was3 = (window_stats(c3[0]), window_stats(c3[1])) if c3 else (none, none)
+        a12, was12 = (window_stats(c12[0]), window_stats(c12[1])) if c12 else (none, none)
         prices12 = sorted(r["price"] for r in last12)
         step = nice_step((quantile(prices12, 0.95) or 1) / 14)
         edges = [step * i for i in range(16)]
@@ -1060,7 +1062,8 @@ def build_city(store, city, out_dir):
             "kpi": {
                 # a year-on-year figure needs enough sales on both sides to mean anything
                 "median": now3["median"], "medianYoY": pct_change(a3["median"], was3["median"]) if min(a3["n"], was3["n"]) >= 30 else None,
-                "ppsf": now3["ppsf"], "ppsfYoY": pct_change(a3["ppsf"], was3["ppsf"]) if min(a3["n"], was3["n"]) >= 30 else None,
+                # ...counted in sales with a floor area (condos and co-ops seldom have one)
+                "ppsf": now3["ppsf"], "ppsfYoY": pct_change(a3["ppsf"], was3["ppsf"]) if min(a3["nPpsf"], was3["nPpsf"]) >= 30 else None,
                 "sales12": now12["n"], "salesYoY": pct_change(a12["n"], was12["n"]) if pb.counts_comparable(cur12, prev12) else None,
                 "median12": now12["median"], "ppsf12": now12["ppsf"],
                 # the 12-month median against the 12 months before: the figure the Areas and Market area views use
@@ -1152,7 +1155,9 @@ def build_city(store, city, out_dir):
             "lat": round(median([r["lat"] for r in located]), 4) if located else None,
             "lon": round(median([r["lon"] for r in located]), 4) if located else None,
             "sales12": now12["n"],
-            "salesYoY": pct_change(a12["n"], was12["n"]) if was12["n"] >= 10 and not no_volume and pb.counts_comparable(cur12, prev12) else None,
+            # the floor area-series.json uses for the same change (area_trends.YOY_FLOOR), so the Areas and Market
+            # pages never disagree on whether an area has one
+            "salesYoY": pct_change(a12["n"], was12["n"]) if was12["n"] >= YOY_MIN_SALES and not no_volume and pb.counts_comparable(cur12, prev12) else None,
             "median12": now12["median"],
             "medianLow": low, "medianHigh": high,
             "medianYoY": median_yoy, "medianYoYLow": yoy_low, "medianYoYHigh": yoy_high,
@@ -1431,8 +1436,11 @@ def write_query_files(out_dir, city, cfg, rows, areas, meta, counts_hidden=False
 
 
 def _dump(path, obj):
+    # allow_nan=False: a NaN or infinity stops the build here, where Python would otherwise write a bare NaN that the
+    # browser's JSON.parse rejects (the whole page fails to load). Serialised first, so a failure leaves the old file.
+    text = json.dumps(obj, separators=(",", ":"), allow_nan=False)
     with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, separators=(",", ":"))
+        f.write(text)
 
 
 def build_index(out_dir, facts, runs, generated_at):

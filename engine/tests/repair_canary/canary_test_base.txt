@@ -1,0 +1,28 @@
+"""The canary reader's existing test (copied into the canary's scratch checkout as engine/tests/test_canaryfix_base.py):
+the old card shape, with a rental and a coming-soon card that must be left out."""
+import unittest
+
+from engine.listing_sources import canaryfix
+from engine.listing_sources.pages import Page
+
+OLD = ('<li class="home" data-url="/homes/p/12-example-a-st" data-price="300000" data-listed="2026-03-02" '
+       'data-status="active">12 Example A St, Philadelphia, PA 19103</li>'
+       '<li class="home" data-url="/rent/p/9-example-b-st" data-price="1500" data-listed="2026-03-02" '
+       'data-status="active">9 Example B St, Philadelphia, PA 19103</li>'
+       '<li class="home" data-url="/homes/p/7-example-c-st" data-price="250000" data-listed="2026-03-02" '
+       'data-status="coming soon">7 Example C St, Philadelphia, PA 19103</li>')
+
+
+class CanaryBaseTest(unittest.TestCase):
+    def test_old_cards_keep_active_sales_only(self):
+        rows = canaryfix.search(Page(OLD), "philadelphia", None)
+        self.assertEqual([r["url"] for r in rows], ["https://canary.invalid/homes/p/12-example-a-st"])
+        self.assertEqual(rows[0]["price"], 300000)
+
+    def test_no_cards_is_an_error(self):
+        with self.assertRaises(ValueError):
+            canaryfix.search(Page("<p>nothing</p>"), "philadelphia", None)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
 from engine import live_listings as feed
-from engine.listing_sources import atproperties, coldwell_banker, compass, everyhome, movoto, onekey, pages, trulia, weichert
+from engine.listing_sources import atproperties, coldwell_banker, compass, everyhome, movoto, northrop, onekey, pages, trulia, weichert
 from engine.listing_sources.pages import Blocked, InactiveListing, Page
 
 
@@ -324,6 +324,62 @@ class EnrichTests(unittest.TestCase):
 
         self.assertIsInstance(feed.enrich(snapshot, {}, self.now, 3, load=load, pause=lambda _: None), Blocked)
         self.assertEqual(len(calls), 1)
+
+
+class HeldCompleteTests(unittest.TestCase):
+    """Own pages are opened only for homes that what every site already holds leaves without a description or a
+    gallery (live_listings.held_complete); the run's detail budget is the same, it just goes to homes that need it."""
+    now = datetime(2026, 11, 24, 2, tzinfo=timezone.utc)
+    TEXT = "A made-up full description of a test home, long enough to count as a usable description here."
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        held = [{"url": "a/full", "address": "1 Test St, Chicago, IL 60601", "zip": "60601", "price": 300000,
+                 "date": "2026-11-23", "description": self.TEXT, "photos": ["p1", "p2", "p3"], "source": "Weichert"},
+                {"url": "a/text", "address": "2 Test St, Chicago, IL 60601", "zip": "60601", "price": 300000,
+                 "date": "2026-11-23", "description": self.TEXT, "photos": ["p1"], "source": "Weichert"}]
+        feed.write_snapshot(self.root / "sources" / "weichert" / "chicago" / "new-listings.json",
+                            {"status": "ready", "asOf": (self.now - timedelta(hours=10)).isoformat(),
+                             "source": "Weichert", "rows": held})
+
+    def snapshot(self):
+        rows = [{"url": f"b/{n}", "address": f"{n} Test St, Chicago, IL 60601", "zip": "60601", "price": 300000,
+                 "date": "2026-11-23"} for n in (1, 2, 3)]
+        return {"provider": "movoto", "city": "chicago", "rows": rows}
+
+    def run_enrich(self, limit):
+        snapshot, calls = self.snapshot(), []
+
+        def load(url):
+            calls.append(url)
+            raise RuntimeError("no page here")
+
+        complete = feed.held_complete(self.root, "chicago", self.now)
+        feed.enrich(snapshot, {}, self.now, limit, load=load, pause=lambda _: None, complete=complete)
+        opened = [r["url"] for r in snapshot["rows"] if r.get("detailAttemptAt")]
+        return opened, calls
+
+    def test_a_home_another_site_filled_is_not_opened_and_a_gallery_less_one_is(self):
+        opened, calls = self.run_enrich(limit=20)
+        # 1 Test St has text and a gallery from the other site; 2 Test St has text but no gallery; 3 is unknown
+        self.assertEqual(opened, ["b/2", "b/3"])
+        self.assertEqual(len(calls), 2)
+
+    def test_the_budget_moves_to_the_next_home_and_never_grows(self):
+        opened, calls = self.run_enrich(limit=1)
+        self.assertEqual((opened, len(calls)), (["b/2"], 1))
+        snapshot, calls = self.snapshot(), []
+        feed.enrich(snapshot, {}, self.now, 1, load=lambda url: calls.append(url) or (_ for _ in ()).throw(
+            RuntimeError("no page")), pause=lambda _: None)
+        self.assertEqual(len(calls), 1)   # without the test: the same one request, to the first home
+
+    def test_a_backfill_read_counts_as_held(self):
+        feed.write_snapshot(self.root / "chicago" / feed.BACKFILL_FILE, {"pages": {"a/text": {
+            "provider": "weichert", "readAt": self.now.isoformat(), "photos": ["g1", "g2", "g3", "g4"]}}})
+        opened, _ = self.run_enrich(limit=20)
+        self.assertEqual(opened, ["b/3"])
 
 
 class MergeTests(unittest.TestCase):
@@ -659,6 +715,96 @@ class ApiAndModeTests(unittest.TestCase):
             self.assertTrue(browser.headless_default())
         with patch.dict("os.environ", {"DISPLAY": ":99", "REALIST_LISTING_HEADLESS": "1"}, clear=False):
             self.assertTrue(browser.headless_default())
+
+
+def coldwell_results(statuses, next_page=True, badge="Coming Soon"):
+    """A hand-made "Newest" results page in Coldwell Banker's shape: one item-list entry and one card per status.
+    A pinned "Coming Soon" card wears `badge` in its corner, which is not always "Coming Soon"."""
+    base = coldwell_banker.HOST + "/pa/philadelphia/"
+    entries = [{"@type": ["Product", "RealEstateListing"], "url": f"{base}{n}-example-st/pid_{9000 + n}/"}
+               for n in range(len(statuses))]
+    collection = {"@type": "CollectionPage", "mainEntity": {"itemListElement": entries}}
+    cards = "".join(
+        f'<div class="property-snapshot-psr-panel" data-pid="{9000 + n}" data-detailurl="/pa/philadelphia/{n}-example-st/pid_{9000 + n}/">'
+        + (f'<span class="property-status-indicator-text">{badge}</span>' if status == "Coming Soon" else "")
+        + f'<div class="description-summary"><ul><li>Townhouse</li><li>{status}</li><li class="updated-info">Updated 2 hours ago</li>'
+          f'<li>MLS #TEST{n}</li></ul></div></div>'
+        for n, status in enumerate(statuses))
+    more = f'<link rel="next" href="{base}p_2/" />' if next_page else ""
+    return Page(more + schema(collection) + cards)
+
+
+class ColdwellBankerPinnedTests(unittest.TestCase):
+    """The "Newest" results pin every "Coming Soon" home first; in December 2026 they filled two to three pages."""
+
+    def test_pinned_pages_and_cards_are_skipped(self):
+        self.assertEqual(coldwell_banker.detail_links(coldwell_results(["Coming Soon"] * 24), "philadelphia"), [])
+        # a pinned home wearing a "Price Reduced" badge is still Coming Soon: the old badge check read all 24
+        page = coldwell_results(["Coming Soon"] * 24, badge="Price Reduced")
+        self.assertEqual(coldwell_banker.detail_links(page, "philadelphia"), [])
+
+    def test_a_mixed_page_with_few_active_homes_defers_to_the_next_page(self):
+        self.assertEqual(coldwell_banker.detail_links(coldwell_results(["Coming Soon"] * 23 + ["Active"]), "philadelphia"), [])
+        # ...unless it is the last page
+        links = coldwell_banker.detail_links(coldwell_results(["Coming Soon"] * 23 + ["Active"], next_page=False), "philadelphia")
+        self.assertEqual([link.rsplit("/", 2)[1] for link in links], ["pid_9023"])
+
+    def test_active_homes_only(self):
+        statuses = ["Coming Soon"] * 4 + ["Active"] * 10 + ["Pending"]
+        links = coldwell_banker.detail_links(coldwell_results(statuses), "philadelphia")
+        self.assertEqual([link.rsplit("/", 2)[1] for link in links], [f"pid_{9000 + n}" for n in range(4, 15)])
+        self.assertEqual(len(coldwell_banker.detail_links(coldwell_results(["Active"] * 24), "philadelphia")), 24)
+
+    def test_cards_missing_is_a_break(self):
+        page = coldwell_results(["Active"] * 3)
+        with self.assertRaises(ValueError):
+            coldwell_banker.detail_links(Page(page.html.replace("property-snapshot-psr-panel", "result-card")), "philadelphia")
+
+    def test_read_source_walks_past_the_pinned_pages(self):
+        base = coldwell_banker.HOST + "/pa/philadelphia/"
+        now = datetime(2026, 12, 8, 15, tzinfo=timezone.utc)
+        listing = {"@type": ["Product", "RealEstateListing"], "name": "1 Example St", "datePosted": "2026-12-07T00:00:00-05:00",
+                   "offers": {"price": 250000, "priceCurrency": "USD", "availability": "https://schema.org/InStock"}}
+
+        def results(statuses):
+            page = coldwell_results(statuses)
+            return Page(page.html + f'<a href="{base}p_2/">2</a><a href="{base}p_3/">3</a><a href="{base}p_4/">4</a>')
+
+        pages = {base: results(["Coming Soon"] * 24), base + "p_2/": results(["Coming Soon"] * 24),
+                 base + "p_3/": results(["Coming Soon"] * 23 + ["Active"]), base + "p_4/": results(["Active"] * 24)}
+        requested = []
+
+        def load(url):
+            requested.append(url)
+            if url in pages:
+                return pages[url]
+            return Page(schema(dict(listing, url=url)) + "<li><strong>Status: </strong> Active</li>")
+
+        out = feed.read_source(coldwell_banker, "philadelphia", now, load, lambda s: None)
+        self.assertEqual(requested[:4], [base, base + "p_2/", base + "p_3/", base + "p_4/"])
+        self.assertEqual((len(out["rows"]), out["error"], out["days"]), (feed.PROPERTY_LIMIT, None, {"2026-12-07": 16}))
+
+
+class NorthropLinkTests(unittest.TestCase):
+    def results(self, *hrefs):
+        return Page('<div class="snippet-listings"><div class="teasers">'
+                    + "".join(f'<a href="{h}">Listing</a>' for h in hrefs) + "</div></div>")
+
+    def test_absolute_and_relative_links(self):
+        page = self.results(northrop.HOST + "/listing/paph9000001-1-example-st-philadelphia-pa-19103/",
+                            "/listing/paph9000002-2-example-ave-unit-3-philadelphia-pa-19146/",
+                            "/listing/mdbc9000003-3-example-rd-baltimore-md-21201/")
+        self.assertEqual(northrop.detail_links(page, "philadelphia"),
+                         [northrop.HOST + "/listing/paph9000001-1-example-st-philadelphia-pa-19103/",
+                          northrop.HOST + "/listing/paph9000002-2-example-ave-unit-3-philadelphia-pa-19146/"])
+
+    def test_no_philadelphia_links_says_what_the_page_held_in_numbers(self):
+        page = self.results("/listing/mdbc9000003-3-example-rd-baltimore-md-21201/")
+        with self.assertRaisesRegex(ValueError, r"^Missing Philadelphia listings \(1 listing links, 1 result lists, 0 kB page\)$"):
+            northrop.detail_links(page, "philadelphia")
+
+    def test_search_asks_for_homes_for_sale_only(self):
+        self.assertIn("search_type=Residential&", northrop.search_url("philadelphia", 1))
 
 
 if __name__ == "__main__":

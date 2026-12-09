@@ -114,7 +114,6 @@
 .f-fact-note { grid-column: 1 / -1; margin-top: -4px; font-size: 11.5px; color: var(--muted); text-align: right; }
 .f-weights .weight-top b span { font: inherit; color: inherit; letter-spacing: inherit; text-transform: none; }
 .f-weights .f-sm { display: none; }
-.f-crime { display: inline-grid; justify-items: end; font-size: 10.5px; line-height: 1.1; }
 @media (max-width: 1400px) { .f-table .f-name { max-width: 230px; } }
 .f-table td .f-cell { vertical-align: middle; }
 /* incident columns (the last one or two factors): let their unit headers wrap */
@@ -163,7 +162,6 @@
 .f-ranked-none { flex-basis: 100%; margin: 0; font-size: 12px; }
 .f-among { font-weight: 400; font-size: 12px; color: var(--muted); }
 .f-tierlist .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-.f-flag { display: block; color: var(--muted); }
 /* the grade's slot: a fixed width after every graded figure, so figures line up whether it holds a letter, N/A or nothing */
 /* the grade slot is wide enough for the N/A box; letter grades sit centred in it, so columns line up either way */
 .g-slot { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 16px; flex: none; vertical-align: middle; }

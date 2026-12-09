@@ -15,7 +15,8 @@ import { InfoTip } from '../components/InfoTip'
 import { photoReason, Reason, summaryReason } from '../lib/reasons'
 import { LastSoldBadge } from '../components/LastSold'
 import { safeUrl } from '../lib/safeUrl'
-import { areasFromParam, areasParam, rawHashParam, useWatchlist } from '../lib/areaPick'
+import { areasFromParam, areasParam, useWatchlist } from '../lib/areaPick'
+import { cityToday, daysBetween, DEFAULTS, Filters, hashFor, listedAgo, pinLabel, readFilters, writeFilters } from '../lib/listingFilters'
 
 // ---- area tiers: Find areas' own for the visitor's goal and weights (components/ListingGoal.tsx, lib/goal.ts) ----
 const PER_PAGE = 10
@@ -28,34 +29,10 @@ function readJSON<T>(key: string, fallback: T): T {
 function writeJSON(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
-// ---- filters and sort, kept in the hash query (#/city/listings?min=…&sort=…) ----
-// `areas` is kept as written in the link (lib/areaPick.ts areasParam: encoded keys joined by commas); `watch` is the watchlist toggle
-type Filters = { min: string; max: string; beds: string; baths: string; tier: string; cond: string; est: string; sort: string; page: string; home: string; areas: string; watch: string }
-const DEFAULTS: Filters = { min: '', max: '', beds: '', baths: '', tier: '', cond: '', est: '', sort: 'new', page: '1', home: '', areas: '', watch: '' }
+// ---- filters and sort, kept in the hash query (lib/listingFilters.ts) ----
 const SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['plo', 'Price: low to high'], ['phi', 'Price: high to low']]
-/** The harvested feed is what the listing readers found, not the whole market. */
 /** Only where the price model is tested (Philadelphia): homes asking below the usual range first. */
 const BELOW_SORT = ['below', 'Below range first']
-function readFilters(): Filters {
-  const q = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
-  const f = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, q.get(k) ?? v])) as Filters
-  if (f.sort === 'gap') f.sort = 'below'                    // the old "Most under estimate" link
-  if (!['', 'under', 'over', 'in'].includes(f.est)) f.est = ''
-  f.areas = areasParam(areasFromParam(rawHashParam('areas') ?? ''))
-  return f
-}
-function hashFor(f: Filters) {
-  const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => k !== 'areas' && v !== DEFAULTS[k as keyof Filters]))
-  const qs = [q.toString(), f.areas ? `areas=${f.areas}` : ''].filter(Boolean).join('&')
-  return `${window.location.hash.split('?')[0]}${qs ? `?${qs}` : ''}`
-}
-function writeFilters(f: Filters) {
-  // a link away (the card's neighbourhood link) fires popstate here first: never rewrite another page's hash
-  if (!/\/listings$/.test(window.location.hash.split('?')[0])) return
-  try {
-    if (hashFor(f) !== window.location.hash) history.replaceState(null, '', hashFor(f))
-  } catch { /* not allowed: state just is not shared */ }
-}
 
 /** The page is not handed the theme, so follow the attribute the app sets on <html>. */
 function useDocTheme(): Theme {
@@ -76,8 +53,6 @@ const loadMap = () => import('../components/ListingsMap')
 const ListingsMap = lazy(loadMap)
 if (!window.matchMedia(PHONE).matches) loadMap().catch(() => {})
 
-const ago = (days: number) => days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 60 ? `${days} days ago` : `${Math.round(days / 30)} months ago`
-const pinLabel = (n: number) => (n >= 995_000 ? `$${(n / 1e6).toFixed(n >= 9_950_000 ? 0 : 1).replace(/[.]0$/, '')}M` : `$${Math.max(1, Math.round(n / 1e3))}K`)
 const ageClass = (days: number): 0 | 1 | 2 => (days < 30 ? 0 : days < 90 ? 1 : 2)
 const hasSignal = (c: Card, ...names: string[]) => names.some((n) => c.signals?.includes(n))
 
@@ -118,8 +93,8 @@ export default function NewListings({ city }: { city: City }) {
   const set = (patch: Partial<Filters>) => setF((x) => ({ ...x, page: '1', ...patch }))
 
   const timeZone = city.timeZone ?? 'America/New_York'   // the city's own day (engine/cities.py timezone)
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(new Date())
-  const daysSince = (d: string | null) => (d ? Math.round((Date.parse(today) - Date.parse(d)) / 86400000) : 0)
+  const today = cityToday(timeZone)
+  const daysSince = (d: string | null) => (d ? daysBetween(today, d) : 0)
 
   // area tiers as Find areas ranks them for the visitor's goal and weights; none where Find areas ranks nothing (lib/period.ts tiersShown)
   const tierOn = tiersShown(city)
@@ -127,6 +102,12 @@ export default function NewListings({ city }: { city: City }) {
   const { tiers, tierTip, naTip } = goalTiers
 
   const hiddenSet = useMemo(() => new Set(hidden), [hidden])
+  // homes listed per area, for the "+ Neighborhood" list: one pass over the cards, not one per area on every hover
+  const perArea = useMemo(() => {
+    const n = new Map<string, number>()
+    for (const c of data?.cards ?? []) if (c.area) n.set(c.area.key, (n.get(c.area.key) ?? 0) + 1)
+    return n
+  }, [data])
   const hiddenCount = (data?.cards ?? []).filter((c) => hiddenSet.has(c.id)).length
   // the filter fields only: paging and opening a home must not re-filter (and so re-pin the map)
   const { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, sort: fSort } = f
@@ -275,7 +256,7 @@ export default function NewListings({ city }: { city: City }) {
         {areaKeys.length > CHIPS_SHOWN + 1 && <button className="f-chip lc-more-chip" aria-expanded={allChips} onClick={() => setAllChips(!allChips)}>
           {allChips ? 'Less' : `+${areaKeys.length - CHIPS_SHOWN}`}</button>}
         <AreaAdd noun={city.areaNoun} chosen={areaKeys} onAdd={(k) => setAreas([...areaKeys, k])}
-          options={(areasDoc?.areas ?? []).map((a) => ({ key: a.key, name: a.name, n: data.cards.filter((c) => c.area?.key === a.key).length }))} />
+          options={(areasDoc?.areas ?? []).map((a) => ({ key: a.key, name: a.name, n: perArea.get(a.key) ?? 0 }))} />
         {areaKeys.length > 0 && <button className="lc-link" onClick={() => setAreas([])}>Clear</button>}
       </div>
       {tierOn && areasDoc && <ListingGoal t={goalTiers} cityName={city.name} />}
@@ -388,7 +369,7 @@ function ListingCard({ c, on, onHover, city, tiers, tierTip, naTip, ramp, daysSi
       <div className="lk-right">
         {(priced || e) && <Headline c={c} />}
         {areaLink('lk-area-r')}
-        <span className="muted lc-small lc-listed" title={c.date ? `Listed ${shortDate(c.date)}` : undefined}>{c.date ? `Listed ${ago(daysSince(c.date))}` : 'List date not given'}</span>
+        <span className="muted lc-small lc-listed" title={c.date ? `Listed ${shortDate(c.date)}` : undefined}>{c.date ? `Listed ${listedAgo(daysSince(c.date))}` : 'List date not given'}</span>
       </div>
     </div>
     {e && <RangeBar e={e} price={c.price!} />}

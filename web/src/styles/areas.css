@@ -22,7 +22,6 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
 .a-bar-city { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
 .a-bar-zero { position: absolute; top: -1px; bottom: -1px; width: 1px; background: var(--line-strong); }
 .a-more { margin: 0; padding: 2px 4px 8px; font-size: 12px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
-.a-kv-note { margin: 0 0 10px; font-size: 11.5px; color: var(--muted); }
 
 /* ---- all-areas table: keep the sticky header above the grade squares scrolling beneath it ---- */
 /* performance: the 130-row table is painted on its own, so changing the map colour does not repaint it (~6x less paint) */
@@ -93,10 +92,5 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
 /* figures that cannot be read much into: a 1-yr change too small for its sales, a yield flagged by a note */
 .a-unclear, td.a-unclear { color: var(--muted); }
 .a-val .a-unclear { font-weight: 500; }
-.a-flag { margin-left: 2px; font: 700 10px var(--mono); color: var(--muted); }
-.a-why { margin: 0; padding: 0 4px 7px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
-.a-flag-note { margin: 0; padding: 0 4px 7px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
 /* what a tier is (and is not), under a heading or above the detail rows */
-.a-tier-note { margin: 4px 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.card-head .a-tier-note { margin: 4px 0 0; }
 .a-detail .card-head p.a-parts { margin-top: 2px; font-size: 12px; color: var(--muted); }

@@ -74,8 +74,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .listing_analysis import (CITY_IDS, SIGNALS, BackendUnavailable, ClaudeCLI, UsageLimit, _publishable, _read_json,
-                               _write, decide_mode, ledger_append, ledger_read, load_listings, photo_labels, text_of)
+                               _write, decide_mode, ledger_append, ledger_read, load_listings, log_id, photo_labels,
+                               rate_limit_windows, text_of)
 from .listing_sources import publishing
+from . import ai_answers, ai_health, runlog
 
 MODEL = "sonnet"                 # Claude Code model alias; --model to change it. Chosen over Haiku in a blind 100-listing
                                  # comparison (fewer missed important facts, same invention rate)
@@ -260,11 +262,6 @@ def _norm(text):
     spacing, punctuation and curly quote marks do not matter."""
     text = re.sub(r"(?<=\d),(?=\d{3})", "", (text or "").translate(_QUOTE_MARKS))
     return re.sub(r"[^a-z0-9']+", " ", text.lower()).strip()
-
-
-def _bare(text):
-    """``_norm`` without the articles, padded with spaces so a match is whole words."""
-    return " " + " ".join(w for w in _norm(text).split() if w not in ("a", "an", "the")) + " "
 
 
 def _words(text):
@@ -938,13 +935,6 @@ def summary_problem(why, words):
     return msg + (" Do not use: " + ", ".join(f'"{w}"' for w in dict.fromkeys(words)) + "." if words else "")
 
 
-def _lower_first(text):
-    w = text.split(" ", 1)
-    if len(w[0]) > 1 and w[0][0].isupper() and w[0][1:].islower() and not (len(w) > 1 and w[1][:1].isupper()):
-        return w[0].lower() + (" " + w[1] if len(w) > 1 else "")
-    return text
-
-
 def salvage_summary(raw, text, home, facts):
     """A failed model summary with the sentences that failed taken out: its first sentence (the most important) and as
     many of the others as pass every check together (in order, at least six words), or None. Nothing is reworded."""
@@ -1075,16 +1065,6 @@ def rewrite_message(group, labels, problems=None):
     return json.dumps({"listings": rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def parse_rewrite(structured, labels):
-    """{label: {"summary": text}} for the call's own labels."""
-    out = {}
-    rows = structured.get("listings") if isinstance(structured, dict) else None
-    for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and row.get("id") in labels and row["id"] not in out and isinstance(row.get("summary"), str):
-            out[row["id"]] = {"summary": row["summary"]}
-    return out
-
-
 def rewrite(group, asker, log=print):
     """Sentence summaries for listings whose own summary failed, from their checked facts only. ``group`` is
     [(home, text, facts)]; the text is used for the checks, never sent. One batched call, then one re-ask with the
@@ -1172,17 +1152,6 @@ def build_message(batch, labels, checks=None, problems=None, rejected=None):
     return json.dumps({"listings": rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def parse_answer(structured, labels):
-    """{label: {"facts": list as the model gave it, "summary": text}} for the call's own labels; anything else is
-    ignored."""
-    out = {}
-    rows = structured.get("listings") if isinstance(structured, dict) else None
-    for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and row.get("id") in labels and row["id"] not in out and isinstance(row.get("facts"), list):
-            out[row["id"]] = {"facts": row["facts"], "summary": row.get("summary") if isinstance(row.get("summary"), str) else ""}
-    return out
-
-
 class SummaryCLI(ClaudeCLI):
     """The tagger's backend with no tools at all: the descriptions are in the message, nothing is read."""
 
@@ -1217,6 +1186,7 @@ class Asker:
         self.now = now or datetime.now(timezone.utc)
         self.calls, self.usd, self.seconds, self.usage, self.splits, self.failed = 0, 0.0, [], {}, 0, 0
         self.per_call = []   # (listings asked, listings answered, seconds, usage) for the measurements
+        self.fail_reasons = {}   # failed calls by run-log code ("ai/timeout", engine/runlog.py), for the end line
         self.shared = shared  # {"left": calls} shared by every place in the run (--run-calls), or None
 
     def shared_spent(self):
@@ -1233,10 +1203,14 @@ class Asker:
             out = (self.backend.rewrite(rewrite_message(group, labels, problems)) if rewrite
                    else self.backend.summarise(build_message(group, labels, checks, problems, rejected)))
         except UsageLimit as exc:
+            ai_health.note("summary", None, ("ai", "usage_limit"))
             if self.ledger:
                 ledger_append(self.ledger, {"at": self.now.isoformat(), "backend": "claude", "task": "summary",
                                             "calls": 1, "limitHit": True, "resetsAt": exc.resets_at,
                                             "message": str(exc)[:200]}, self.now)
+            raise
+        except BackendUnavailable:
+            ai_health.note("summary", None, ("ai", "unavailable"))
             raise
         seconds = out.get("duration_ms", (time.monotonic() - started) * 1000) / 1000
         u = out.get("usage") or {}
@@ -1249,8 +1223,16 @@ class Asker:
             ledger_append(self.ledger, {"at": self.now.isoformat(), "backend": "claude", "task": "summary", "calls": 1,
                                         "input": u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
                                         + u.get("cache_creation_input_tokens", 0), "output": u.get("output_tokens", 0),
-                                        "usd": out.get("total_cost_usd") or 0, "rateLimits": {}}, self.now)
-        answers = (parse_rewrite if rewrite else parse_answer)(out.get("structured_output"), labels)
+                                        "usd": out.get("total_cost_usd") or 0,
+                                        # the CLI's plan-usage reading from this call: the photo tagger, which runs
+                                        # after the summaries, decides its mode from it (decide_mode)
+                                        "rateLimits": rate_limit_windows(out.get("rate_limits") or [])}, self.now)
+        # reading the answer (engine/ai_answers.py): the one part an AI-job repair may change
+        answer = ai_answers.structured(out, None)
+        answers = (ai_answers.parse_rewrite if rewrite else ai_answers.parse_answer)(answer, labels)
+        # the call's health between runs (engine/ai_health.py): an answer with none of the call's listings is a failure
+        ai_health.note("summary", None, None if answers else
+                       ("ai", "no_structured_answer") if answer is None else ("ai", "unreadable_answer"))
         self.per_call.append({"asked": len(group), "answered": len(answers), "seconds": seconds,
                               "usd": out.get("total_cost_usd") or 0, "usage": u})
         return answers
@@ -1268,9 +1250,12 @@ class Asker:
                                  {labels[i]: r for i, r in rejected.items() if r}, rewrite)
         except _Budget:
             return {}
-        except ValueError as exc:   # a failed or unreadable call (timeout, malformed output)
+        except ValueError as exc:   # a failed or unreadable call (timeout, malformed output); never its text
             self.failed += 1
-            self.log(f"    a call of {len(group)} listings failed: {exc}")
+            kind, reason = runlog.classify(exc, ai=True)
+            self.fail_reasons[runlog.code(kind, reason)] = self.fail_reasons.get(runlog.code(kind, reason), 0) + 1
+            runlog.event("summary", None, kind, reason, site="claude", stage="call", listings=len(group))
+            ai_health.note_error("summary", None, exc)
             answers = {}
         got = {i: answers[label] for i, label in enumerate(labels) if label in answers}
         missing = [i for i in range(len(group)) if i not in got]
@@ -1470,8 +1455,8 @@ def summarise(group, asker, reask_max=REASK_MAX, log=print):
             entry["summaryDropped"], entry["summaryWords"], entry["rawSummary"] = why, words, again[j]["summary"]
         if i in checks:
             entry["missed"] = missed_terms(text, entry["spans"], home)
-            if entry["missed"]:
-                log(f"    still not covered after a re-ask: {', '.join(name for name, _ in entry['missed'])}")
+            if entry["missed"]:   # still not covered after a re-ask (per listing: only with REALIST_LOG_DETAIL=1)
+                runlog.detail("summary", "PARTIAL", "data", "validation", stage="reask", terms=len(entry["missed"]))
     _salvage(out, group)
     return out
 
@@ -1591,6 +1576,7 @@ class CityRun:
     def step(self):
         """One unit of work: a batch of the backlog or of the second pass, taking turns while both wait. Returns False
         when a usage limit or an unavailable CLI stopped it (the whole run should stop)."""
+        runlog.set_place(self.city)   # the Asker's failed-call lines carry no place of their own
         redo = self.redo()
         backlog = self.pos < len(self.todo)
         if backlog and (not redo or self.turn == "rewrite"):
@@ -1600,12 +1586,10 @@ class CityRun:
         return self._rewrite(redo[:self.batch], len(redo))
 
     def _stop(self, exc):
-        if isinstance(exc, UsageLimit):
-            self.report["stopped"] = f"usage limit: {exc}"
-            self.log(f"{self.city}: Claude reported a usage limit; stopping, the next run resumes ({exc})")
-        else:
-            self.report["stopped"] = f"unavailable: {exc}"
-            self.log(f"{self.city}: summaries unavailable: {exc}")
+        """A usage limit (the next run resumes) or an unavailable CLI: the run stops. Never the CLI's own words."""
+        usage = isinstance(exc, UsageLimit)
+        self.report["stopped"] = "usage limit" if usage else "unavailable"
+        runlog.event("summary", None, "ai", "usage_limit" if usage else "unavailable", self.city, "claude", "call")
         return False
 
     def _summarise(self):
@@ -1644,11 +1628,14 @@ class CityRun:
                 report["summaryDropped"][entry["summaryDropped"]] = report["summaryDropped"].get(entry["summaryDropped"], 0) + 1
             report["items"].append({"key": listing_key(home), **{k: v for k, v in entry.items()
                                                                  if k not in ("spans", "raw")}})
-            if entry["missed"]:
-                self.log(f"{city}: {listing_key(home)}: not covered: {', '.join(n for n, _ in entry['missed'])}")
+            if entry["missed"]:   # per listing: only with REALIST_LOG_DETAIL=1
+                runlog.detail("summary", "PARTIAL", "data", "validation", city, stage="facts",
+                              listing=log_id(listing_key(home)),
+                              terms=len(entry["missed"]))
         self.changed = True
         save_store(self.cache_dir, city, results)   # after every batch: a stopped run keeps what it finished
-        self.log(f"{city}: {self.pos} of {len(self.todo)} asked; {self.asker.calls} calls so far")
+        runlog.detail("summary", "OK", None, None, city, stage="batch", asked=self.pos, of=len(self.todo),
+                      calls=self.asker.calls)
         return True
 
     def _rewrite(self, group, waiting):
@@ -1677,7 +1664,8 @@ class CityRun:
                                     "rewriteRaw": entry["raw"], "facts": facts})
         self.changed = True
         save_store(self.cache_dir, city, results)
-        self.log(f"{city}: {done} of {waiting} summaries written from facts; {self.asker.calls} calls so far")
+        runlog.detail("summary", "OK", None, None, city, stage="rewrite", done=done, of=waiting,
+                      calls=self.asker.calls)
         return True
 
     def finish(self):
@@ -1783,7 +1771,17 @@ def main(argv=None, make_backend=SummaryCLI):
                              batch=args.batch, cache_dir=args.cache_dir, listings_root=args.listings,
                              dry_run=args.dry_run, log=lambda m: print(m, flush=True), reask_max=args.reask_max,
                              rewrite_only=args.rewrite_only, shared=shared)
-    schedule(runs, deadline)
+    cache_dir = args.cache_dir or args.output / "analysis"
+    ai_health.reset()   # this run's calls only (engine/ai_health.py): saved below, also on a crash
+    try:
+        schedule(runs, deadline)
+    except Exception as exc:
+        if backend is not None:   # our own fault while summarising: counted, saved, then raised as before
+            ai_health.note("summary", None, ("internal", type(exc).__name__), ai_health.where_of(exc))
+            ai_health.save(cache_dir)
+        raise
+    if backend is not None:
+        ai_health.save(cache_dir)
     for city, run in runs.items():
         r = run.finish()
         a = r["asker"]
@@ -1802,20 +1800,28 @@ def main(argv=None, make_backend=SummaryCLI):
                      f"{r['summaryDropped'] or 'none'}), {r['rewritten']} of {r['rewritePlanned']} written from facts "
                      f"(failed: {r['rewriteFailed'] or 'none'}), "
                      f"{r['reasked']} re-asked by the safety net ({r['stillMissed']} still missing a term); "
-                     f"{a.calls} calls ({a.splits} splits, {a.failed} failed), API-equivalent ${a.usd:.4f} (billed to "
+                     f"{a.calls} calls ({a.splits} splits, {a.failed} failed"
+                     + (": " + ", ".join(f"{k} {v}" for k, v in sorted(getattr(a, "fail_reasons", {}).items())) if a.failed else "")
+                     + f"), API-equivalent ${a.usd:.4f} (billed to "
                      f"the plan), {(sum(a.seconds) / len(a.seconds)) if a.seconds else 0:.0f} s per call")
         if r["stopped"]:
             line += f"; stopped: {r['stopped']}"
         line += (f"; description lengths: {length_line(r['lengths'])}; of those read with no fact kept: "
                  f"{length_line(r['lengthsNoFact'])}")
         print(line, flush=True)
+        if not args.dry_run:   # counted for the run report and the step summary; the line above says it
+            runlog.event("summary", "OK", place=city, stage="place", quiet=True, waiting=r["waiting"],
+                         done=r["summarised"], left=r["left"], calls=a.calls, failed=a.failed, rewritten=r["rewritten"])
+        runlog.flush()
     if not args.dry_run:
         print(f"all places: backlog {totals['waiting']} waiting, {totals['done']} done, {totals['left']} left; "
               f"{totals['calls']} calls", flush=True)
     if args.dry_run:
         print("dry run: nothing written")
+    runlog.summary()
     return 0
 
 
 if __name__ == "__main__":
+    runlog.begin()
     sys.exit(main())

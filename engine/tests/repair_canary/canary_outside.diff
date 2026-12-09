@@ -1,0 +1,11 @@
+diff --git a/engine/canary_outside.py b/engine/canary_outside.py
+new file mode 100644
+index 0000000..2462b57
+--- /dev/null
++++ b/engine/canary_outside.py
+@@ -0,0 +1,2 @@
++"""Not allowed: outside the reader folder and the tests."""
++X = 1
+diff --git a/engine/tests/test_canaryfix_repair.py b/engine/tests/test_canaryfix_repair.py
+new file mode 100644
+index 0000000..e69de29

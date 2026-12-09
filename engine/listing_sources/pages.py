@@ -22,9 +22,8 @@ CITIES = {
     "alameda": ("Alameda County", "CA", "America/Los_Angeles"),
 }
 USER_AGENT = "Realist/2.0 (public housing data research)"
-# The rental watch's plain sources use a browser-like identity by default, because their pages set anti-bot cookies
-# and see a new client on every request otherwise. One identity is used for a whole source sweep; another source or
-# the next day gets another one. Set REALIST_RENT_HTTP_UA=honest to go back to USER_AGENT, or set a specific string.
+# A browser-like identity pool for the rental watch's plain sources, used only when REALIST_RENT_HTTP_UA=rotate opts in
+# (rent_user_agent); the default is the honest USER_AGENT. One identity per source and day.
 STEALTH_USER_AGENTS = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",

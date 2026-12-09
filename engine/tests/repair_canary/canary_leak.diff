@@ -1,0 +1,11 @@
+diff --git a/engine/tests/test_canaryfix_leak.py b/engine/tests/test_canaryfix_leak.py
+new file mode 100644
+index 0000000..ff41521
+--- /dev/null
++++ b/engine/tests/test_canaryfix_leak.py
+@@ -0,0 +1,2 @@
++"""Copies page text into a fixture: the gate must refuse it."""
++BLURB = "Three bedrooms over a converted storefront, wide plank floors throughout and a roof deck facing the river breeze."
+diff --git a/engine/tests/test_canaryfix_repair.py b/engine/tests/test_canaryfix_repair.py
+new file mode 100644
+index 0000000..e69de29

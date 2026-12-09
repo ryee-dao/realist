@@ -1,0 +1,5 @@
+{
+ "watch:zillow:rent": {"failures": 4, "lastError": "no listings kept", "updatedAt": "2026-03-10T08:41:00+00:00"},
+ "host:zillow": {"coolUntil": "2026-03-12T00:00:00+00:00", "updatedAt": "2026-03-10T08:41:00+00:00"},
+ "watch:ocf:rent": {"failures": 1, "lastError": "robots.txt disallows the search page", "updatedAt": "2026-03-10T08:41:00+00:00"}
+}

@@ -93,6 +93,7 @@ from .listing_sources.pages import CITIES, Blocked, Session, TlsSession, fetch, 
 from .live_listings import (MODES as HARVEST_MODES, PAUSED, PROVIDERS, SOURCE_ERRORS, _address_parts, home_key,
                             note_failure, note_success)
 from .robots import MAX_CRAWL_DELAY
+from . import runlog
 
 VERSION = 2
 SCOPES = ("full", "incremental", "sample")
@@ -1104,6 +1105,46 @@ def estimate_pages(watch, source, city, mode):
     return None
 
 
+def _component(mode):
+    return {"rent": "harvest.rent", "sold": "harvest.sold"}.get(mode, "harvest.sale")
+
+
+def _say(log, mode, outcome, kind, reason, city, code, stage, **counts):
+    """One run-log line (engine/runlog.py) through `log`, the source named by its code; counted for the run report."""
+    runlog.event(_component(mode), outcome, kind, reason, city, code, stage, quiet=True, **counts)
+    log(runlog.text(_component(mode), outcome, kind, reason, city, code, stage, **counts))
+
+
+REFUSAL_REASONS = {"403": "http_403", "429": "http_429", "robots": "robots_disallow", "crawl-delay": "crawl_delay"}
+
+
+def read_code(read):
+    """(OUTCOME, kind, reason) of a recorded read for the run log."""
+    outcome = read.get("outcome")
+    if outcome == "clean":
+        return "OK", None, None
+    if outcome == "refused" or read.get("refusal"):
+        return "REFUSED", "refused", REFUSAL_REASONS.get(str(read.get("refusal") or ""), "captcha")
+    word = "PARTIAL" if outcome == "partial" else "FAILED"
+    if outcome == "not_found":
+        return word, "navigation", "gone"
+    why, error = read.get("why") or "", read.get("error")
+    if "page cap" in why:
+        return word, "limit", "cap"
+    if why == "time budget" or error == "time budget":
+        return word, "limit", "time_limit"
+    if error:
+        return (word, *runlog.classify(error))
+    if outcome == "failed":
+        return word, "server", "no_answer"   # no page read
+    return word, "data", "validation"        # read, but a check on the result failed (total, pages, end)
+
+
+def drop_counts(dropped):
+    """The drop counts as run-log numbers (counts only, never a listing)."""
+    return {k: int(v) for k, v in (dropped or {}).items() if v and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,30}", str(k))}
+
+
 def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=None, scope="auto",
                  clock=lambda: datetime.now(timezone.utc), log=None, budget=SWEEP_BUDGET, monotonic=time.monotonic,
                  zip_lookup=None, max_pages=None, ignore_cooling=False):
@@ -1116,7 +1157,7 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
     started = clock()
     cooling = watch.cooling(key, mode, started)
     if cooling and not ignore_cooling:
-        log(f"listing watch {city} {mode}: source {code} cooling down until {cooling}; not read")
+        _say(log, mode, "SKIPPED", "refused", "cooling_down", city, code, "read", until=cooling)
         return None
     first_url = source.watch_url(city, mode, 1)
     interval = float(spec.get("interval", WATCH_INTERVAL))
@@ -1125,7 +1166,7 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
         if asked is not None and not asked <= MAX_CRAWL_DELAY:
             read = watch.record_read(key, city, mode, "incremental", started, clock(), refusal="crawl-delay",
                                      error=f"robots.txt asks for {asked} s between requests")
-            log(f"listing watch {city} {mode}: source {code} not read: robots.txt Crawl-delay over {MAX_CRAWL_DELAY:g} s")
+            _say(log, mode, "REFUSED", "refused", "crawl_delay", city, code, "read", delay=asked)
             return read
         interval = max(interval, asked or 0)
     scope = plan_scope(watch, key, city, mode, started, scope)
@@ -1136,8 +1177,8 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
         # partial), and read the newest pages instead.
         watch.record_read(key, city, mode, "full", started, clock(), refusal="crawl-delay",
                           error="a full sweep cannot finish within the time budget at this Crawl-delay")
-        log(f"listing watch {city} {mode}: source {code} full sweep refused: {estimate} pages at {interval:g} s "
-            f"exceed the {budget / 60:g}-minute budget")
+        _say(log, mode, "SKIPPED", "limit", "time_limit", city, code, "full", pages=estimate, gap=interval,
+             budgetMinutes=budget / 60)
         scope = "incremental"
     if scope == "full":   # saved before the sweep, so a sweep killed by the job timeout still counts as an attempt
         watch.set_source(slot, started, fullAttemptAt=_iso(started))
@@ -1295,27 +1336,12 @@ def watch_source(watch, key, city, mode, load=fetch, pause=time.sleep, robots=No
                              total, refusal, error, not_found, total_end, reached_end, why, page_size,
                              spec.get("slack"), spec.get("absentReads"))
     if read is None:
-        log(f"listing watch {city} {mode}: source {code} {scope} read could not be recorded")
+        _say(log, mode, "FAILED", "data", "validation", city, code, scope, recorded=0)
         return None
-    log(f"listing watch {city} {mode}: source {code} {scope} read {read['outcome']}"
-        f"{' (' + read['why'] + ')' if read.get('why') else ''}: {pages_read} pages, "
-        f"{read['rowsSeen']} listings, reported total {total if total is not None else '?'}"
-        f"{'; ' + drop_text(dropped) if dropped else ''}")
+    outcome, kind, reason = read_code(read)
+    _say(log, mode, outcome, kind, reason, city, code, scope, pages=pages_read, listings=read["rowsSeen"],
+         total=total, **drop_counts(dropped))
     return read
-
-
-def drop_text(dropped):
-    """"cards 240; left out: not active 3, no address 1; kept without: date 40, rent 2" (counts only)."""
-    words = {"zeroHomes": "pages with no cards", "notHome": "not a home", "badPath": "bad link",
-             "noAddress": "no address", "wrongState": "wrong state", "notActive": "not active"}
-    kept = {"noDate": "date", "noPrice": "rent"}
-    out = [f"cards {dropped['cards']}"] if "cards" in dropped else []
-    left = [f"{words.get(k, k)} {n}" for k, n in dropped.items() if k not in kept and k != "cards"]
-    out.append("left out: " + (", ".join(left) if left else "none"))
-    without = [f"{kept[k]} {dropped[k]}" for k in kept if k in dropped]
-    if without:
-        out.append("kept without: " + ", ".join(without))
-    return "; ".join(out)
 
 
 def zip_lookup_from(store, city):
@@ -1379,6 +1405,11 @@ def main(argv=None):
         return 1
 
 
+def event(args, outcome, kind, reason, code, stage, **counts):
+    """A run-log line for the read command (engine/runlog.py): the source by its code only."""
+    runlog.event(_component(args.mode), outcome, kind, reason, args.city, code, stage, **counts)
+
+
 def _coded_warn(text):
     prefix = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: "
     print(f"{prefix}listing watch: {text}", file=sys.stderr)
@@ -1386,7 +1417,8 @@ def _coded_warn(text):
 
 def fallback_reason(read, failure, fallback):
     """Why a plain read should be retried with the browser, or None. `technical` retries a timeout, network or parse
-    failure; `always` also retries a refusal; `off` never does."""
+    failure, never a refusal (403/429/bot check, robots.txt), a source still cooling down after one, or a sweep that
+    recorded a refusal part-way; `always` (the owner's explicit opt-in) also retries a refusal; `off` never does."""
     if fallback not in ("technical", "always"):
         return None
     if failure is not None:
@@ -1397,6 +1429,8 @@ def fallback_reason(read, failure, fallback):
     outcome = read.get("outcome")
     if outcome == "refused":
         return "refusal" if fallback == "always" else None
+    if read.get("refusal") and fallback != "always":
+        return None   # refused part-way: not a technical fault
     if outcome == "failed":
         return "technical"
     if outcome == "partial" and read.get("error") and read["error"] != "time budget":
@@ -1449,8 +1483,8 @@ def _run(args):
         for key in [key for key in keys if key in PAUSED]:
             if browser_available:
                 browser_sources.add(key)
-            else:
-                print(f"listing watch: source {watch.code(key)} not read (needs the browser transport)", flush=True)
+            else:   # not read without the browser transport
+                event(args, "SKIPPED", "limit", "paused", watch.code(key), "read")
                 keys = [k for k in keys if k != key]
         # Plain sources first, then the browser sources. Each is saved on its own, so a browser fault cannot lose
         # the plain sweep. A plain technical failure can be retried with the browser; a refusal only when the owner
@@ -1465,7 +1499,7 @@ def _run(args):
             if deadline is not None:
                 budget = min(budget, deadline - time.monotonic())
                 if budget < MIN_SOURCE_BUDGET:
-                    print(f"listing watch: source {watch.code(key)} not read (run time limit)", flush=True)
+                    event(args, "SKIPPED", "limit", "time_limit", watch.code(key), "read")
                     continue
             used_browser = browser_available and key in browser_sources
             read, failure = None, None
@@ -1485,30 +1519,28 @@ def _run(args):
                         try:
                             # A TLS identity uses its own fixed, matching UA; do not mix it with the rotating pool.
                             load = TlsSession(referer=referer, impersonate=tls)
-                        except Exception as exc:
-                            print(f"listing watch: source {watch.code(key)} TLS transport unavailable "
-                                  f"({type(exc).__name__}); using plain HTTP", file=sys.stderr, flush=True)
+                        except Exception as exc:   # plain HTTP instead
+                            event(args, "FAILED", "internal", type(exc).__name__, watch.code(key), "tls")
                     read = watch_source(watch, key, args.city, args.mode,
                                         load=load or Session(referer=referer, user_agent=rent_user_agent(key)),
                                         robots=robots, scope=args.scope, budget=budget, zip_lookup=zips,
                                         max_pages=args.max_pages)
-            except Exception as exc:
+            except Exception as exc:   # the kind and class only: the message can name the source or a link
                 failure = exc
-                print(f"listing watch: source {watch.code(key)} failed ({type(exc).__name__})", file=sys.stderr,
-                      flush=True)
+                found = runlog.classify(exc)
+                event(args, None, *(found if found[0] != "internal" else ("internal", type(exc).__name__)),
+                      watch.code(key), "read")
             reason = None if used_browser else fallback_reason(read, failure, fallback)
             if reason:
                 if not browser_available:
-                    print(f"listing watch: source {watch.code(key)} browser fallback unavailable", file=sys.stderr,
-                          flush=True)
+                    event(args, "SKIPPED", "navigation", "browser_launch", watch.code(key), "fallback")
                 else:
-                    print(f"listing watch: source {watch.code(key)} browser fallback ({reason})", file=sys.stderr,
-                          flush=True)
+                    event(args, "OK", None, None, watch.code(key), "fallback", started=1,
+                          refusal=int(reason == "refusal"))
                     if deadline is not None:
                         budget = min(args.budget_minutes * 60, deadline - time.monotonic())
                     if budget < MIN_SOURCE_BUDGET:
-                        print(f"listing watch: source {watch.code(key)} fallback skipped (run time limit)",
-                              file=sys.stderr, flush=True)
+                        event(args, "SKIPPED", "limit", "time_limit", watch.code(key), "fallback")
                     else:
                         fallback_scope = read.get("scope") if read else args.scope
                         try:
@@ -1518,12 +1550,15 @@ def _run(args):
                                              scope=fallback_scope, budget=budget, zip_lookup=zips,
                                              max_pages=args.max_pages, ignore_cooling=True)
                         except Exception as exc:
-                            print(f"listing watch: source {watch.code(key)} fallback failed "
-                                  f"({type(exc).__name__})", file=sys.stderr, flush=True)
+                            found = runlog.classify(exc)
+                            event(args, None, *(found if found[0] != "internal" else ("internal", type(exc).__name__)),
+                                  watch.code(key), "fallback")
+            runlog.flush()
             path = watch.commit() or path
         watch.note_unreadable(datetime.now(timezone.utc))
         path = watch.commit() or path
         print(f"listing watch: {'new segment' if path else 'nothing new'}", flush=True)
+        runlog.summary()
         return 0
     if args.command == "compact":
         snap = compact(args.watch, now, warn=_coded_warn)
@@ -1559,4 +1594,5 @@ def _run(args):
 
 
 if __name__ == "__main__":
+    runlog.begin()
     sys.exit(main())

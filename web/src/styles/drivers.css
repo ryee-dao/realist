@@ -13,7 +13,6 @@
 .drivers-table { margin-top: 10px; }
 .drivers-table td.best { color: var(--brand-ink); font-weight: 700; }
 .drivers-table tr.total td { border-top: 1px solid var(--line-strong); font-weight: 600; }
-.drivers-notes ul { display: grid; gap: 6px; color: var(--text-2); }
 .misses ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
 .misses li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .misses li b { font-weight: 600; color: var(--text); }

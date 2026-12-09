@@ -73,8 +73,8 @@ def _word(token):
 def built_url(address, zip_code, city="philadelphia"):
     """The EveryHome property link the address would have, or None (no street number, no ZIP, a character the
     pattern cannot spell, or no street type to end the street on)."""
-    if city not in STATES or not isinstance(address, str) or not zip_code:
-        return None
+    if city not in STATES or not isinstance(address, str) or not re.fullmatch(r"\d{5}(?:-\d{4})?", str(zip_code or "")):
+        return None   # the ZIP ends the link: only digits may go into it
     street = unescape(address).split(",")[0]
     if "," in address and re.match(r"\s*(?:#|(?:unit|apt|apartment|suite|ste)\b)", address.split(",")[1], re.I):
         street += " " + address.split(",")[1]   # "2306 W Chicago, Unit 3, ..."

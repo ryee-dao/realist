@@ -128,7 +128,7 @@ class BudgetTests(Base):
 
 
 class RefusalTests(Base):
-    def test_refusal_ends_that_source_for_the_run_with_a_cool_down(self):
+    def test_refusal_ends_that_source_for_the_run_and_rests_its_backfill_only(self):
         rows = [home(f"a{i}", "2026-12-07", entry("alpha", f"alpha/{i}")) for i in range(3)] + \
                [home(f"b{i}", "2026-12-06", entry("beta", f"beta/{i}")) for i in range(2)]
         load = Loader({f"alpha/{i}": Blocked("HTTP 403", 403) for i in range(3)})
@@ -136,9 +136,13 @@ class RefusalTests(Base):
         self.assertEqual([u for u in load.calls if u.startswith("alpha")], ["alpha/0"])   # never retried around it
         self.assertEqual(len([u for u in load.calls if u.startswith("beta")]), 2)
         self.assertEqual(counts["refused"], {"alpha": {"403": 1}})
-        self.assertGreater(publishers["alpha"]["coolUntil"], NOW.isoformat())
-        self.assertEqual(publishers["alpha"]["blocks"], 1)
-        # the next run, inside the cool-down, opens no alpha page
+        # the search reading's cool-down is untouched; the backfill has its own rest and a strike
+        self.assertNotIn("alpha", publishers)
+        self.assertEqual(feed.rotation("philadelphia", publishers, NOW + timedelta(hours=1))[:1], ["alpha"])
+        pace = state["backfill"]["pace"]["alpha"]
+        self.assertEqual(pace["strikes"], 1)
+        self.assertEqual(pace["restUntil"], (NOW + timedelta(hours=feed.BACKFILL_PACE[1][2])).isoformat())
+        # the next run, inside the backfill's rest, opens no alpha page
         load = Loader()
         self.run_backfill(rows, load=load, state=state, publishers=publishers, now=NOW + timedelta(hours=1))
         self.assertFalse([u for u in load.calls if u.startswith("alpha")])
@@ -167,6 +171,196 @@ class RefusalTests(Base):
         counts, state, _, inactive, _ = self.run_backfill(rows, load=Loader({"*": InactiveListing("sold")}))
         self.assertEqual((inactive, counts["offMarket"]), (["alpha/1"], 1))
         self.assertTrue(state["backfill"]["pages"]["alpha/1"]["done"])
+
+
+class PaceTests(Base):
+    """BACKFILL_PACE: a refusal slows a site's backfill and rests it; clean runs earn the pace back slowly."""
+
+    def rows(self, n, provider, date="2026-12-07"):
+        return [home(f"{provider}{i}", date, entry(provider, f"{provider}/{i}")) for i in range(n)]
+
+    def test_no_refusal_keeps_todays_pace(self):
+        load, waits = Loader(), []
+        counts = feed.backfill(self.root, "philadelphia", self.rows(8, "alpha"), {}, {}, NOW, 12, None, load,
+                               waits.append, None, [], log=lambda _: None)
+        self.assertEqual(len(load.calls), 6)          # half the budget, as before
+        self.assertEqual(set(waits), {1})            # the reader's own gap (1 s by default)
+        self.assertEqual(counts["slowed"], {})
+
+    def test_a_struck_site_gets_fewer_pages_and_a_longer_gap(self):
+        state = {"backfill": {"pace": {"alpha": {"strikes": 1}}}}
+        load, waits = Loader(), []
+        feed.backfill(self.root, "philadelphia", self.rows(20, "alpha"), {}, state, NOW, 40, None, load, waits.append,
+                      None, [], log=lambda _: None)
+        self.assertEqual(len(load.calls), 5)          # a quarter of 20
+        self.assertEqual(set(waits), {2})
+        for strikes, pages in ((2, 2), (3, 1), (7, 1)):
+            state = {"backfill": {"pace": {"alpha": {"strikes": strikes}}}}
+            load = Loader()
+            feed.backfill(self.root, "philadelphia", self.rows(20, "alpha"), {}, state, NOW, 40, None, load,
+                          lambda _: None, None, [], log=lambda _: None)
+            self.assertEqual(len(load.calls), pages, strikes)
+
+    def test_strikes_grow_with_refusals_and_ease_after_clean_runs(self):
+        rows = self.rows(10, "alpha")
+        state, now = {}, NOW
+        for strikes in (1, 2, 3, 3):
+            self.run_backfill(rows, load=Loader({"*": Blocked("HTTP 429", 429)}), state=state, now=now)
+            self.assertEqual(state["backfill"]["pace"]["alpha"]["strikes"], strikes)
+            state["backfill"]["pace"]["alpha"]["restUntil"] = ""   # as if its rest were over
+            state["backfill"]["pages"] = {}
+            now += timedelta(hours=1)
+        for run in range(feed.BACKFILL_EASE_RUNS):
+            self.run_backfill(rows, state=state, now=now + timedelta(hours=run))
+        self.assertEqual(state["backfill"]["pace"]["alpha"]["strikes"], 2)
+        # a run that opened nothing on the site is not a clean run
+        self.run_backfill([], state=state, now=now + timedelta(hours=5))
+        self.assertEqual(state["backfill"]["pace"]["alpha"]["clean"], 0)
+
+    def test_a_site_back_at_no_strikes_is_forgotten(self):
+        state = {"backfill": {"pace": {"alpha": {"strikes": 1, "clean": feed.BACKFILL_EASE_RUNS - 1,
+                                                 "restUntil": (NOW - timedelta(hours=1)).isoformat()}}}}
+        self.run_backfill(self.rows(2, "alpha"), state=state)
+        self.assertEqual(state["backfill"]["pace"], {})
+
+    def test_platform_sites_share_one_small_allowance_and_one_pace(self):
+        for key in ("vanguard", "corcoran_icon", "red_oak"):
+            self.providers[key] = source(key)
+        feed.PROVIDERS.update(self.providers)
+        rows = [home(f"{k}{i}", "2026-12-07", entry(k, f"{k}/{i}")) for k in ("vanguard", "corcoran_icon", "red_oak")
+                for i in range(3)]
+        load = Loader()
+        self.run_backfill(rows, budget=20, load=load)
+        self.assertEqual(len(load.calls), feed.PLATFORM_BACKFILL_PAGES["luxury_presence"])
+        # a refusal at one rests the backfill of all three, and none of their search reading
+        load = Loader({"*": Blocked("HTTP 429", 429)})
+        counts, state, publishers, _, _ = self.run_backfill(rows, budget=20, load=load, state={})
+        self.assertEqual(len(load.calls), 1)
+        self.assertEqual(list(state["backfill"]["pace"]), ["luxury_presence"])
+        self.assertEqual(publishers, {})
+        load = Loader()
+        self.run_backfill(rows, budget=20, load=load, state=state, now=NOW + timedelta(hours=2))
+        self.assertEqual(load.calls, [])
+
+    def test_a_platform_pace_carries_to_the_other_places(self):
+        (self.root / "alameda").mkdir()
+        feed.write_snapshot(self.root / "alameda" / "harvest-state.json", {"backfill": {"pace": {
+            "luxury_presence": {"strikes": 2, "restUntil": (NOW + timedelta(hours=3)).isoformat()},
+            "alpha": {"strikes": 3, "restUntil": (NOW + timedelta(hours=3)).isoformat()}}}})
+        pace = {}
+        feed.share_backfill_pace(self.root, "philadelphia", pace)
+        self.assertEqual(list(pace), ["luxury_presence"])   # a single site's pace stays in its own place
+        self.assertEqual(pace["luxury_presence"]["strikes"], 2)
+
+    def test_a_platform_eased_in_one_place_is_not_pushed_back_by_another(self):
+        # alameda only copied san-francisco's strikes (older code kept no refusal date with a copy) and never opens
+        # the platform's pages itself; san-francisco eased one strike off after clean runs
+        refused_at = (NOW - timedelta(days=3)).isoformat()
+        for city in ("alameda", "san-francisco"):
+            (self.root / city).mkdir()
+        feed.write_snapshot(self.root / "alameda" / "harvest-state.json", {"backfill": {"pace": {
+            "luxury_presence": {"strikes": 2, "clean": 0}}}})
+        sf = {"luxury_presence": {"strikes": 1, "clean": 0, "lastRefusalAt": refused_at}}
+        feed.share_backfill_pace(self.root, "san-francisco", sf)
+        self.assertEqual(sf["luxury_presence"]["strikes"], 1)
+        feed.write_snapshot(self.root / "san-francisco" / "harvest-state.json", {"backfill": {"pace": sf}})
+        alameda = {"luxury_presence": {"strikes": 2, "clean": 0}}
+        feed.share_backfill_pace(self.root, "alameda", alameda)
+        self.assertEqual((alameda["luxury_presence"]["strikes"], alameda["luxury_presence"]["lastRefusalAt"]),
+                         (1, refused_at))
+        # back at no strikes, the platform's record is kept (so the other places follow) ...
+        sf["luxury_presence"].update(strikes=0)
+        feed.pace_clean_runs(sf, set(), set(), NOW)
+        self.assertEqual(sf["luxury_presence"]["strikes"], 0)
+        feed.write_snapshot(self.root / "san-francisco" / "harvest-state.json", {"backfill": {"pace": sf}})
+        feed.share_backfill_pace(self.root, "alameda", alameda)
+        self.assertEqual(alameda["luxury_presence"]["strikes"], 0)
+        # ... and a newer refusal anywhere still carries its strikes everywhere
+        later = {"luxury_presence": {"strikes": 2, "lastRefusalAt": NOW.isoformat()}}
+        feed.write_snapshot(self.root / "alameda" / "harvest-state.json", {"backfill": {"pace": later}})
+        feed.share_backfill_pace(self.root, "san-francisco", sf)
+        self.assertEqual(sf["luxury_presence"]["strikes"], 2)
+
+    def test_a_gallery_reader_at_the_last_strike_still_opens_one_home(self):
+        # a home costs two pages there (its gallery is a second page); "one page a run" must still fit one home, or
+        # the site could never have a clean run and would stay at the last strike for good
+        self.providers["alpha"] = source("Alpha", detail=lambda page, url: {"description": TEXT, "galleryUrl": url + "/g"},
+                                         gallery=lambda page: PHOTOS)
+        feed.PROVIDERS.update(self.providers)
+        state = {"backfill": {"pace": {"alpha": {"strikes": 3, "clean": feed.BACKFILL_EASE_RUNS - 1}}}}
+        load = Loader()
+        self.run_backfill(self.rows(5, "alpha"), budget=40, load=load, state=state)
+        self.assertEqual(load.calls, ["alpha/0", "alpha/0/g"])
+        self.assertEqual(state["backfill"]["pace"]["alpha"]["strikes"], 2)   # a clean run: one strike off
+        self.assertEqual(feed.pace_allowance({}, "alpha", 0, 2), 0)          # an explicit zero stays zero
+
+    def test_a_refusal_in_the_sites_sold_reading_rests_its_backfill(self):
+        load = Loader()
+        publishers = {"alpha:sold": {"coolUntil": (NOW + timedelta(hours=6)).isoformat(), "blocks": 1}}
+        self.run_backfill(self.rows(2, "alpha"), load=load, publishers=publishers)
+        self.assertEqual(load.calls, [])
+
+    def test_more_backfill_strikes_rank_a_site_later(self):
+        rows = [home("h", "2026-12-07", entry("trulia", "trulia/1"), entry("alpha", "alpha/1"))]
+        load = Loader()
+        self.run_backfill(rows, load=load, state={"backfill": {"pace": {"trulia": {"strikes": 1}}}})
+        self.assertEqual(load.calls, ["alpha/1"])
+
+    def test_log_line_names_slowed_sites_by_strikes(self):
+        _, _, _, _, lines = self.run_backfill(self.rows(1, "alpha"),
+                                              state={"backfill": {"pace": {"alpha": {"strikes": 2}}}})
+        self.assertIn("slowed: alpha 2 strikes", lines[-1])
+
+
+class StationPaceTests(Base):
+    """At a station's own address (live_listings.PACE_START_SLOW, engine/station.py) the backfill earns its pace per
+    site through BACKFILL_PACE: one mechanism, no separate ramp."""
+    rows = PaceTests.rows
+
+    def setUp(self):
+        super().setUp()
+        p = patch.object(feed, "PACE_START_SLOW", True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_site_new_at_the_address_starts_on_the_slowest_row_and_eases_up(self):
+        load = Loader()
+        counts, state, *_ = self.run_backfill(self.rows(20, "alpha"), budget=40, load=load)
+        self.assertEqual(len(load.calls), 1)                      # one page a run to start
+        last = len(feed.BACKFILL_PACE) - 1
+        self.assertEqual(state["backfill"]["pace"]["alpha"]["strikes"], last)
+        for run in range(1, feed.BACKFILL_EASE_RUNS * last + 1):
+            state["backfill"]["pages"] = {}
+            self.run_backfill(self.rows(20, "alpha"), budget=40, state=state, now=NOW + timedelta(hours=8 * run))
+        self.assertEqual(state["backfill"]["pace"]["alpha"]["strikes"], 0)
+        self.assertIn("alpha", state["backfill"]["pace"])          # kept at full pace: "no record" means new here
+        load = Loader()
+        state["backfill"]["pages"] = {}
+        self.run_backfill(self.rows(20, "alpha"), budget=40, load=load, state=state, now=NOW + timedelta(days=5))
+        self.assertEqual(len(load.calls), 20)                     # the usual allowance: half of the budget
+
+    def test_a_refusal_resets_only_that_site_and_its_rest_grows(self):
+        rows = self.rows(6, "alpha") + self.rows(6, "beta", date="2026-12-06")
+        state = {"backfill": {"pace": {"alpha": {"strikes": 0, "clean": 0}, "beta": {"strikes": 0, "clean": 0}}}}
+        load = Loader({f"alpha/{i}": Blocked("HTTP 429", 429) for i in range(6)})
+        self.run_backfill(rows, budget=12, load=load, state=state)
+        alpha, beta = state["backfill"]["pace"]["alpha"], state["backfill"]["pace"]["beta"]
+        self.assertEqual((alpha["strikes"], alpha["refusals"]), (len(feed.BACKFILL_PACE) - 1, 1))
+        self.assertEqual(alpha["restUntil"], (NOW + timedelta(hours=feed.BACKFILL_PACE[1][2])).isoformat())
+        self.assertEqual(beta["strikes"], 0)                       # the other site keeps its pace
+        self.assertEqual(sum(c.startswith("beta/") for c in load.calls), 6)
+        alpha["restUntil"] = ""
+        state["backfill"]["pages"] = {}
+        later = NOW + timedelta(days=2)
+        self.run_backfill(rows, budget=12, load=Loader({"*": Blocked("HTTP 429", 429)}), state=state, now=later)
+        self.assertEqual(state["backfill"]["pace"]["alpha"]["restUntil"],
+                         (later + timedelta(hours=feed.BACKFILL_PACE[2][2])).isoformat())
+
+    def test_the_hosted_harvest_keeps_its_pace_as_before(self):
+        with patch.object(feed, "PACE_START_SLOW", False):
+            load = Loader()
+            counts, state, *_ = self.run_backfill(self.rows(20, "alpha"), budget=40, load=load)
+            self.assertEqual((len(load.calls), state["backfill"]["pace"]), (20, {}))
 
 
 class TryLimitTests(Base):
@@ -257,10 +451,10 @@ class RotationTests(Base):
         rows = [home("h1", "2026-12-07", entry("alpha", "alpha/1"), entry("beta", "beta/1")),
                 home("h2", "2026-12-06", entry("alpha", "alpha/2"), entry("beta", "beta/2"))]
         load = Loader({"alpha/1": Blocked("HTTP 429", 429)})
-        counts, _, publishers, _, _ = self.run_backfill(rows, load=load, publishers={"beta": {"failures": 1}})
+        counts, state, publishers, _, _ = self.run_backfill(rows, load=load, publishers={"beta": {"failures": 1}})
         self.assertEqual(load.calls, ["alpha/1", "beta/1", "beta/2"])   # alpha rests for the rest of the run
         self.assertEqual(counts["filled"]["both"], 2)
-        self.assertGreater(publishers["alpha"]["coolUntil"], NOW.isoformat())
+        self.assertGreater(state["backfill"]["pace"]["alpha"]["restUntil"], NOW.isoformat())
 
     def test_gallery_from_one_site_and_description_from_another(self):
         self.providers["alpha"] = source("Alpha", detail=lambda page, url: {"photos": PHOTOS})
@@ -368,6 +562,9 @@ class EveryHomeLinkTests(unittest.TestCase):
         for address in (", Philadelphia, PA 19100", "Test Street, Philadelphia", "12 O'Test St, Philadelphia"):
             self.assertIsNone(built_url(address, "19100"))
         self.assertIsNone(built_url("12 S 9th St", "60600", "chicago"))
+        for odd in ("1910?", "19/..", "", None):   # only a ZIP's digits go into the link
+            self.assertIsNone(built_url("12 S 9th St", odd), odd)
+        self.assertTrue(built_url("12 S 9th St", "19100-1234").endswith("-19100"))
 
     def test_same_home_needs_number_street_zip_and_a_close_price(self):
         from engine.listing_sources.everyhome import same_home

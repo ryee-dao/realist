@@ -56,6 +56,7 @@ from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from . import runlog
 from .http import FetchError, sql_text
 from .listing_analysis import normalize_address
 from .schema import CONDO, COOP, MAX_PRICE, MIN_PRICE, MULTI, SINGLE, to_int
@@ -760,7 +761,8 @@ class LastSales:
         try:
             answers = FETCH[self.city](self.client, keys, self.today, self.log)
         except Exception as exc:   # noqa: BLE001  the cards never depend on this lookup
-            self.failed = f"{type(exc).__name__}: {str(exc)[:160]}"
+            # its class and the run log's code, never its message (it can quote the query's addresses)
+            self.failed = f"{type(exc).__name__}, {runlog.code(*runlog.classify(exc))}"
             self.log(f"{self.city}: last sales not looked up for {len(keys)} addresses ({self.failed}); "
                      "the cards keep the stored sales")
             return self
@@ -774,7 +776,7 @@ class LastSales:
                                             f"{REFRESH_DAYS} days", "v": CACHE_VERSION,
                                    "addresses": dict(sorted(self.entries.items()))})
             except OSError as exc:
-                self.log(f"{self.city}: last sales not cached ({exc})")
+                self.log(f"{self.city}: last sales not cached ({type(exc).__name__})")
         return self
 
     def entry(self, row):
