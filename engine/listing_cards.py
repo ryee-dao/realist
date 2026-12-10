@@ -76,10 +76,11 @@ def _why(exc):
     return f"{type(exc).__name__}, {runlog.code(*runlog.classify(exc))}"
 
 
-CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
+CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda", "norfolk")
 # Places with no per-home city records yet (no price model): their listings are placed and pinned from the recorded
-# sales in the store (StorePlaces), and San Francisco's by its official neighbourhood outlines as well.
-STORE_PLACED = ("san-francisco", "alameda")
+# sales in the store (StorePlaces), and San Francisco's by its official neighbourhood outlines as well (Norfolk's
+# listings with a pin are placed by its Planning District outlines, its cities.py "boundaries").
+STORE_PLACED = ("san-francisco", "alameda", "norfolk")
 OUTLINE_LOCATED = ("san-francisco",)
 PARTS_SHOWN = 8               # model contributions kept per card; the rest are summed into "Other features"
 CONDO_TYPES = {"Condo", "Co-op"}   # the house model is fitted without them; condos have their own rule (condos.py)
@@ -136,6 +137,8 @@ DESCRIPTION_REMOVALS = Path(__file__).with_name("description-removals.txt")
 # Places whose recorded sale prices are inferred from the assessor's roll, not recorded (schema.ROLL_PRICE): never shown
 # as a last sale, also not from the tagger's match when there is no store to tell.
 INFERRED_SALE_PRICES = ("san-francisco",)
+# Places whose last sales come from the store alone: a listing with none gets the reason (last_sales.StoreReasons)
+STORE_REASONED = ("alameda", "norfolk")
 SUMMARY_DIR = "listing-analysis"
 FACTS_SHOWN = 8               # facts in the panel; more only when the extra ones are problems or sale terms   # under the store: <store>/listing-analysis/summaries/<city>.json (listing_summary)
 
@@ -750,7 +753,8 @@ def record_vs_listing(facts, features, home_type):
             differ.append("baths")
     if lst["sqft"] and rec_sqft and abs(math.log(lst["sqft"] / rec_sqft)) > math.log(MISMATCH_SQFT):
         differ.append("sqft")
-    if lst["type"] in (SINGLE, MULTI) and rec["type"] and lst["type"] != rec["type"]:
+    # a condo listing against a house record (Norfolk's model prices condos; Philadelphia's never reaches here with one)
+    if lst["type"] in (SINGLE, MULTI, CONDO) and rec["type"] and lst["type"] != rec["type"]:
         differ.append("type")
     return {"listing": {k: v for k, v in lst.items() if v is not None},
             "record": {k: v for k, v in rec.items() if v is not None}, "differ": differ}
@@ -1843,7 +1847,10 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
            "photoCoef": photo_condition.load() if bool(tags_doc.get("photoTagging")) else None,
            # condo units, values and sales (engine/condos.py); None without them: condos then get no estimate
            "condo": _condos(store, city, log) if parcels is not None else None,
-           "places": StorePlaces(store, city) if store is not None and city in STORE_PLACED and parcels is None else None,
+           # store placement wherever no address lookup can place a listing (Norfolk has the price model's records but
+           # no by-address lookup, so it keeps placing from its stored sales)
+           "places": (StorePlaces(store, city) if store is not None and city in STORE_PLACED
+                      and (parcels is None or not (RECORD_CITIES.get(city) or {}).get("by_address")) else None),
            "storeSales": None, "history": None, "saleReasons": None}
     rows = [r for r in listings["rows"] if isinstance(r, dict) and r.get("url")]
     seen = {u for r in rows for u in [r["url"]] + [s.get("url") for s in r.get("sources") or []]}
@@ -1866,7 +1873,7 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
         ctx["storeSales"] = StoreSales(store, city, rows)
     if store is not None and city in last_sales.CITIES:
         ctx["history"] = last_sales.LastSales(store, city, sales_client, ctx["today"], log).prepare(rows)
-    if store is not None and hasattr(store, "iter_rows") and city == "alameda":
+    if store is not None and hasattr(store, "iter_rows") and city in STORE_REASONED:
         ctx["saleReasons"] = last_sales.StoreReasons(store, city, rows)
     cards = [card_for(r, ctx) for r in rows]
     details = {}

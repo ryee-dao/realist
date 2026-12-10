@@ -227,3 +227,7 @@
   .f-table table.data.da-table tr:not(.da-groups) th:first-child, .f-table table.data.da-table td:first-child { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 132px; min-width: 132px; max-width: 132px; box-shadow: inset -1px 0 0 var(--line); }
   .f-table table.data.da-table tr.sel td:first-child { background: var(--brand-soft); }
 }
+/* phones held sideways: a slimmer watchlist bar */
+@media (orientation: landscape) and (max-height: 500px) {
+  .f-pickbar { bottom: 6px; padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
+}

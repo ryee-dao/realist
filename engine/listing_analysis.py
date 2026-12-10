@@ -162,8 +162,8 @@ DEFAULT_MODEL = "haiku"           # Claude Code alias for the current Haiku mode
 PROMPT_VERSION = "listing-tags-v6"   # v3: staging labels, edit suspicions, empty/furnished pairs; v4: room ids;
                                      # v6: photos named by checked labels, defects echo their photo's room
 USER_AGENT = "Realist/2.0 (public housing data research)"
-CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
-PHOTO_CITIES = {"philadelphia", "san-francisco", "alameda"}   # no photo tagging in NYC or Chicago
+CITY_IDS = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda", "norfolk")
+PHOTO_CITIES = {"philadelphia", "san-francisco", "alameda", "norfolk"}   # no photo tagging in NYC or Chicago
 # San Francisco and Alameda County read photos only through the photo hold, under tight caps, because their image
 # hosts are the listing services' own media servers and the owner does not want them read hard:
 #   - photos per listing exactly as Philadelphia: up to PHOTOS_PER_LISTING (24) spread over the gallery
@@ -181,7 +181,7 @@ PHOTO_CITIES = {"philadelphia", "san-francisco", "alameda"}   # no photo tagging
 #   - robots.txt (engine/photo_hold.py, strict_robots): no file (404/410) means no rules, as everywhere; a file is
 #     obeyed with its Crawl-delay; any other answer (400, 401, 403, 429, 5xx, a bot-check page) means the host is not
 #     read for a week; any failure on a photo but 404/410 stops the host and starts a cool-down.
-CAPPED_CITIES = {"san-francisco", "alameda"}
+CAPPED_CITIES = {"san-francisco", "alameda", "norfolk"}   # Norfolk too (2026-12-10: parity with the two)
 CAPPED_SHORT_PHOTOS = 6          # the mistaken cap (2026-12-03, removed): records looking at this many or fewer
                                   # photos, without a photosPerListing marker, are re-tagged once at the full count
 CAPPED_HOST_PHOTOS_PER_RUN = 192
@@ -598,6 +598,11 @@ def infer_type(row, city):
             return "Single family"
         if re.search(r"land|lot|commercial|mobile|farm", stated):
             return None
+        if stated.strip() == "attached":   # Hampton Roads' MLS: a townhouse or a condo; the text says which
+            if re.search(r"\bcondo(?:minium)?\b", text):
+                return "Condo"
+            if re.search(r"\btown ?(?:house|home)s?\b|\brow ?(?:house|home)\b|\bend[- ]unit\b", text):
+                return "Single family"
     if re.search(r"\b(?:multi[- ]?family|two[- ]family|three[- ]family|[234][- ]?fam|duplex|triplex|fourplex|quadplex|\d+[- ]unit (?:building|property))", text):
         return "Multi-family"
     if city == "nyc" and re.search(r"\bco-?op\b|\bcooperative\b|\bmaintenance\b", text):

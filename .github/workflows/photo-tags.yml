@@ -154,7 +154,7 @@ jobs:
         run: |
           base=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
           # the tagger skips a place without a folder here, so each is made even when nothing can be fetched
-          for city in philadelphia san-francisco alameda; do
+          for city in philadelphia san-francisco alameda norfolk; do
             mkdir -p "photo-data/$city"
             files="areas.json overview.json listing-cards.json"
             if [ "$city" = philadelphia ]; then files="$files sales.json"; fi   # the pipeline publishes it only there
@@ -213,9 +213,9 @@ jobs:
       # (404/410) = no rules; a file is obeyed (Crawl-delay too); any other answer (400, 401, 403, 429, 5xx, a
       # bot-check page) = the host is not read, asked again after 7 days. Any failure on a
       # photo but 404/410 stops that host and starts a 1, 3, then 7 day cool-down. Never re-fetched once held.
-      - name: Fetch photos for San Francisco and Alameda County (capped)
+      - name: Fetch photos for San Francisco, Alameda County and Norfolk (capped)
         run: |
-          for city in san-francisco alameda; do
+          for city in san-francisco alameda norfolk; do
             python -m engine.listing_analysis --city "$city" --output photo-data --listings harvested-listings \
               --cache-dir store/listing-analysis --mode "$RUN_MODE" --fetch-photos --photo-hold-max-gb 0.6 \
               || echo "::warning::Photo fetch failed for $city"
@@ -236,7 +236,7 @@ jobs:
           # the capped places: only listings whose photos are already held (up to 24 each: two calls of 12), each
           # tagged once (records made under the removed 6-photo cap: once more, at the full count); Claude only
           # (Codex has no locate pass)
-          for city in san-francisco alameda; do
+          for city in san-francisco alameda norfolk; do
             python -m engine.listing_analysis --city "$city" --output photo-data --listings harvested-listings \
               --cache-dir store/listing-analysis --limit 8 --max-calls 60 --max-minutes 15 --mode "$RUN_MODE" \
               --codex-share 0 --photo-hold-max-gb 0.6 || echo "::warning::Photo tagging failed for $city"

@@ -19,7 +19,7 @@ from . import analytics, context, intake, listing_cards
 from .cities import CITIES
 from .http import Client
 from .schema import MIN_PRICE
-from .sources import Context
+from .sources import Context, FormatChanged
 from .store import Store
 
 BACKFILL_START = "2019-01-01"
@@ -47,7 +47,8 @@ def harvest(store, cities, full, today, client, run_id=None):
             if is_full:
                 city_state["backfilled"] = True
         except Exception as e:   # one city failing must not lose the others' work
-            error = f"{type(e).__name__}: {e}"
+            # the run log is public: a reason code, never the error's text (a server's page), except our own format check
+            error = f"{type(e).__name__}: {e}" if isinstance(e, FormatChanged) else f"{type(e).__name__} ({context.failure_code(e)})"
             log(f"  FAILED: {error}")
         intake.remember(store, city, ctx.intake, run_id)
         context_errors = context.harvest(ctx, city, rent_cache)
@@ -82,7 +83,9 @@ def quality_checks(facts, harvested, previous, today):
 
     for city, f in facts.items():
         h = harvested.get(city)
-        if h and h["error"]:   # the stored data is intact, so the site can still update; freshness catches a long outage
+        if h and h["error"] and h["error"].startswith("FormatChanged"):   # a layout change would lose records quietly
+            add(city, "Harvest completed", "fail", f"source format changed, nothing new stored ({h['error']})")
+        elif h and h["error"]:   # the stored data is intact, so the site can still update; freshness catches a long outage
             add(city, "Harvest completed", "warn", f"source unavailable this run, showing stored data ({h['error']})")
         elif h:
             add(city, "Harvest completed", "pass", f"{sum(s['fetched'] for s in h['sources'] if not s.get('context')):,} sale records read")

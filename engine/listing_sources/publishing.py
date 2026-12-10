@@ -38,11 +38,17 @@ SWITCH = {
     # descriptions only in the site's listing-detail files). Set a place to LOCAL to withdraw it there: the next
     # public build then carries nothing from it.
     "mlslistings": {"san-francisco": PUBLISH, "alameda": PUBLISH},
+    # Norfolk's two brokerage sites (engine/listing_sources/sierra): published like the Bay Area brokerages, listed
+    # here only so that either can be withdrawn with one word (LOCAL) if its owner asks.
+    "treg": {"norfolk": PUBLISH},
+    "crush": {"norfolk": PUBLISH},
 }
 
 # What identifies a source in a public file: its harvester key, its display name and its site's host.
 IDENTITY = {
     "mlslistings": {"names": ("MLSListings",), "hosts": ("mlslistings.com",)},
+    "treg": {"names": ("TREG", "The Real Estate Group"), "hosts": ("treg.com",)},
+    "crush": {"names": ("Crush Real Estate Group",), "hosts": ("wesellhamptonroadsva.com",)},
 }
 
 

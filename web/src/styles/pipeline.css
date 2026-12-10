@@ -160,3 +160,7 @@
 .sm-split { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
 /* the kept / thrown-out card beside the terminal: air between the bar and its list */
 .control-side .city-panel .reasons { margin-top: 12px; }
+/* phones held sideways: the log box fits the screen */
+@media (orientation: landscape) and (max-height: 500px) {
+  .term-box { height: calc(100vh - 56px); height: calc(100dvh - 56px); min-height: 220px; }
+}

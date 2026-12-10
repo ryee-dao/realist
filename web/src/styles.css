@@ -384,3 +384,17 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
   padding: 6px 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); font: 400 12.5px/1.45 var(--font); display: flex; flex-direction: column; gap: 2px;
   pointer-events: none; text-align: left; white-space: normal; letter-spacing: normal; text-transform: none; }
 .info-tip b { color: var(--text); font-weight: 600; }
+
+/* ---- short screens: phones held sideways, small tablets in landscape ---- */
+/* Sidebar (wide but short screens): tighter rows, and it scrolls rather than hide the theme switch and About. */
+@media (min-width: 901px) and (max-height: 680px) {
+  .side { overflow-y: auto; overscroll-behavior: contain; padding-block: 12px; }
+  .brand { padding-bottom: 8px; }
+  .side-label { padding-top: 8px; }
+  .side a.item { padding-block: 6px; }
+  .side-foot { padding-top: 10px; }
+}
+/* Maps never fill the whole short screen: a strip of page stays above or below to scroll with. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .main .map { max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); }
+}

@@ -25,7 +25,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .listing_sources import (atproperties, coldwell_banker, compass, everyhome, luxury_presence, mlslistings, movoto,
-                              northrop, onekey, trulia, urban, weichert)
+                              northrop, onekey, sierra, trulia, urban, weichert)
 from .listing_sources.browser import BrowserSession, browser_loader
 from .listing_sources import publishing
 from .listing_sources.pages import CITIES, Blocked, InactiveListing, fetch, valid_price, zip_of
@@ -37,9 +37,15 @@ PROVIDERS = {"movoto": movoto, "weichert": weichert, "coldwell_banker": coldwell
              "compass": compass,
              # San Francisco and Alameda County: local sites only, plain HTTP (HTTP_ONLY), a long gap between requests
              "mlslistings": mlslistings, "vanguard": luxury_presence.VANGUARD,
-             "corcoran_icon": luxury_presence.CORCORAN_ICON, "red_oak": luxury_presence.RED_OAK}
+             "corcoran_icon": luxury_presence.CORCORAN_ICON, "red_oak": luxury_presence.RED_OAK,
+             # Norfolk: two local brokerage sites on one platform (Sierra Interactive), plain HTTP, robots' 5 s at least
+             "treg": sierra.TREG, "crush": sierra.CRUSH}
 # Paused for direct HTTP. Trulia is eligible when the browser transport is selected.
-PAUSED = {"trulia": "answered HTTP 403 to every search page in November 2026"}
+PAUSED = {"trulia": "answered HTTP 403 to every search page in November 2026",
+          # its Norfolk page lists homes cheapest first and ignores "?sortby=" (%20 and + tried, 2026-12-10); its
+          # results page takes the sort but serves no cards (the page script loads them, not from a plain page). No
+          # allowed plain page lists Norfolk newest first, so it is not read until one is found.
+          "crush": "no allowed newest-first search page (checked 2026-12-10)"}
 PAGE_LIMIT = 8
 PROPERTY_LIMIT = 16
 MODES = ("for_sale", "sold")
@@ -67,19 +73,23 @@ ATTENTION_FAILURES = 3
 #   NYC           4 sites: up to 6 search requests (OneKey: its first area page only) + up to 4 own pages
 #   Chicago       5 sites: up to 8 search requests (@properties 2, Coldwell Banker up to 3) + up to 6 own pages
 #   San Francisco, Alameda  1 site each (PLATFORM_LIGHT_READS): 1 request, or a brokerage's sitemap + up to 2 pages
+#   Norfolk       the other of its two sites (PLATFORM_LIGHT_READS 2): 1 search page (+ up to 2 own pages for TREG);
+#                 none while Crush is PAUSED
 # Three runs a day: at most about 45 (Philadelphia), 30 (NYC) and 42 (Chicago) extra requests a day, 3 to 9 in each
-# Bay Area place; each site gets 1 to 5 more requests a run. At browser speed (5-15 s a page) about 2-4 minutes a run
-# for each of the three browser places and under a minute for each Bay Area place: about 10 minutes a run in all.
+# Bay Area place and in Norfolk; each site gets 1 to 5 more requests a run. At browser speed (5-15 s a page) about
+# 2-4 minutes a run for each of the three browser places and under a minute for each Bay Area place: about 10
+# minutes a run in all.
 LIGHT_PAGES = 1
 LIGHT_PROPERTIES = 2
 # Sites on one platform (PLATFORMS) light-read per place per run, the deep read counting as one: the three Bay Area
-# brokerages share one platform that rate-limits as one host.
-PLATFORM_LIGHT_READS = {"luxury_presence": 1}
+# brokerages share one platform that rate-limits as one host. Norfolk's two sites (Sierra) are its only sites, so the
+# one not read in depth is light-read every run (2: the deep read and one light read), one platform gap apart.
+PLATFORM_LIGHT_READS = {"luxury_presence": 1, "sierra": 2}
 # On a field conflict, the more authoritative source wins. MLS-backed feeds rank above portals, portals above
 # single-brokerage sites. Missing fields are always filled from any source.
 SOURCE_CONFIDENCE = {"onekey": 4, "atproperties": 4, "coldwell_banker": 3, "weichert": 3,
                      "movoto": 2, "trulia": 2, "compass": 2, "everyhome": 1, "northrop": 1, "urban": 1,
-                     "mlslistings": 4, "vanguard": 1, "corcoran_icon": 1, "red_oak": 1}
+                     "mlslistings": 4, "vanguard": 1, "corcoran_icon": 1, "red_oak": 1, "treg": 1, "crush": 1}
 FACT_FIELDS = ("beds", "baths", "sqft", "type", "lat", "lon", "zip")
 DETAIL_FIELDS = ("description", "photos") + FACT_FIELDS
 # detailRead: the row was read from the home's own page (a property or detail page), so its description, when it has
@@ -163,6 +173,15 @@ def source_api_body(source, city, number, mode):
     if getattr(source, "MODE_AWARE", False):
         return source.api_body(city, number, mode)
     return source.api_body(city, number)
+
+
+def no_answer(exc):
+    """True for a request that timed out or got no answer (run log server/timeout or server/no_answer). Every
+    stage stops asking that site (its platform, in the backfill) for the rest of the run after one: a search or
+    property-page read ends at the error (read_source, read_properties), own pages (enrich) and the backfill leave the
+    site alone. It is not a refusal: no cool-down and no backfill strike, only the failed run the site's record
+    counts."""
+    return runlog.classify(exc) in (("server", "timeout"), ("server", "no_answer"))
 
 
 def check_robots(robots, url):
@@ -493,7 +512,7 @@ def rotation(city, publishers, now, requested=None, mode="for_sale"):
 
 # Sites run on one platform share its servers and its rate limits: a refusal (403/429/bot check) at one rests every
 # site on the platform, in every place, for the same cool-down (the three Bay Area brokerages answered 429 together).
-PLATFORMS = {"luxury_presence": ("vanguard", "corcoran_icon", "red_oak")}
+PLATFORMS = {"luxury_presence": ("vanguard", "corcoran_icon", "red_oak"), "sierra": ("treg", "crush")}
 
 
 def platform_siblings(key):
@@ -855,6 +874,8 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             runlog.event(comp, place=city, site=snapshot["provider"], stage="detail", error=exc)
             if isinstance(exc, Blocked):
                 return exc
+            if no_answer(exc):   # a site that stops answering is left alone for the rest of the run (no_answer)
+                return None
         except Exception as exc:   # a fault in one listing's handling skips that listing, never the whole harvest
             runlog.event(comp, "FAILED", "internal", type(exc).__name__, city, snapshot["provider"], "detail",
                          error=exc)
@@ -1578,8 +1599,9 @@ BACKFILL_EASE_RUNS = 3          # clean runs that earn one strike back (three sc
 # Its records are never dropped, so "no record" means "new at this address".
 PACE_START_SLOW = False
 # Sites sharing a platform (and its rate limit) get one small allowance between them, per place per run, from the start
-# (the three Bay Area brokerages answered 429 together). Strikes shrink it further.
-PLATFORM_BACKFILL_PAGES = {"luxury_presence": 2}
+# (the three Bay Area brokerages answered 429 together; Norfolk's two sites share the Sierra platform). Strikes shrink
+# it further.
+PLATFORM_BACKFILL_PAGES = {"luxury_presence": 2, "sierra": 2}
 
 
 def pace_key(key):
@@ -2006,6 +2028,9 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
                 else:
                     result = "gone" if getattr(exc, "code", None) == 404 else "failed"
                     _bump(counts, "failed", key, result)
+                if no_answer(exc):   # not a refusal (no strike), but the site (its platform) is left alone this run
+                    for sibling in platform_siblings(key) or (key,):
+                        stopped.setdefault(sibling, "no answer")
                 runlog.event("backfill", place=city, site=key, stage="built" if built else "page", error=exc)
             except Exception as exc:   # a fault in one listing's handling skips that listing, never the harvest
                 result = "failed"

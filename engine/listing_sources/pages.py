@@ -20,6 +20,8 @@ CITIES = {
     # every reader declares its cities, so no national site is pointed at these places.
     "san-francisco": ("San Francisco", "CA", "America/Los_Angeles"),
     "alameda": ("Alameda County", "CA", "America/Los_Angeles"),
+    # Read only by the two Norfolk brokerage sites (engine/listing_sources/sierra), which name it in PATHS.
+    "norfolk": ("Norfolk", "VA", "America/New_York"),
 }
 USER_AGENT = "Realist/2.0 (public housing data research)"
 # A browser-like identity pool for the rental watch's plain sources, used only when REALIST_RENT_HTTP_UA=rotate opts in

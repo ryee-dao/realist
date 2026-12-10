@@ -233,7 +233,7 @@
 .lp-go:hover { filter: brightness(1.08); }
 
 /* lightbox: our stored crops only, enlarged at most 2x */
-.lp-lightbox { position: fixed; inset: 0; z-index: 1100; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; padding: 48px 56px; }
+.lp-lightbox { --lb-h: calc(100vh - 170px); position: fixed; inset: 0; z-index: 1100; background: rgba(0, 0, 0, 0.88); display: grid; place-items: center; padding: 48px 56px; }
 .lp-lightbox figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; }
 .lp-lightbox img { max-width: min(92vw, 640px); max-height: calc(100vh - 170px); height: auto; border-radius: 6px; background: #000; }
 .lp-lightbox figcaption { color: #e8eaec; font-size: 13px; max-width: 640px; text-align: center; }
@@ -395,4 +395,43 @@
   .lc-card .lc-top-l > * { grid-column: 1 / -1; }
   .lc-card .lc-top-l > .lc-price-row { grid-column: 1; grid-row: 1; }
   .lc-card .lk-right { grid-column: 2; grid-row: 1; max-width: none; gap: 2px; margin-bottom: -4px; }
+}
+
+/* ---- phones held sideways (short screens) ---- */
+@media (orientation: landscape) and (max-height: 500px) {
+  /* the map fits the screen (sticky beside the list, or alone in Map view) */
+  .lc { --lc-map-h: calc(100vh - 72px); --lc-map-h: calc(100dvh - 72px); }
+  .lc-map { min-height: 200px; }
+  /* card summaries: the label beside the text, not above it, and slightly smaller type */
+  .lc-summary { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 10px; align-items: start; margin: 2px 0; }
+  .lc-summary-k { line-height: 1.3; padding-top: 2px; }
+  .lc-summary p, .lc-summary .lc-photos .lc-small { font-size: 13px; line-height: 1.42; }
+  .lc-summary .lc-photos { margin-top: 0; }
+
+  /* listing panel: wider, with a compact head so the tab's content gets most of the height */
+  .lp { width: min(600px, 100%); padding-right: env(safe-area-inset-right, 0px); }
+  .lp-head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 8px 14px 0; }
+  .lp-top { flex: 1 1 100%; align-items: center; }
+  .lp-top > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  .lp-verdict { margin-top: 0; }
+  .lp-addr { font-size: 14px; }
+  .lp-head .lc-area { font-size: 13px; }
+  .lp-tabs { flex: 1 1 100%; margin-top: 0; }
+  .lp-tabs button { padding: 7px 10px; }
+  .lp-body { padding: 10px 14px; gap: 10px; }
+  .lp-facts { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px; }
+  .lp-facts div { padding: 4px 8px; }
+  .lp-facts b { font-size: 13px; }
+  .lp-foot { padding-block: 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .lp-go { padding: 7px 12px; }
+
+  /* crop viewer: the caption beside the picture, which takes the full height */
+  .lp-lightbox { --lb-h: calc(100vh - 24px); --lb-h: calc(100dvh - 24px); padding: 12px 60px; }
+  .lp-lightbox figure { flex-direction: row; align-items: center; gap: 14px; }
+  .lp-lightbox .lc-cropbox { flex: 0 1 auto; min-width: 0; }
+  .lp-lightbox img { max-width: 100%; max-height: none; }
+  .lp-lightbox figcaption { flex: 0 0 min(200px, 34vw); text-align: left; font-size: 12.5px; }
+  .lp-nav { top: 50%; bottom: auto; transform: translateY(-50%); }
+  .lp-nav.prev { left: max(10px, env(safe-area-inset-left, 0px)); }
+  .lp-nav.next, .lp-x { right: max(10px, env(safe-area-inset-right, 0px)); }
 }

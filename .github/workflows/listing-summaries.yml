@@ -104,19 +104,19 @@ jobs:
         run: bash .github/scripts/sealed-cache.sh open harvested-listings sealed/listings
 
       # The deployed site's listing cards: the summaries read only their place names (the summary check), exactly the
-      # three places Photo tags fetched them for. Without them the summaries still run.
+      # places Photo tags fetched them for. Without them the summaries still run.
       - name: Fetch the site's listing cards
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           base=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
-          for city in philadelphia san-francisco alameda; do
+          for city in philadelphia san-francisco alameda norfolk; do
             mkdir -p "photo-data/$city"
             if [ -z "$base" ] || ! curl -fsSL "${base%/}/data/$city/listing-cards.json" -o "photo-data/$city/listing-cards.json"; then
               echo "::warning::Could not fetch $city/listing-cards.json from the deployed site"; rm -f "photo-data/$city/listing-cards.json"
             fi
           done
-          for city in philadelphia nyc chicago san-francisco alameda; do
+          for city in philadelphia nyc chicago san-francisco alameda norfolk; do
             test -s "harvested-listings/$city/listings.json" || echo "::warning::No merged $city listings in the cache"
           done
 

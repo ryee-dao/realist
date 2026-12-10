@@ -24,6 +24,7 @@ SOCRATA_HOSTS = frozenset({
     "data.cityofchicago.org",         # Chicago incidents and community areas (context.py, cities.py)
     "datacatalog.cookcountyil.gov",   # Cook County Assessor sales and characteristics (sources/chicago.py)
     "data.sf.gov",                    # San Francisco tax rolls and neighbourhoods (sources/san_francisco.py)
+    "data.norfolk.gov",               # Norfolk assessment and sales files, parcel locations (sources/norfolk.py)
 })
 MAX_BODY = 2 << 30          # 2 GiB, compressed or not: far above any real response, a stop for a runaway one
 

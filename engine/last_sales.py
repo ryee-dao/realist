@@ -851,6 +851,9 @@ def card_fields(row, city, last, history=None, store_reasons=None, point=None):
     return {"lastSaleNone": WHY_CODE.get(raw.get("why"), "address")}
 
 
+STREET_CHECKED = ("norfolk",)
+
+
 class StoreReasons:
     """Why a listing in a place whose last sales come from the store alone (Alameda County) has none: its address
     has only tax-roll prices ("price": the county publishes no recorded price for those), only other units' or the
@@ -881,6 +884,11 @@ class StoreReasons:
             return "price" if all(own) else "address"   # lies far from the publisher's coordinates
         if here:
             return "unit"
+        # Norfolk's stored sales start in 2019 and its cards also look the home up among them: a street with no
+        # stored sale at all in the ZIP may be an address the records spell differently, so the card says the
+        # address was not matched (as Philadelphia's do), never "none since 2019"
+        if self.city in STREET_CHECKED and not self.by_street.get((key[1], zip_code)):
+            return "address"
         return "none"
 
 

@@ -84,8 +84,10 @@ SUITE_TIMEOUT, SANITY_TIMEOUT, CANARY_TIMEOUT = 25 * 60, 5 * 60, 30 * 60
 MAX_PATCH_BYTES = 400_000
 # ZIP prefixes of each place, for "an address in the right place" (a row without a ZIP needs the state's letters).
 CITY_ZIPS = {"philadelphia": ("191",), "nyc": ("100", "101", "102", "103", "104", "110", "111", "112", "113", "114", "116"),
-             "chicago": ("606", "607", "608"), "san-francisco": ("940", "941"), "alameda": ("945", "946", "947")}
-CITY_STATE = {"philadelphia": "PA", "nyc": "NY", "chicago": "IL", "san-francisco": "CA", "alameda": "CA"}
+             "chicago": ("606", "607", "608"), "san-francisco": ("940", "941"), "alameda": ("945", "946", "947"),
+             "norfolk": ("235",)}
+CITY_STATE = {"philadelphia": "PA", "nyc": "NY", "chicago": "IL", "san-francisco": "CA", "alameda": "CA",
+              "norfolk": "VA"}
 SECRET_SHAPES = re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
                            r"|-----BEGIN [A-Z ]*PRIVATE KEY|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}")
 ADDRESS = re.compile(r"\b\d{1,6}\s+(?:[NSEW]\.?\s+)?(?:[A-Za-z0-9.'-]+\s+){0,4}?(?:St|Street|Ave|Avenue|Rd|Road|Dr|"

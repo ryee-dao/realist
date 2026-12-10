@@ -37,6 +37,12 @@ class BuildTest(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
         self.addCleanup(self.dir.cleanup)
+        # these tests count rows: leave out Norfolk's paused site (test_a_paused_site_shows_as_paused_in_its_place)
+        from engine import live_listings
+        self.paused = patch.dict(live_listings.PAUSED, {k: v for k, v in live_listings.PAUSED.items() if k != "crush"},
+                                 clear=True)
+        self.paused.start()
+        self.addCleanup(self.paused.stop)
 
     def build(self, health=(), city="philadelphia"):
         return rows(ss.build(self.root, health, NOW), city)
@@ -173,6 +179,12 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(got[("EEEE", "rent")]["reason"], "no recent read")
         self.assertEqual(got[("FFFF", "rent")]["status"], "up")
         self.assertEqual(got[("GGGG", "rent")]["status"], "up")
+
+    def test_a_paused_site_shows_as_paused_in_its_place(self):
+        self.paused.stop()
+        got = self.build(city="norfolk")
+        self.assertEqual(got[(keyed_code("crush"), "for_sale")]["status"], "paused")
+        self.paused.start()
 
     def test_no_health_file_and_no_listings(self):
         write_state(self.root, "philadelphia", {"movoto": {"lastSuccessAt": "2026-12-01T00:00:00+00:00"}})

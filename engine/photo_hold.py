@@ -24,7 +24,7 @@ What is held, and for how long
 How it fetches
   The tagger's own downloader (honest User-Agent, 1 s pacing, 5 MB cap, image types checked by magic bytes), after
   the image host's robots.txt allows it. Places with capped photo reads (listing_analysis.CAPPED_CITIES: San
-  Francisco, Alameda County) fetch with ``strict_robots``, the owner's rule of 2026-12-03 ("no robots = no rules"):
+  Francisco, Alameda County, Norfolk) fetch with ``strict_robots``, the owner's rule of 2026-12-03 ("no robots = no rules"):
     - no robots file (404 or 410) means no rules, exactly as for every other place (RFC 9309);
     - a file that can be read is obeyed, Crawl-delay included (one over robots.MAX_CRAWL_DELAY: the host is not read);
     - any other answer to robots.txt (400, 401, 403, 429, 5xx, no answer, a web page such as a bot check instead of

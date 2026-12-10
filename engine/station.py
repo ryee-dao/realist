@@ -102,7 +102,7 @@ RUN_EVERY_HOURS = 8     # the job's own schedule: three for-sale runs a day, lik
 # The station's backfill budget: the hosted harvest's own (listings.yml BACKFILL; a test keeps the two equal).
 # Philadelphia first. How hard each site is leaned on is BACKFILL_PACE in live_listings, per site (platform) and
 # place: at a station's address a site starts on its slowest row and earns its way up (live_listings.PACE_START_SLOW).
-BACKFILL = "philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10"
+BACKFILL = "philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10,norfolk=10"
 BACKFILL_KEEP_DAYS = 7  # a delivery's new backfill pages stay on the branch this long (GitHub takes them in sooner)
 
 FOLDER = "stations"     # on the data branch

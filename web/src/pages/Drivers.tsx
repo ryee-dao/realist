@@ -222,16 +222,19 @@ export default function Drivers({ city }: { city: City }) {
   const m = Object.fromEntries(bt.methods.map((x) => [x.id, x]))
   const s = (id: string) => m[id]?.[mode]
   const err = (id: string) => s(id)?.mdape ?? null
-  const ref = m.assessor ? 'assessor' : 'assessorNow'
+  // the blind yardstick: the assessment certified before each sale; where none is published, the price-per-sq-ft rule
+  // (today's assessment was set after, and partly from, these same sales, so it is no blind comparison)
+  const ref = m.assessor ? 'assessor' : 'ppsf'
+  const refName = ref === 'assessor' ? "the city's assessment" : 'price per sq ft'
   const fair = ['nearby', 'adjusted', 'model'].filter((id) => m[id])
   const best = fair.reduce((a, b) => ((err(b) ?? 99) < (err(a) ?? 99) ? b : a), fair[0])
   const beats = (id: string) => (err(id) ?? 99) < (err(ref) ?? 0)
 
   const headline = beats('nearby')
-    ? `Home features plus nearby sales beat the city's assessment: typical error ${p0(err('nearby'))} vs ${p0(err(ref))}.`
+    ? `Home features plus nearby sales beat ${refName}: typical error ${p0(err('nearby'))} vs ${p0(err(ref))}.`
     : beats('adjusted')
       ? `Features and nearby sales alone miss by ${p0(err('nearby'))}, vs ${p0(err(ref))} for the city's assessment. Fine-tuning the assessment with them gets ${p0(err('adjusted'))}.`
-      : `The city's assessment is still closest: typical error ${p0(err(ref))}, vs ${p0(err(best))} for our best estimate.`
+      : `${refName[0].toUpperCase()}${refName.slice(1)} is still closest: typical error ${p0(err(ref))}, vs ${p0(err(best))} for our best estimate.`
 
   const methodRows: Row[] = bt.methods.map((x) => ({
     key: x.id, label: SHORT[x.id] ?? x.name, sub: SUB[x.id], pct: x[mode].mdape ?? 0, lo: null, hi: null,
@@ -244,7 +247,7 @@ export default function Drivers({ city }: { city: City }) {
     const faint = unclear(h)
     return {
       key: d.name, label: d.name,
-      sub: d.kind === 'cat' ? `${h.level} vs ${d.ref}` : plain(h.level),
+      sub: (d.kind === 'cat' ? `${h.level} vs ${d.ref}` : plain(h.level)) + (d.note ? `, ${d.note}` : ''),
       pct: h.pct, lo: h.lo, hi: h.hi, faint,
       tip: [
         ['Sold for', moreLess(h.pct)], ['Range', interval(h)],
@@ -330,7 +333,7 @@ export default function Drivers({ city }: { city: City }) {
         ))}
       </div>
 
-      <PhotoFindings city={city} />
+      {city.hasPhotoEffects && <PhotoFindings city={city} />}
 
       <ChartCard title="Error by price and home type" subtitle="Typical error, % · lower is better"
           table={{ head: ['Group', 'Sales', ...ids.map((id) => `${SHORT[id] ?? id}: leans`)], rows: breakdown.map((b) => [b.label, b.n, ...ids.map((id) => pct(pick(b, id)?.bias))]) }}>

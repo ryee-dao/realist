@@ -119,14 +119,16 @@ jobs:
       # existing readers, newest first, each home rotating through its sites (fewest recent refusals first; in
       # Philadelphia also an EveryHome link built from the address) until it is filled, one request at a time at the
       # reader's usual pace. Philadelphia first: at most 60 pages a run there, 15 each in Chicago and NYC, 10 in each
-      # Bay Area place (its local sites only); at most half of a place's budget per site, and at most 2 a run in each
-      # place for the three Bay Area brokerages together (one platform, one rate limit). A refusal ends that site (its
+      # Bay Area place and in Norfolk (their local sites only); at most half of a place's budget per site, and at most
+      # 2 a run in each place for the three Bay Area brokerages together, and 2 for Norfolk's two sites together (one
+      # platform each, one rate limit). A refusal ends that site (its
       # platform) for the run and slows its backfill only (BACKFILL_PACE in engine/live_listings.py): a quarter of its
       # pages at twice the gap and no backfill for a day after a first refusal, a tenth at three times for 3 days after
       # a second, one page a run at four times for a week after more; three clean runs earn one step back. The search
       # reading keeps its own cool-downs. Each link is tried at most twice, a day apart. Every run here reads for sale
       # (no --store), so at 3 scheduled runs a day that is at most 90 extra pages a day per site in Philadelphia, 24
-      # in Chicago and in NYC (8 a run), 15 for MLSListings and 6 for the brokerage platform in each Bay Area place.
+      # in Chicago and in NYC (8 a run), 15 for MLSListings and 6 for the brokerage platform in each Bay Area place,
+      # and 6 for Norfolk's platform.
       - id: listings
         name: Refresh listings and galleries
         continue-on-error: true
@@ -134,7 +136,7 @@ jobs:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
           WATCH_ARGS: ${{ steps.watchvault.outcome == 'success' && '--watch harvested-listings/watch' || '' }}
-          BACKFILL: philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10
+          BACKFILL: philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10,norfolk=10
         run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings --backfill "$BACKFILL" --station github $WATCH_ARGS
       - name: Summarize the hosted scout
         if: always()
@@ -144,7 +146,7 @@ jobs:
           from pathlib import Path
           print("| City | Source | Snapshot | Listings | With photos | With descriptions |")
           print("|---|---|---|---:|---:|---:|")
-          for city in ("philadelphia", "nyc", "chicago", "san-francisco", "alameda"):
+          for city in ("philadelphia", "nyc", "chicago", "san-francisco", "alameda", "norfolk"):
               file = Path("harvested-listings") / city / "new-listings.json"
               snapshot = json.loads(file.read_text()) if file.exists() else {}
               rows = snapshot.get("rows", [])

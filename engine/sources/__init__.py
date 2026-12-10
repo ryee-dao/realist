@@ -18,6 +18,11 @@ class Context:
     intake: list = field(default_factory=list)     # per source read this run: the newest records and their verdicts
 
 
+class FormatChanged(RuntimeError):
+    """A source's layout changed (renamed labels or columns) in a way that would silently lose records: the harvest
+    stops, and the run's quality check fails (engine/__main__.py quality_checks)."""
+
+
 class SourceRun:
     """Tracks one source during a run and writes its rows to the store in batches."""
 

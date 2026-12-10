@@ -15,7 +15,7 @@ on:
       city:
         description: "Fetch public records for one place only (the site is still rebuilt for every place)"
         type: choice
-        options: [all, philadelphia, nyc, chicago, san-francisco, alameda]
+        options: [all, philadelphia, nyc, chicago, san-francisco, alameda, norfolk]
         default: all
   push:
     branches: [main]
@@ -218,7 +218,7 @@ jobs:
           args=()
           if [ "$FULL" = "true" ]; then args+=(--full); fi
           # a choice input, so only the listed names can arrive; empty on pushes and schedules
-          case "$CITY" in philadelphia|nyc|chicago|san-francisco|alameda) args+=(--city "$CITY");; esac
+          case "$CITY" in philadelphia|nyc|chicago|san-francisco|alameda|norfolk) args+=(--city "$CITY");; esac
           python -m engine run "${args[@]}"
 
       - name: Save the harvest store
@@ -305,9 +305,9 @@ jobs:
               || echo "::warning::Could not import the listing seed"
           fi
           browser_installed=false
-          # San Francisco and Alameda County are read only by plain-HTTP local sites (no browser is started for them),
+          # San Francisco, Alameda County and Norfolk are read only by plain-HTTP local sites (no browser is started for them),
           # and in this public build never by a source the publish switch withholds (engine/listing_sources/publishing.py)
-          for city in philadelphia nyc chicago san-francisco alameda; do
+          for city in philadelphia nyc chicago san-francisco alameda norfolk; do
             snapshot="harvested-listings/$city/new-listings.json"
             if [ ! -s "$snapshot" ]; then
               if [ "$browser_installed" = false ]; then
@@ -333,7 +333,7 @@ jobs:
           python -m engine.listing_cards --output web/public/data --listings harvested-listings --store store || echo "::warning::Could not build listing cards"
           # These were only inputs to the two steps above; no page reads them, so they are not published.
           # Philadelphia's sales.json stays: the Photo tags workflow fetches it from the deployed site.
-          for city in philadelphia nyc chicago san-francisco alameda; do
+          for city in philadelphia nyc chicago san-francisco alameda norfolk; do
             rm -f "web/public/data/$city/listing-tags.json" "web/public/data/$city/model-residuals.json" \
                   "web/public/data/$city/model-predictor.json"
             if [ "$city" != philadelphia ]; then rm -f "web/public/data/$city/sales.json"; fi

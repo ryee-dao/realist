@@ -280,7 +280,7 @@ export function OddMark({ tip = ODD_MSG }: { tip?: string }) {
  *  ``cover``: the image fills a square box (object-fit: cover), so the arrow is mapped into what is visible. */
 export function CropImage({ src, alt, mark, point, low, caption, cover, marks = true, style, onSize }: {
   src: string; alt: string; mark?: Mark; point?: Point; low?: boolean; caption?: string; cover?: boolean; marks?: boolean
-  style?: CSSProperties; onSize?: (naturalWidth: number) => void
+  style?: CSSProperties; onSize?: (naturalWidth: number, naturalHeight: number) => void
 }) {
   const [ratio, setRatio] = useState<number | null>(null)   // natural width / height
   // The arrow tip: the pinpointed spot when the engine has one; otherwise the middle of the model's box, but only
@@ -299,7 +299,7 @@ export function CropImage({ src, alt, mark, point, low, caption, cover, marks = 
   }
   return <span className={`lc-cropbox${cover ? ' cover' : ''}`}>
     <img src={dataPath(src)} alt={alt} loading="lazy" decoding="async" style={style}
-      onLoad={(e) => { const i = e.currentTarget; setRatio(i.naturalWidth / Math.max(1, i.naturalHeight)); onSize?.(i.naturalWidth) }} />
+      onLoad={(e) => { const i = e.currentTarget; setRatio(i.naturalWidth / Math.max(1, i.naturalHeight)); onSize?.(i.naturalWidth, i.naturalHeight) }} />
     {marks && m && (!cover || ratio) && (() => {
       // An arrow, not an outline: crops are small, and an outline often swallows most of the picture. The tip sits
       // on the middle of the model's box; the tail comes from whichever side of the picture has more room.

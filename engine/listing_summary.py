@@ -829,7 +829,8 @@ CITY_NAMES = {"philadelphia": ("Philadelphia", "Philly"),
               "chicago": ("Chicago",), "san-francisco": ("San Francisco",),
               "alameda": ("Oakland", "Berkeley", "Alameda", "Fremont", "Hayward", "San Leandro", "Pleasanton",
                           "Livermore", "Dublin", "Union City", "Newark", "Emeryville", "Albany", "Piedmont",
-                          "Castro Valley", "San Lorenzo")}
+                          "Castro Valley", "San Lorenzo"),
+              "norfolk": ("Norfolk",)}
 
 
 def _known_numbers(home):

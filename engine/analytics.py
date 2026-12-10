@@ -339,7 +339,10 @@ PROPERTY_FLOOR = {"philadelphia": 150, "nyc": 75, "chicago": 20,
 # would change 56 published areas' rents in New York, Philadelphia and Chicago). A new ZIP series is a handful of
 # listings: Alameda 94502 had 2 months ($5,250 against $2,845 tenants report). Without it the area's rent falls back to
 # what tenants report (the Census survey, rents.blend).
-RENT_MIN_MONTHS = {"alameda": 12, "san-francisco": 12}
+# Norfolk: 36 (2026-12-10). Its three series under three years (23502, 23509, 23513; 20-32 months, no 2024 average)
+# ran about 1.25 times HUD's two-bedroom fair rent against 1.06 for the eight longer ones, topped the area yields, and
+# left the city rent unable to bring the Census figure forward. A per-place setting: no other place changes.
+RENT_MIN_MONTHS = {"alameda": 12, "san-francisco": 12, "norfolk": 36}
 
 
 def thick_rents(city, rents):
@@ -1462,6 +1465,7 @@ def build_index(out_dir, facts, runs, generated_at):
             "timeZone": cfg["timezone"],
             # False where no listing reader covers the city yet: New listings says so instead of failing to load
             "hasListings": city in LISTING_CITIES,
+            "hasPhotoEffects": os.path.exists(os.path.join(out_dir, city, "photo-effects.json")),
             # "tax roll" where every price is inferred from the assessor's roll (San Francisco); absent where recorded
             **({"priceSource": cfg["price_source"]} if cfg.get("price_source") else {}),
             **({"priceNote": cfg["price_note"]} if cfg.get("price_note") else {}),

@@ -17,6 +17,7 @@ export interface City {
   /** Several departments behind the incident figures (Alameda County); crimeSource names one where absent. */
   crimeSources?: CrimeSource[]
   hasListings?: boolean                                         // false: no listing reader covers the city yet
+  hasPhotoEffects?: boolean                                     // true: <city>/photo-effects.json is published (Philadelphia)
   timeZone?: string                                             // IANA zone for the city's "today" (America/Los_Angeles …)
   /** 'tax roll': every price is inferred from the assessor's roll, not a recorded sale price (San Francisco). */
   priceSource?: 'tax roll'
@@ -251,6 +252,7 @@ export interface PhotoEffects {
 export interface ModelEffect { level: string; pct: number; lo: number | null; hi: number | null; n?: number; ref?: boolean; missing?: boolean }
 export interface ModelDriver {
   name: string; kind: 'log' | 'cat' | 'fe'; ref?: string | null; coverage: number
+  note?: string               // how to read the contrast ("at the same floor area")
   headline: ModelEffect | null; levels?: ModelEffect[]
   partialR2?: number | null   // unique share of in-sample variation, %
   oos?: number | null         // rise in out-of-sample squared log error when left out, % of test variance

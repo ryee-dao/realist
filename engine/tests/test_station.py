@@ -86,7 +86,8 @@ class TableTests(unittest.TestCase):
         self.assertEqual(station.skipped("home", self.out, NOW, "http"), set(BROWSER_SITES))
         self.assertEqual(station.skipped("home", self.out, NOW, "patchright"), set())
         sites = station.sites_read("home", "http")
-        self.assertEqual(sorted(sites), ["alameda", "san-francisco"])
+        self.assertEqual(sorted(sites), ["alameda", "norfolk", "san-francisco"])
+        self.assertEqual(sites["norfolk"], ["treg"])   # Crush is paused (live_listings.PAUSED)
         self.assertNotIn("trulia", sum(station.sites_read("home", "http").values(), []))
         self.assertIn("trulia", station.sites_read("home", "patchright")["chicago"])
         with self.assertRaises(ValueError):
@@ -226,7 +227,7 @@ class DropTests(unittest.TestCase):
         self.assertEqual(sorted(files), [station.RESTS, "sources/mlslistings/alameda/new-listings.json"])
         doc = json.loads(files[station.RESTS])
         self.assertIn("movoto", doc["rests"]["nyc"])
-        self.assertEqual(sorted(doc["sites"]), ["alameda", "san-francisco"])
+        self.assertEqual(sorted(doc["sites"]), ["alameda", "norfolk", "san-francisco"])
 
     def test_drop_carries_only_backfill_pages_read_since_the_last_delivery(self):
         old, new = (NOW - timedelta(days=1)).isoformat(), NOW.isoformat()

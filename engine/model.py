@@ -21,6 +21,7 @@ the price-per-square-foot baseline uses 2024 medians, the assessor's value is us
 
 No demographic variable enters: location enters only as the neighbourhood fixed effect.
 """
+import copy
 import datetime as dt
 import json
 import math
@@ -575,9 +576,11 @@ NEAR_KM = 1.5        # ...and within this distance
 CELL_KM = 0.125      # grid cells of 125 m: small cells keep the scan close to the circle that holds the k nearest
 
 
-def nearby_sales(records, k=NEAR_K):
+def nearby_sales(records, k=NEAR_K, until=None):
     """For each record, the indices of up to k nearest sales dated strictly before it (within NEAR_DAYS and NEAR_KM),
-    same home type where at least NEAR_MIN are found, else any type. Records must be sorted by date.
+    same home type where at least NEAR_MIN are found, else any type. Records must be sorted by date. With `until` (an
+    ISO date), only sales dated on or before it are comparables: the blind backtest's later sales then see no sale
+    after the training period, their own neighbours included.
 
     A grid of 125 m cells holds earlier sales in date order; each search walks rings of cells outward and stops once
     k same-type sales lie inside the radius already covered, so the answer is exact. Sales of the same day are added
@@ -638,7 +641,7 @@ def nearby_sales(records, k=NEAR_K):
         for t in range(i, j):
             out[t] = search(t)
         for t in range(i, j):
-            if xy[t] is None:
+            if xy[t] is None or (until is not None and records[t]["date"] > until):
                 continue
             x, y = xy[t]
             cell = grid.setdefault((int(math.floor(x / CELL_KM)), int(math.floor(y / CELL_KM))), ([], [], [], [], []))
@@ -924,6 +927,7 @@ def driver_rows(model, spec, imp):
         c = d.counts[name]
         covered = sum(v for k, v in c.items() if k != NOT_RECORDED)
         rows.append({"name": name, "kind": g["kind"], "ref": g.get("ref"), "headline": head, "levels": levels,
+                     **({"note": g["note"]} if g.get("note") else {}),
                      "coverage": round(covered / max(1, sum(c.values())) * 100, 1), **imp.get(name, {})})
     return rows
 
@@ -946,12 +950,16 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     keep_tr = [i for i in range(n_train) if i not in flag_train]
     t_near = time.time()
     comps = nearby_sales(records)
+    # the backtest's comparables come from the training period only (2026-12-10: they used to include later sales
+    # dated before each test sale, so the "blind" test saw prices after TRAIN_END through its neighbours)
+    comps_bt = nearby_sales(records, until=TRAIN_END)
     near_seconds = round(time.time() - t_near, 1)
     with_comps = sum(1 for c in comps if len(c) >= NEAR_MIN)
     log(f"  model: base fit, nearby sales for {with_comps:,} of {len(records):,} sales ({near_seconds}s), {time.time() - t0:.0f}s")
 
     # 2. + nearby sales: comparables' residuals from the training fit (later sales scored at the 2024 level)
-    near_tr = nearby_feature(comps, residuals(base_train, records))
+    res_train = residuals(base_train, records)
+    near_tr = nearby_feature(comps_bt, res_train)
     rec_nb = with_features(records, **{NEARBY["name"]: near_tr})
     spec_nb = spec + [NEARBY]
     nb_fit = [rec_nb[i] for i in keep_tr]
@@ -977,6 +985,15 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
         preds["assessor"] = [math.log(r["prior"]) if r["prior"] else None for r in test]
     preds["model"] = predict(base_train, test, period_effect=level)
     preds["nearby"] = predict(nb_train, rec_nb[n_train:], period_effect=forecast_level(nb_train))
+    # the published out-of-sample residuals (model-residuals.json, read by the photo analysis) keep their comparables
+    # from every earlier sale, as before the blind-test change, computed here straight after the fit, as they always
+    # were (later steps reuse these fits)
+    # the design caches each sale's row by id, and the rows above were built from the blind comparables: these
+    # predictions read their own rows through a copy of the design with an empty cache
+    fresh = copy.copy(nb_train["design"])
+    fresh._rows = {}
+    rec_nb_all = with_features(records, **{NEARBY["name"]: nearby_feature(comps, res_train)})
+    resid_pred = predict(dict(nb_train, design=fresh), rec_nb_all[n_train:], period_effect=forecast_level(nb_train))
     if b_train:
         preds["adjusted"] = predict(b_train, rec_b[n_train:], period_effect=forecast_level(b_train))
     preds["ppsf"] = ppsf
@@ -1070,7 +1087,7 @@ def analyse(rows, lookup, cfg, through=None, area_names=None, history=None, log=
     # (fitted through TRAIN_END), with each quarter's median miss removed; whole percent to keep the file small
     latest = records[-1]["date"]
     cutoff = (dt.date.fromisoformat(latest) - dt.timedelta(days=365)).isoformat()
-    err, _ = align([p - r["y"] for p, r in zip(preds["nearby"], test)], [r["period"] for r in test])
+    err, _ = align([p - r["y"] for p, r in zip(resid_pred, test)], [r["period"] for r in test])
     res = {"id": [], "pct": []}
     for r, e in zip(test, err):
         if r["date"] > cutoff:

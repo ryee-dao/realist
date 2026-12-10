@@ -52,12 +52,12 @@ const TOPICS: Topic[] = [
           <Eq>ln {y} = α<sub>nbhd</sub> + τ<sub>qtr</sub> + Σ<sub><var>k</var></sub> β<sub><var>k</var></sub><var>x</var><sub><var>k</var></sub> + γ·<var>g</var> + ε</Eq>
           <p>OLS; {SYM}. <var>x</var><sub><var>k</var></sub>: 16 home attributes (log floor and lot area; age band, bedrooms, bathrooms, stories, interior and exterior condition, quality grade, building form, home type, garage, central air, basement, fireplace, view; a missing value is its own level). 141 neighbourhood (α) and 32 quarter (τ) effects.</p>
           <Eq><var>g</var><sub><var>i</var></sub> = median<sub><var>j</var> ∈ <var>N</var>(<var>i</var>)</sub> (ln <var>y</var><sub><var>j</var></sub> − ln <var>ŷ</var><sup>0</sup><sub><var>j</var></sub>)</Eq>
-          <p><var>N</var>(<var>i</var>): the 15 nearest sales within 1.5 km in the 730 days before sale <var>i</var>, of the same home type where 5 or more exist, else of any type; <var>ŷ</var><sup>0</sup>: the same model without <var>g</var>. Under 5 such sales: no <var>g</var>, an indicator instead.</p>
+          <p><var>N</var>(<var>i</var>): the 15 nearest sales within 1.5 km in the 730 days before sale <var>i</var> (in the test, sales up to the end of training only), of the same home type where 5 or more exist, else of any type; <var>ŷ</var><sup>0</sup>: the same model without <var>g</var>. Under 5 such sales: no <var>g</var>, an indicator instead.</p>
           <KV rows={[
             ['Fit', <><var>n</var> = 123,267, <var>R</var><sup>2</sup> = 0.874; residuals beyond 3 robust SD (1.4826 × MAD) trimmed, refitted once; the earlier sale of a home resold within 3 years left out</>],
             ['Test', <>fit to 31 Dec 2024; scored 1 Jan 2025 – 13 Oct 2026, {n} = 28,061; 2024 quarter effects averaged and carried forward</>],
-            ['Metric', <>median |{yh} − {y}| / {y} = 18.8% (city assessment 21.2%); within 20%: 52.4%</>],
-            ['By band', 'under $100k 35.4%, $100–200k 25.2%, $200–350k 15.9%, $350–600k 11.9%, $600k+ 13.8%'],
+            ['Metric', <>median |{yh} − {y}| / {y} = 19.3% (city assessment 21.2%); within 20%: 51.6% (18.8% and 52.4% before Dec 2026, when test sales could still draw on later neighbours)</>],
+            ['By band', 'under $100k 35.8%, $100–200k 25.1%, $200–350k 16.3%, $350–600k 12.5%, $600k+ 14.6%'],
             ['On listings', <>listing estimates use the fit without <var>g</var>: 20.8% with the level carried forward, 19.4% with each test quarter’s level re-aligned</>],
             ['Limits', 'condos excluded; homes rated sealed or compromised miss by 42.3%'],
           ]} />

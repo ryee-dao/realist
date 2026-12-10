@@ -70,3 +70,7 @@ span.sold-h { cursor: default; }
 .sold-detail .d-head { margin: 10px 0 2px; font: 600 12px var(--font); color: var(--text-2); }
 .sold-detail .d-head small { font-weight: 400; margin-left: 6px; }
 .sold-detail .d-provisional .d-price { color: var(--text-2); font-weight: 500; }
+/* between phone and desktop (tablets, phones held sideways) the column names wrap instead of pushing the page wider */
+@media (min-width: 761px) and (max-width: 1000px) {
+  .sold-head .sold-h { min-width: 0; white-space: normal; line-height: 1.25; }
+}

@@ -363,6 +363,35 @@ class StationPaceTests(Base):
             self.assertEqual((len(load.calls), state["backfill"]["pace"]), (20, {}))
 
 
+class NoAnswerTests(Base):
+    """A page that times out (or gets no answer) leaves that site, and its platform, alone for the rest of the run's
+    backfill. It is not a refusal: no strike, no rest, and the search reading is untouched."""
+    rows = PaceTests.rows
+
+    def test_a_timeout_ends_the_site_for_the_run_without_a_strike(self):
+        rows = self.rows(4, "alpha") + self.rows(4, "beta", date="2026-12-06")
+        load = Loader({f"alpha/{i}": TimeoutError("timed out") for i in range(4)})
+        counts, state, publishers, _, _ = self.run_backfill(rows, budget=12, load=load)
+        self.assertEqual(sum(c.startswith("alpha/") for c in load.calls), 1)
+        self.assertEqual(sum(c.startswith("beta/") for c in load.calls), 4)     # the other site goes on
+        self.assertEqual((state["backfill"].get("pace") or {}).get("alpha", {}).get("strikes", 0), 0)
+        self.assertEqual(publishers, {})
+
+    def test_a_timeout_on_one_platform_site_ends_both_and_a_station_starts_them_slow(self):
+        for key in ("treg", "crush"):
+            self.providers[key] = source(key)
+        feed.PROVIDERS.update(self.providers)
+        rows = [home(f"{k}{i}", "2026-12-07", entry(k, f"{k}/{i}")) for k in ("treg", "crush") for i in range(3)]
+        load = Loader({"*": TimeoutError("timed out")})
+        self.run_backfill(rows, budget=20, load=load)
+        self.assertEqual(len(load.calls), 1)
+        with patch.object(feed, "PACE_START_SLOW", True):        # a station's own address: the slowest row first
+            load = Loader()
+            counts, state, *_ = self.run_backfill(rows, budget=20, load=load, state={})
+        self.assertEqual(len(load.calls), 1)
+        self.assertEqual(state["backfill"]["pace"]["sierra"]["strikes"], len(feed.BACKFILL_PACE) - 1)
+
+
 class TryLimitTests(Base):
     def test_empty_page_is_tried_twice_a_day_apart_then_left(self):
         self.providers["alpha"] = source("Alpha", detail=lambda page, url: {})

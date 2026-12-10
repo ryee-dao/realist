@@ -1,6 +1,6 @@
 """The cities the engine covers and where each one's data comes from."""
 from . import context
-from .sources import alameda, chicago, nyc, philadelphia, san_francisco, sf_newer_roll
+from .sources import alameda, chicago, norfolk, nyc, philadelphia, san_francisco, sf_newer_roll
 
 CITIES = {
     "philadelphia": {
@@ -167,6 +167,36 @@ CITIES = {
                  "tax-roll estimates at both ends. The county publishes no floor area, beds or "
                  "baths. Areas are ZIP codes, labelled by their main neighborhood where the city publishes neighborhood outlines. Co-ops, buildings of five or more units and documents "
                  "covering several parcels are left out.",
+    },
+    "norfolk": {
+        "name": "Norfolk", "state": "VA", "center": [36.89, -76.26], "zoom": 12, "timezone": "America/New_York",
+        # the city's 87 Planning Districts, which cover the whole city: each sale is placed by its parcel's centre point
+        # in the district outlines (no sale row names its district). Shown in ordinary case (norfolk.area_names); the
+        # key (and so every id and link) keeps the outline's name
+        "area_noun": "District", "area_by": "area", "area_names": norfolk.area_names(),
+        # robots: the outlines' host has no robots.txt (404); it is on robots.GOVERNMENT_DATA_HOSTS for this folder
+        "boundaries": {"url": norfolk.DISTRICTS, "name": "TEXT", "robots": True},
+        # rent yield from the free research rent index (no listing-site request), as for the other places
+        "rent_yield": True,
+        "harvest": norfolk.harvest,
+        "sources": [
+            {"name": "Property assessment and sales (current year and yearly copies FY19-FY26)",
+             "publisher": "City of Norfolk, Office of the Real Estate Assessor (Open Data Norfolk)",
+             "url": f"{norfolk.BASE}/d/{norfolk.CURRENT}"},
+            {"name": "Address information (parcel locations)", "publisher": "City of Norfolk (Open Data Norfolk)",
+             "url": f"{norfolk.BASE}/d/{norfolk.ADDRESSES}"},
+            {"name": "Real Estate Assessor property table (bedrooms, baths, condition, last three transfers)",
+             "publisher": "City of Norfolk, Office of the Real Estate Assessor",
+             "url": "https://gisshare.norfolk.gov/server/rest/services/NORFOLKAIR/AIR_Basemap2284/MapServer/47"},
+            {"name": "Planning district outlines", "publisher": "City of Norfolk, Department of City Planning",
+             "url": "https://gisshare.norfolk.gov/pubserver/rest/services/OpenData/Planning/FeatureServer/2"},
+        ],
+        "notes": "Sale prices are recorded deed prices, rebuilt from the city's yearly files (2019 on) and the "
+                 "assessor's last three transfers per home. Left out: foreclosure, court, gift and other non-sale "
+                 "deeds where the assessor records the deed type; where it does not (older sales), prices under half "
+                 "that year's assessment; transfers under $10,000; deeds covering several properties. Two deeds of a "
+                 "home on one day (a double closing) count as one sale. Size, bedrooms, baths and assessed value are "
+                 "today's figures. A ZIP code's asking rent is used only once it has three years of history.",
     },
 }
 

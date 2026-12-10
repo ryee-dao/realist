@@ -18,6 +18,7 @@ const NONE_SINCE: Record<string, Text> = {
   nyc: { text: 'none since 2003', tip: "The city's deed records from 2003 on show no sale of this address at a market price." },
   chicago: { text: 'none since 2000', tip: "The county's sale records from 2000 on show no sale of this address at a market price." },
   alameda: { text: 'none since 2024', tip: "The county's public list of recorded prices covers about the last two years, and it shows no sale of this address." },
+  norfolk: { text: 'none since 2019', tip: "The city's sale records from 2019 on show no sale of this address at a market price." },
 }
 
 export function noneText(code: string, cityId: string): Text | null {

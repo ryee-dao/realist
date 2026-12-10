@@ -12,8 +12,10 @@
     border-radius: 8px; padding: 6px 10px; font: 600 13px var(--font); color: var(--text-2); max-width: 60%;
   }
   .shell .menu-btn.on { background: var(--brand-soft); color: var(--brand-ink); border-color: transparent; }
-  .shell .side-main { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 2px; }
-  .shell .side-main a.item { padding: 6px 8px; font-size: 13.5px; white-space: nowrap; justify-content: center; }
+  /* the two main links share the row in equal halves, each a full-size button */
+  .shell .side-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .shell .side-main a.item { padding: 8px; font-size: 13.5px; white-space: nowrap; justify-content: center; border: 1px solid var(--line); border-radius: 8px; }
+  .shell .side-main a.item.on { border-color: transparent; }
 
   .shell .side-more { display: none; }
   .shell .side.menu-open .side-more { display: grid; gap: 4px; padding: 6px 0 4px; border-top: 1px solid var(--line); }
@@ -26,7 +28,18 @@
 }
 
 @media (max-width: 360px) {
-  .shell .side-main a.item { padding: 6px 4px; font-size: 12.5px; }
+  .shell .side-main a.item { padding: 8px 4px; font-size: 12.5px; }
+}
+/* phones held sideways: name, the two links and More on one row, so the bar takes one line of the short screen */
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
+  .shell .side { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding-bottom: 8px; }
+  .shell .side-top { display: contents; }
+  .shell .brand { grid-column: 1; grid-row: 1; }
+  .shell .side-main { grid-column: 2; grid-row: 1; max-width: 360px; width: 100%; justify-self: center; }
+  .shell .side-main a.item { padding-block: 6px; }
+  .shell .menu-btn { grid-column: 3; grid-row: 1; max-width: 180px; padding-block: 7px; }
+  .shell .side-more { grid-column: 1 / -1; }
+  .shell .side-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* city switcher: one compact column per city on phones */

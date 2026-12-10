@@ -164,6 +164,13 @@ GOVERNMENT_DATA_HOSTS = {
     "services7.arcgis.com": {"/vIHhVXjE1ToSg0Fz/": "City of Berkeley Police data (ArcGIS Online)"},
     # the San Francisco Assessor's roll spreadsheets, linked from www.sf.gov/resource--secured-property-tax-data
     "media.api.sf.gov": {"/documents/": "San Francisco Assessor roll files (sf.gov media)"},
+    # the City of Norfolk's public GIS server: it serves no robots.txt at all (404 when checked, 2026-12-10, so no rules
+    # are published); only its OpenData folder (the Planning District outlines, engine/sources/norfolk.py), which the
+    # city lists on its open-data portal
+    "gisshare.norfolk.gov": {"/pubserver/rest/services/OpenData/": "City of Norfolk open GIS data",
+                             # the Real Estate Assessor's public property table behind the city's property search
+                             # (engine/sources/norfolk.py RECORDS), answered without sign-in; read at 2.5 s a request
+                             "/server/rest/services/NORFOLKAIR/": "City of Norfolk Real Estate Assessor property table"},
 }
 
 

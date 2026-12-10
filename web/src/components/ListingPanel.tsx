@@ -362,7 +362,9 @@ function Lightbox({ crops, at, go, credit, href }: { crops: Crop[]; at: number; 
   const n = crops.length
   const touch = useRef<number | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
-  const [size, setSize] = useState<number | null>(null)   // up to twice the stored crop's width (crops are at most 320 px)
+  // up to twice the stored crop's width (crops are at most 320 px), and never taller than the room the screen leaves
+  // (--lb-h in listing-cards.css), so a short screen shrinks the crop whole instead of squashing it
+  const [size, setSize] = useState<string | null>(null)
   const [marks, setMarks] = useState(true)
   useEffect(() => setSize(null), [at])
   useEffect(() => {
@@ -381,7 +383,7 @@ function Lightbox({ crops, at, go, credit, href }: { crops: Crop[]; at: number; 
     onTouchEnd={(e) => { const s = touch.current; touch.current = null; if (s == null) return; const dx = e.changedTouches[0].clientX - s; if (Math.abs(dx) > 40) go(((dx < 0 ? at + 1 : at - 1) + n) % n) }}>
     <figure>
       <CropImage key={cur.src} src={cur.src} alt={cur.caption} mark={cur.mark} point={cur.point} low={cur.low} caption={cur.short} marks={marks}
-        style={size ? { width: size } : undefined} onSize={(w) => setSize(Math.min(2 * w, 640))} />
+        style={size ? { width: size } : undefined} onSize={(w, h) => setSize(`min(${Math.min(2 * w, 640)}px, var(--lb-h) * ${(w / Math.max(1, h)).toFixed(3)})`)} />
       <figcaption>
         <b>{cur.caption}</b>{cur.low && <> <WarnMark /></>}{cur.evidence ? <span> — {cur.evidence}</span> : null}
         <span className="muted"> · {at + 1} of {n} · crop of a {credit} photo, enlarged · <a href={href} target="_blank" rel="noopener noreferrer">listing ↗</a></span>

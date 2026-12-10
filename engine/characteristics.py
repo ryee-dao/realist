@@ -500,7 +500,8 @@ PHL_SPEC = [
      "order": ["Row", "Twin", "Detached", "Apartments", "Other"]},
     {"name": "Home type", "kind": "cat", "ref": "Single family", "headline": "Multi-family",
      "order": ["Single family", "Multi-family"]},
-    {"name": "Bedrooms", "kind": "cat", "ref": "3", "headline": "4", "order": ["1", "2", "3", "4", "5+"]},
+    {"name": "Bedrooms", "kind": "cat", "ref": "3", "headline": "4", "order": ["1", "2", "3", "4", "5+"],
+     "note": "at the same floor area"},
     {"name": "Bathrooms", "kind": "cat", "ref": "1", "headline": "2", "order": ["1", "2", "3+"]},
     {"name": "Stories", "kind": "cat", "ref": "2", "headline": "3+", "order": ["1", "2", "3+"]},
     {"name": "Garage", "kind": "cat", "ref": "None", "headline": "1", "order": ["None", "1", "2+"]},
@@ -555,6 +556,81 @@ def philadelphia_value(ch):
     return mv if mv and mv >= 10000 else None
 
 
+# ---- Norfolk: the Real Estate Assessor's table (engine/sources/norfolk.py writes the lookup with the sales) ---------
+NFK_CONDITION = {"EX": "Very good or better", "VG": "Very good or better", "G": "Good", "AV": "Average",
+                 "F": "Fair or poor", "P": "Fair or poor", "VP": "Fair or poor"}
+NFK_GRADE = {"Exc": "Very good or better", "VGd": "Very good or better", "Good": "Good", "Avg": "Average",
+             "Fair": "Fair or low", "Low": "Fair or low"}
+NFK_SPEC = [
+    {"name": "Floor area", "kind": "log", "unit": "+10% floor area"},
+    {"name": "Condition", "kind": "cat", "ref": "Average", "headline": "Good",
+     "order": ["Very good or better", "Good", "Average", "Fair or poor"]},
+    {"name": "Quality grade", "kind": "cat", "ref": "Average", "headline": "Good",
+     "order": ["Very good or better", "Good", "Average", "Fair or low"]},
+    {"name": "Age at sale", "kind": "cat", "ref": "50-74 yrs", "headline": "Under 5 yrs",
+     "order": ["Under 5 yrs", "5-19 yrs", "20-49 yrs", "50-74 yrs", "75-99 yrs", "100-124 yrs", "125+ yrs"]},
+    {"name": "Building form", "kind": "cat", "ref": "Older 1 story", "headline": "Newer 2 story",
+     "order": ["Older 1 story", "Older 2 story", "Newer 1 story", "Newer 1.5 story", "Newer 2 story", "Townhouse",
+               "Split level", "Other"]},
+    {"name": "Home type", "kind": "cat", "ref": "Single family", "headline": "Condo",
+     "order": ["Single family", "Condo", "Multi-family"]},
+    {"name": "Bedrooms", "kind": "cat", "ref": "3", "headline": "4", "order": ["1", "2", "3", "4", "5+"],
+     "note": "at the same floor area"},
+    {"name": "Bathrooms", "kind": "cat", "ref": "1", "headline": "2", "order": ["1", "2", "3+"]},
+    {"name": "Half bath", "kind": "cat", "ref": "No", "headline": "Yes", "order": ["No", "Yes"]},
+    {"name": "Stories", "kind": "cat", "ref": "1", "headline": "2", "order": ["1", "1.5", "2", "2.5+"]},
+]
+NFK_FORM = {"11": "Older 1 story", "21": "Older 2 story", "31": "Older 2 story", "41": "Newer 1 story",
+            "51": "Newer 1.5 story", "61": "Newer 2 story", "80": "Townhouse", "72": "Split level", "74": "Other"}
+
+
+def _nfk_stories(text):
+    n = to_float_(str(text or "").replace("+", " ").split(" ")[0])
+    if not n or n <= 0:
+        return None
+    return "1" if n < 1.5 else "1.5" if n < 2 else "2" if n < 2.5 else "2.5+"
+
+
+def to_float_(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def norfolk_features(sale, ch):
+    """Model inputs for one Norfolk sale from the parcel's CURRENT assessor record (as Philadelphia's)."""
+    sqft = to_int(ch.get("sqft")) or sale.get("sqft")
+    yb = to_int(ch.get("yb")) or sale.get("yb")
+    year = int(sale["date"][:4])
+    age = year - yb if yb and 1700 <= yb <= year + 1 else None
+    beds, baths, half = to_int(ch.get("beds")), to_int(ch.get("fbaths")), to_int(ch.get("hbaths"))
+    grade = (ch.get("grade") or "").rstrip("+-").strip()
+    return {
+        "Floor area": math.log(sqft) if sqft and 200 <= sqft <= 20000 else None,
+        "Condition": NFK_CONDITION.get((ch.get("cond") or "").strip()),
+        "Quality grade": NFK_GRADE.get(grade),
+        "Age at sale": _band(max(age, 0), [5, 20, 50, 75, 100, 125],
+                             ["Under 5 yrs", "5-19 yrs", "20-49 yrs", "50-74 yrs", "75-99 yrs", "100-124 yrs", "125+ yrs"])
+        if age is not None else None,
+        # the house form describes single-family homes only: a condo or a multi-family building takes the reference
+        # form, so its difference shows once, in Home type (left blank it became a "not recorded" form level that
+        # carried the condo effect)
+        "Building form": NFK_FORM.get((ch.get("house") or "")[:2], None) if sale["type"] == SINGLE else "Older 1 story",
+        "Home type": {MULTI: "Multi-family", CONDO: "Condo"}.get(sale["type"], "Single family"),
+        "Bedrooms": (str(beds) if beds < 5 else "5+") if beds and 0 < beds <= 20 else None,
+        "Bathrooms": (str(baths) if baths < 3 else "3+") if baths and 0 < baths <= 20 else None,
+        "Half bath": ("Yes" if half > 0 else "No") if half is not None else "No",
+        "Stories": _nfk_stories(ch.get("stories")),
+    }
+
+
+def norfolk_value(ch):
+    """The assessor's current assessment (fiscal 2027, effective 1 July 2026), the second baseline."""
+    v = to_int(ch.get("total"))
+    return v if v and v >= 10000 else None
+
+
 # city -> how to harvest its characteristics and turn them into model inputs. NYC and Chicago join by adding an entry.
 CITIES = {
     "philadelphia": {
@@ -575,6 +651,15 @@ CITIES = {
                   "(opa_properties_public, assessments) and recorded deeds (rtt_summary)", harvest_condos)],
         "history": history_name("philadelphia"), "value_for_year": value_for_year,
         "value": philadelphia_value, "value_name": "Assessor's market value",
+        "caveat": "Characteristics are the city's current property record, not the record at the time of each sale.",
+    },
+    # Norfolk: the lookup is written by the sales harvest (engine/sources/norfolk.py reads the assessor's table once for
+    # its transfer slots and these characteristics), so no job of its own. No address lookup for listings: a listed
+    # home is priced only through a recorded sale of the same address.
+    "norfolk": {
+        "source": "Property characteristics", "dataset": "City of Norfolk, Real Estate Assessor property table",
+        "harvest": None, "features": norfolk_features, "spec": NFK_SPEC, "jobs": [],
+        "value": norfolk_value, "value_name": "Assessor's value",
         "caveat": "Characteristics are the city's current property record, not the record at the time of each sale.",
     },
 }

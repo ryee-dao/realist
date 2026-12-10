@@ -1223,6 +1223,11 @@ def main(argv=None):
 
         def c6(notes, city=city):
             areas = city_areas(city)
+            from engine import context as C
+            if city not in C.CRIME:      # no incident feed for the place (Norfolk): no rate may be published
+                shown = [a["name"] for a in areas if a.get("propertyRate") is not None or a.get("violentRate") is not None]
+                return [f"{n}: an incident rate is published with no incident feed" for n in shown[:MAX_EXAMPLES]] or \
+                    ("SKIP", f"{city} has no incident feed; no area shows a rate")
             counts, header = property_counts(store, city, areas, rows(), through())
             cx = ctx_of.get(city, {})
             return check_property(areas, counts, cx.get("propertyMin"), context=cx, city=city, notes=notes) + \

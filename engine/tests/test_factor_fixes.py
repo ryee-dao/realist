@@ -60,9 +60,22 @@ class ThinRentTests(unittest.TestCase):
         for city in ("alameda", "san-francisco"):
             self.assertEqual(sorted(analytics.thick_rents(city, self.RENTS)), ["94605", "94611"])
 
-    def test_other_cities_unchanged(self):
+    def test_norfolk_alone_needs_three_years(self):
+        rents = {**self.RENTS, "23509": {"rent": "2025", "rent_prev": "1863", "months": "20"},
+                 "23503": {"rent": "1637", "rent_prev": "1501", "months": "142"}}
+        self.assertEqual(sorted(analytics.thick_rents("norfolk", rents)), ["23503", "94611"])
+        for city in ("alameda", "san-francisco"):     # a 20-month series still passes their 12-month rule
+            self.assertIn("23509", analytics.thick_rents(city, rents))
+        for city in ("philadelphia", "nyc", "chicago"):
+            self.assertIs(analytics.thick_rents(city, rents), rents)
+
+    def test_other_cities_unchanged_even_without_a_month_count(self):
+        # Philadelphia, New York and Chicago rent files carry no month count: their lookup passes through untouched
+        legacy = {"19146": {"rent": "1900", "rent_prev": "1850"}, "19116": {"rent": "1500", "rent_prev": ""},
+                  "10462": {"rent": "2100", "rent_prev": "2000", "months": ""}}
         for city in ("philadelphia", "nyc", "chicago"):
             self.assertIs(analytics.thick_rents(city, self.RENTS), self.RENTS)
+            self.assertIs(analytics.thick_rents(city, legacy), legacy)
 
     def test_history_counts_the_unbroken_run_to_the_latest_month(self):
         self.assertEqual(context.history_months([1.0, None, 2.0, 3.0]), 2)

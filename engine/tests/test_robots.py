@@ -146,7 +146,8 @@ class GovernmentDataExceptionTests(unittest.TestCase):
         self.assertEqual({h: set(p) for h, p in GOVERNMENT_DATA_HOSTS.items()}, {
             "services5.arcgis.com": {"/ROBnTHSNjoZ2Wm1P/"},
             "services7.arcgis.com": {"/vIHhVXjE1ToSg0Fz/"},
-            "media.api.sf.gov": {"/documents/"}})
+            "media.api.sf.gov": {"/documents/"},
+            "gisshare.norfolk.gov": {"/pubserver/rest/services/OpenData/", "/server/rest/services/NORFOLKAIR/"}})
 
     def test_an_unserved_robots_file_on_a_listed_government_folder_lets_the_data_be_read(self):
         for status in (401, 403, 404):

@@ -12,7 +12,7 @@ import io
 import json
 import os
 
-from . import characteristics
+from . import characteristics, runlog
 from .sources import alameda_incidents
 from .http import FetchError
 from .schema import to_float, to_int
@@ -174,6 +174,11 @@ CRIME = {
     },
 }
 
+# Norfolk has no entry: its police incident file (data.norfolk.gov r7bn-2egr, checked 2026-12-10) carries no
+# coordinates, and its "tract" field is the police's own numbering, not a 2020 Census tract (values run 1-90 with no
+# split tracts such as 56.01/56.02, and include numbers the Census does not use), so an incident can be placed neither
+# in a Planning District nor beside the residents the rates divide by. Its areas show "no incident data", never a zero.
+
 CITIES_BOUNDARIES = {}     # filled in by engine.cities (kept here to avoid a circular import)
 CITIES_ZIP_OUTLINES = {}   # the same, for a city whose sales carry no ZIP code (San Francisco: cities.py zip_outlines)
 CITIES_PLACES = {}         # the same, for a city whose areas are pieces of several towns (Alameda County: cities.py places)
@@ -192,6 +197,8 @@ COUNTIES = {
     "alameda": {"fips": [("06", "001")], "rent": ("CA", ["Alameda County"])},
     # San Francisco: the roll gives no ZIP code; each sale's ZIP comes from DataSF's ZIP outlines (cities.py zip_outlines)
     "san-francisco": {"fips": [("06", "075")], "rent": ("CA", ["San Francisco County"])},
+    # Norfolk, Virginia: an independent city, its own county-level unit (FIPS 51710); every sale carries its ZIP code
+    "norfolk": {"fips": [("51", "710")], "rent": ("VA", ["Norfolk City"])},
 }
 
 
@@ -549,13 +556,19 @@ def _acs_fips(city):
 
 
 def _acs_latest(ctx, key):
-    """The newest 5-year release that answers, trying this year back to three years ago. Returns (year, version)."""
+    """The newest 5-year release that answers for EVERY table read (ACS_TABLES), trying this year back to three years
+    ago. Returns (year, version). A release goes up table by table: on 10 December 2026 the 2021-2025 Summary File
+    served B25064 and B25003 while B25031 answered 401, and the run failed on it (Philadelphia's cloud run the day
+    before too). A year whose tables are not all there yet is skipped for the year before."""
     for year in range(ctx.today.year, ctx.today.year - 4, -1):
         try:
             if key:
-                ctx.client.get_json(ACS_API.format(year=year), {"get": "B25064_001E", "for": "state:42", "key": key})
+                for table, fields in ACS_TABLES.items():
+                    cell = next(iter(fields))           # "E001" -> B25064_001E
+                    ctx.client.get_json(ACS_API.format(year=year), {"get": f"{table}_{cell[1:]}{cell[0]}", "for": "state:42", "key": key})
                 return year, f"api-{year}"
-            h = ctx.client.head(ACS_SUMMARY_FILE.format(year=year, table="b25064"))
+            heads = [ctx.client.head(ACS_SUMMARY_FILE.format(year=year, table=t.lower())) for t in ACS_TABLES]
+            h = heads[0]
             return year, f"{year}|{h.get('last-modified') or h.get('etag') or ''}"
         except FetchError:
             continue
@@ -800,6 +813,7 @@ ATTENTION_ZIP3 = {
     "chicago": ("600", "601", "602", "603", "604", "605", "606", "607", "608"),
     "alameda": ("945", "946", "947"),
     "san-francisco": ("941",),
+    "norfolk": ("235",),
 }
 ATTENTION_COLUMNS = ["month", "demand", "views_vs_us", "months"]
 
@@ -902,6 +916,10 @@ def harvest_boundaries(ctx, city, report):
     if os.path.exists(path) and not ctx.full:
         report["skipped"] = "boundaries already held"
         return
+    if spec.get("robots"):      # a host read through the engine's robots rule (Norfolk's GIS server)
+        from .robots import obey_robots
+        host = spec["url"].split("/")[2]
+        obey_robots(ctx.client, host, ["/" + spec["url"].split("/", 3)[3].split("?")[0]], "Realist", 1.0, log=ctx.log)
     body = ctx.client.get_bytes(spec["url"])
     features = json.loads(body)["features"]
     report["fetched"] = report["kept"] = len(features)
@@ -1063,6 +1081,17 @@ def not_covered(report):
     report["skipped"] = "not yet covered for this city"
 
 
+def failure_code(error):
+    """A context pull's failure as the run log's kind/reason code, with the HTTP status when the server gave one
+    ("server/other_http, HTTP 401"): never the error's own text."""
+    import re
+    kind, reason = runlog.classify(error)
+    status = re.search(r" returned (\d{3})\b", str(error))
+    if status and kind == "internal":
+        kind, reason = "server", "other_http"
+    return f"{kind}/{reason}" + (f", HTTP {status.group(1)}" if status else "")
+
+
 def harvest(ctx, city, cache):
     """Run the context pulls for one city. A failure here is reported but never blocks the sales data.
 
@@ -1101,9 +1130,10 @@ def harvest(ctx, city, cache):
         before = ctx.client.stats["requests"]
         try:
             job(report)
-        except Exception as e:
-            report["skipped"] = f"failed: {type(e).__name__}: {e}"[:200]
-            errors.append(f"{name}: {e}")
+        except Exception as e:     # the public log and run report carry a reason code, never the error's text (a
+            code = failure_code(e)     # server's error page, a URL): engine/runlog.py
+            report["skipped"] = f"failed: {type(e).__name__} ({code})"
+            errors.append(f"{name}: {code}")
         report["requests"] = ctx.client.stats["requests"] - before
         ctx.reports.append(report)
         ctx.log(f"  {name}: " + (f"skipped ({report['skipped']})" if report["skipped"] else
