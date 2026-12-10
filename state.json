@@ -266,8 +266,8 @@
   "census_rents_checked": "2026-11-24",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
-  "characteristics_pulled": "2026-12-08",
-  "condo_pulled": "2026-12-09",
+  "characteristics_pulled": "2026-12-10",
+  "condo_pulled": "2026-12-10",
   "condo_tax_year": "2027",
   "crime_change_through": "2026-11",
   "crime_through": "2026-11",
@@ -279,15 +279,16 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-09",
-    "fetched": 9471,
-    "kept": 4981,
+    "date": "2026-12-10",
+    "fetched": 286104,
+    "kept": 148911,
     "rejected": {
-     "condo (the city's records do not identify condo sales consistently)": 8,
-     "deed covers several properties": 451,
-     "no matching property record": 1907,
-     "nominal price (under $10,000)": 1777,
-     "not a residential home type": 347
+     "condo (the city's records do not identify condo sales consistently)": 119,
+     "deed covers several properties": 21699,
+     "no matching property record": 50056,
+     "nominal price (under $10,000)": 55338,
+     "not a residential home type": 9975,
+     "price above $100M": 6
     }
    },
    "Latest sale per property record": {
@@ -301,21 +302,21 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-09",
-    "fetched": 7381,
-    "kept": 6586,
+    "date": "2026-12-10",
+    "fetched": 136755,
+    "kept": 112288,
     "rejected": {
-     "already in the deeds file under another document": 1,
-     "condo (the city's records do not identify condo sales consistently)": 15,
-     "deed covers several properties": 76,
-     "older than the newest deeds (the deeds file is the record for those months)": 635,
+     "already in the deeds file under another document": 64,
+     "condo (the city's records do not identify condo sales consistently)": 16,
+     "deed covers several properties": 132,
+     "older than the newest deeds (the deeds file is the record for those months)": 24187,
      "sheriff's deed (forced sale)": 68
     }
    }
   },
   "listings_month": "2026-10",
   "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
-  "safmr_checked": "2026-11-24",
+  "safmr_checked": "2026-12-10",
   "safmr_year": "2027"
  },
  "san-francisco": {
