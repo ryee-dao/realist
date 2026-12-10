@@ -41,7 +41,7 @@ How results travel. GitHub keeps its harvest output in the sealed Actions cache,
 A station keeps its output in its own working folder (outside the repository) and, after each run, delivers to the
 public `data` branch only, under stations/<name>/:
   heartbeat.json   when it last delivered, and counts; never a site's name, a link or any text
-  <20 hex>.gpg     one sealed file per part of its results, named by a keyed hash (REALIST_CACHE_KEY) of the part, so
+  <20 hex>.gpg     one sealed file per part of its results, named by a keyed hash (the station key) of the part, so
                    the names say nothing: each site's snapshot per place, the backfill pages read since the previous
                    delivery per place (kept BACKFILL_KEEP_DAYS), and its state (cool-downs, backfill pace, per-site
                    records, the sites it reads per place). Each is an xz tar sealed with gpg (AES-256) exactly as the
@@ -60,7 +60,7 @@ Overlap. A site is read by GitHub and by its station in the same period only whi
 back: its first delivery and GitHub's next run (at most one GitHub run). Each reads at its normal pace.
 
 The GitHub token: pushes use the machine's own git credential helper. This module never reads, prints, logs or stores a
-token. REALIST_CACHE_KEY comes from the environment, <workdir>/cache-key or ~/realist-station/cache-key (owner-readable
+token. The station key (REALIST_STATION_KEY, see read_key) comes from the environment or a station-key file (owner-readable
 only) and is handed to gpg through a pipe, never on a command line, in a log or in a file this module writes.
 """
 import argparse
@@ -214,18 +214,26 @@ def skipped(station, output, now, transport=None):
 # ---- the key and the seal (gpg, the same format as .github/scripts/sealed-cache.sh) -------------------------------
 
 def read_key(workdir=None):
-    """REALIST_CACHE_KEY from the environment, else <workdir>/cache-key, else ~/realist-station/cache-key (each refused
-    unless only its owner can read it)."""
-    key = os.environ.get("REALIST_CACHE_KEY", "")
-    if key:
-        return key
-    paths = ([Path(workdir) / "cache-key"] if workdir is not None else []) + [Path.home() / "realist-station" / "cache-key"]
-    for path in paths:
-        if not path.is_file():
-            continue
-        if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            raise PermissionError(f"{path} must be readable by its owner only (chmod 600)")
-        return path.read_text().strip() or None
+    """The key the stations seal their deliveries with: REALIST_STATION_KEY from the environment, else
+    <workdir>/station-key, else ~/realist-station/station-key (each file refused unless only its owner can read it).
+
+    It is a key of its own, so a station's machine never holds REALIST_CACHE_KEY, which also opens the rental
+    history and the listing cache. Where no station key is set, the older arrangement still works: REALIST_CACHE_KEY
+    from the environment or a `cache-key` file in the same two folders. Both sides must hold the same key; if they
+    do not, the delivery does not open and GitHub reads every site itself."""
+    for variable, name in (("REALIST_STATION_KEY", "station-key"), ("REALIST_CACHE_KEY", "cache-key")):
+        key = os.environ.get(variable, "")
+        if key:
+            return key
+        paths = ([Path(workdir) / name] if workdir is not None else []) + [Path.home() / "realist-station" / name]
+        for path in paths:
+            if not path.is_file():
+                continue
+            if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+                raise PermissionError(f"{path} must be readable by its owner only (chmod 600)")
+            found = path.read_text().strip()
+            if found:
+                return found
     return None
 
 
@@ -810,7 +818,8 @@ class Job:
                "--station", self.station, "--backfill", BACKFILL]
         env = {**os.environ, "REALIST_PUBLIC_BUILD": "1", "REALIST_LISTING_TRANSPORT": self.transport,
                "PYTHONUNBUFFERED": "1"}
-        env.pop("REALIST_CACHE_KEY", None)   # the harvest never needs it
+        env.pop("REALIST_CACHE_KEY", None)   # the harvest never needs either key
+        env.pop("REALIST_STATION_KEY", None)
         display = "no browser"
         if self.transport == "patchright":
             if env.get("REALIST_LISTING_HEADLESS"):
@@ -947,7 +956,7 @@ class Job:
             self.save(s)       # recorded first: a crash mid-run never causes an early second run
         key = read_key(self.workdir)
         if not key and not self.dry_run:
-            self.log("no REALIST_CACHE_KEY (environment or cache-key file): nothing could be delivered, so no site "
+            self.log("no REALIST_STATION_KEY (environment or station-key file): nothing could be delivered, so no site "
                      "is read; GitHub keeps reading every site")
             return False
         _, _, display = self.harvest_command()
@@ -957,7 +966,7 @@ class Job:
                  + (f"; left to GitHub without the browser: {', '.join(left)}" if left else ""))
         if not key:
             key = secrets.token_urlsafe(32)   # a throwaway key, never stored: shows the drop's size and the guard
-            self.log("no REALIST_CACHE_KEY here: the dry run seals with a throwaway key")
+            self.log("no station key here: the dry run seals with a throwaway key")
         self.sync()
         self.take_in_hosted(key, now)
         if self.dry_run:
@@ -1050,7 +1059,7 @@ def main(argv=None):
     if args.cmd == "export":
         key = read_key()
         if not key:
-            print("no REALIST_CACHE_KEY: nothing exported", file=sys.stderr)
+            print("no REALIST_STATION_KEY: nothing exported", file=sys.stderr)
             return 0
         changed = export_rests(args.output, args.to, key)
         print(f"GitHub's cool-downs for the other stations: {'written' if changed else 'unchanged'}")

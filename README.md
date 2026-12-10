@@ -157,7 +157,7 @@ nohup setsid python3 -m engine.station run --station home --workdir ~/realist-st
 touch ~/realist-station/STOP                                                  # stop after the current step
 ```
 
-The job needs `REALIST_CACHE_KEY` in its environment or in `<workdir>/cache-key` or `~/realist-station/cache-key` (`chmod 600`). Without it, it reads nothing. For the browser transport it looks for a Python that has the driver (`REALIST_STATION_PYTHON`, then `<workdir>/venv`, then `~/realist-station/venv`): `python3 -m venv ~/realist-station/venv && ~/realist-station/venv/bin/pip install -r engine/listing_sources/requirements-browser.txt`. It uses the installed Google Chrome, under `xvfb-run` when available, as on GitHub. A station never uses a GitHub self-hosted runner.
+The job needs the station key: `REALIST_STATION_KEY` in its environment, or a `station-key` file in `<workdir>` or `~/realist-station` (`chmod 600`), and the same value as the repository secret `REALIST_STATION_KEY`. It is a key of its own, so the station's machine never holds `REALIST_CACHE_KEY`, which also opens the rental history and the listing cache. Without a key the job reads nothing. For the browser transport it looks for a Python that has the driver (`REALIST_STATION_PYTHON`, then `<workdir>/venv`, then `~/realist-station/venv`): `python3 -m venv ~/realist-station/venv && ~/realist-station/venv/bin/pip install -r engine/listing_sources/requirements-browser.txt`. It uses the installed Google Chrome, under `xvfb-run` when available, as on GitHub. A station never uses a GitHub self-hosted runner.
 
 #### Listing tags
 

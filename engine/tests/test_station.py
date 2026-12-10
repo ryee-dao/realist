@@ -228,7 +228,8 @@ class DropTests(unittest.TestCase):
         path = self.out / "cache-key"
         path.write_text(KEY)
         os.chmod(path, 0o644)
-        with patch.dict(os.environ, {"REALIST_CACHE_KEY": ""}), patch.object(Path, "home", lambda: self.out / "h"):
+        with patch.dict(os.environ, {"REALIST_CACHE_KEY": "", "REALIST_STATION_KEY": ""}), \
+                patch.object(Path, "home", lambda: self.out / "h"):
             with self.assertRaises(PermissionError):
                 station.read_key(self.out)
             os.chmod(path, 0o600)
@@ -239,6 +240,12 @@ class DropTests(unittest.TestCase):
             (home / "cache-key").write_text("from-home\n")
             os.chmod(home / "cache-key", 0o600)
             self.assertEqual(station.read_key(self.out / "elsewhere"), "from-home")
+            # the station's own key wins over the cache key, from a file and from the environment
+            (self.out / "station-key").write_text("own-key\n")
+            os.chmod(self.out / "station-key", 0o600)
+            self.assertEqual(station.read_key(self.out), "own-key")
+            with patch.dict(os.environ, {"REALIST_STATION_KEY": "from-env", "REALIST_CACHE_KEY": "cache"}):
+                self.assertEqual(station.read_key(self.out), "from-env")
 
 
 class Folder:
@@ -646,7 +653,7 @@ class JobTests(unittest.TestCase):
 
     def test_no_key_means_no_reading(self):
         job = self.job()
-        with patch.dict(os.environ, {"REALIST_CACHE_KEY": ""}), patch.object(Path, "home", lambda: self.work), \
+        with patch.dict(os.environ, {"REALIST_CACHE_KEY": "", "REALIST_STATION_KEY": ""}), patch.object(Path, "home", lambda: self.work), \
                 patch.object(job, "harvest") as harvest:
             self.assertFalse(job.once())
         harvest.assert_not_called()

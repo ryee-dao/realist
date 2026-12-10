@@ -346,6 +346,7 @@ jobs:
         env:
           WATCH_OK: ${{ steps.watchvault.outcome == 'success' }}
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+          REALIST_STATION_KEY: ${{ secrets.REALIST_STATION_KEY }}   # seals the stations' deliveries (engine/station.py read_key)
         run: |
           python -m engine.live_listings --export-seed store/listing-seed --output harvested-listings \
             || echo "::warning::Could not export the listing seed"

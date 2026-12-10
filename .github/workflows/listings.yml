@@ -78,6 +78,7 @@ jobs:
         continue-on-error: true
         env:
           REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+          REALIST_STATION_KEY: ${{ secrets.REALIST_STATION_KEY }}   # seals the stations' deliveries (engine/station.py read_key)
         run: |
           rm -f harvested-listings/stations-absorbed.json
           mkdir -p "$RUNNER_TEMP/stations-data"
