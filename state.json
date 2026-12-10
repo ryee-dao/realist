@@ -205,6 +205,53 @@
   "safmr_year": "2027",
   "sales_updated_at": 1796131021
  },
+ "norfolk": {
+  "attention_month": "2026-10",
+  "attention_version": "\"27996741276caae6182fa7a17d6cc2c6-22\"",
+  "backfilled": true,
+  "census_rents_checked": "2026-12-10",
+  "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
+  "census_rents_year": 2024,
+  "last_pull": {
+   "Property assessment and sales files (current and yearly copies)": {
+    "date": "2026-12-10",
+    "fetched": 50908,
+    "kept": 30091,
+    "rejected": {
+     "deed covers several properties": 6853,
+     "foreclosure or court-ordered sale (deed type)": 625,
+     "no document number": 319,
+     "nominal price (under $10,000)": 11182,
+     "not a residential home type": 1679,
+     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 107,
+     "price under half the assessed value (deed type not on record)": 43,
+     "same sale filed again under another document": 5,
+     "transfer the assessor marks as excluded": 4
+    }
+   },
+   "Recorded transfers missing from the yearly files (assessor's table)": {
+    "date": "2026-12-10",
+    "fetched": 5520,
+    "kept": 2307,
+    "rejected": {
+     "deed covers several properties": 247,
+     "foreclosure or court-ordered sale (deed type)": 428,
+     "no current parcel record to place the sale": 30,
+     "nominal price (under $10,000)": 2437,
+     "not a residential home type": 3,
+     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 19,
+     "same sale filed again under another document": 28,
+     "transfer the assessor marks as excluded": 21
+    }
+   }
+  },
+  "listings_month": "2026-10",
+  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "records_pulled": "2026-12-10",
+  "safmr_checked": "2026-12-10",
+  "safmr_year": "2027",
+  "sales_updated_at": 1796732691
+ },
  "nyc": {
   "acris_reach": "2026-10-31",
   "acris_updated_at": 1796827859,
@@ -302,8 +349,8 @@
    },
    "Newest sales from property records": {
     "date": "2026-12-10",
-    "fetched": 7325,
-    "kept": 6540,
+    "fetched": 7323,
+    "kept": 6538,
     "rejected": {
      "already in the deeds file under another document": 1,
      "condo (the city's records do not identify condo sales consistently)": 15,
