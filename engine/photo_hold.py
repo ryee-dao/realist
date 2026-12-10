@@ -566,7 +566,8 @@ class PhotoHold:
                         try:
                             data, suffix = shrink(src), "jpg"
                         except (OSError, ValueError) as exc:   # the original is kept
-                            runlog.event("photos.fetch", "FAILED", "internal", type(exc).__name__, city, host, "shrink")
+                            runlog.event("photos.fetch", "FAILED", "internal", type(exc).__name__, city, host, "shrink",
+                                         error=exc)
                 if not sniff_image(data):
                     entry.update(lastError="not an image after shrinking", failures=entry["failures"] + 1)
                     report["failures"] += 1
@@ -890,7 +891,7 @@ def main(argv=None):
     if args.check:
         problems = check_published(*args.check, stores=args.check_store, hold_root=args.hold)
         for p in problems:
-            print(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
+            runlog.say(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
         runlog.event("publish", None, *(("data", "guard") if problems else (None, None)), stage="photos",
                      problems=len(problems), folders=len(args.check + args.check_store))
         runlog.summary()

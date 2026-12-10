@@ -1,9 +1,10 @@
-"""Refresh city listing snapshots from public publisher pages, reading one publisher per city per run.
+"""Refresh city listing snapshots from public publisher pages, reading one publisher per city per run in depth.
 
 Each run reads, for every city, the eligible publisher that was tried longest ago, and falls through to the
-next one only when that read fails or finds nothing. A publisher that refuses a request (HTTP 403/429 or a
-bot-check page) is skipped for a growing cool-down. Attempt, success and failure history is kept in
-<output>/<city>/harvest-state.json. Each successful read is kept in sources/<provider>/<city>/new-listings.json,
+next one only when that read fails or finds nothing. A for-sale run then reads the newest search page of every other
+eligible publisher once (light reads, read_light), so new homes on any site are found every run. A publisher that
+refuses a request (HTTP 403/429 or a bot-check page) is skipped for a growing cool-down. Attempt, success and
+failure history is kept in <output>/<city>/harvest-state.json. Each successful read is kept in sources/<provider>/<city>/new-listings.json,
 and <city>/listings.json merges every publisher's latest snapshot into one row per home.
 """
 import argparse
@@ -54,6 +55,26 @@ SLIM_DAYS = 30      # past this age a kept home drops its photo URLs and per-pub
 COOL_DOWN_HOURS = (12, 24, 72, 168)  # per job/site, after the first, second and later consecutive refusals
 COOL_DOWN_DAYS = (1, 3, 7)  # kept for the sold-photo readers, which still back off in days
 ATTENTION_FAILURES = 3
+# Light reads (read_light): every for-sale run also reads the newest search page of each other eligible site in the
+# place, so a home listed on one site only is found within a run (about 8-12 hours), not after that site's turn comes
+# round (up to about 3 days). Per light read: LIGHT_PAGES search pages (a reader may set its own: Coldwell Banker 3,
+# to get past its pinned "Coming Soon" pages; it stops at the first page with active homes) and, for readers that take
+# the list date from a home's own page (detail_links), at most LIGHT_PROPERTIES own pages of homes not read before.
+# An API reader (Compass, @properties) makes 2 requests: its search page and one JSON call.
+# Extra load per run, per place (the deep-read site is never light-read): about (eligible sites - 1) search requests,
+# plus at most 2 own pages per detail-page reader, and only for homes not read before. At the home station:
+#   Philadelphia  6 sites: up to 9 search requests (Coldwell Banker up to 3, Compass 2) + up to 6 own pages
+#   NYC           4 sites: up to 6 search requests (OneKey: its first area page only) + up to 4 own pages
+#   Chicago       5 sites: up to 8 search requests (@properties 2, Coldwell Banker up to 3) + up to 6 own pages
+#   San Francisco, Alameda  1 site each (PLATFORM_LIGHT_READS): 1 request, or a brokerage's sitemap + up to 2 pages
+# Three runs a day: at most about 45 (Philadelphia), 30 (NYC) and 42 (Chicago) extra requests a day, 3 to 9 in each
+# Bay Area place; each site gets 1 to 5 more requests a run. At browser speed (5-15 s a page) about 2-4 minutes a run
+# for each of the three browser places and under a minute for each Bay Area place: about 10 minutes a run in all.
+LIGHT_PAGES = 1
+LIGHT_PROPERTIES = 2
+# Sites on one platform (PLATFORMS) light-read per place per run, the deep read counting as one: the three Bay Area
+# brokerages share one platform that rate-limits as one host.
+PLATFORM_LIGHT_READS = {"luxury_presence": 1}
 # On a field conflict, the more authoritative source wins. MLS-backed feeds rank above portals, portals above
 # single-brokerage sites. Missing fields are always filled from any source.
 SOURCE_CONFIDENCE = {"onekey": 4, "atproperties": 4, "coldwell_banker": 3, "weichert": 3,
@@ -209,19 +230,22 @@ def update_days(record, candidate, city, now):
 
 
 def read_properties(source, links, now, load, pause, robots=None, city=None, previous=None, checked=None,
-                    mode="for_sale"):
+                    mode="for_sale", fresh_only=None):
     """Rows from property pages (publishers that publish the list date only there), and the error that stopped them.
 
     At most PROPERTY_LIMIT pages are read (a source's own PROPERTY_LIMIT when smaller). A source with `unchanged(url,
     earlier)` reuses an earlier read of a page that has not changed since (`previous`: url -> row, or a {"detailAt"}
     marker for a page that gave no row) instead of reading it again. `checked` (a dict) is told when each page was read
-    or reused."""
+    or reused. `fresh_only` (a light read): every page read before is reused whatever it says, and at most this many
+    pages never read before are opened."""
     rows, read = [], 0
     limit = min(PROPERTY_LIMIT, getattr(source, "PROPERTY_LIMIT", PROPERTY_LIMIT))
+    if fresh_only is not None:
+        limit = min(limit, fresh_only)
     unchanged = getattr(source, "unchanged", None)
     for url in links:
         old = (previous or {}).get(url)
-        if callable(unchanged) and old is not None and unchanged(url, old):
+        if old is not None and (fresh_only is not None or (callable(unchanged) and unchanged(url, old))):
             if checked is not None:
                 checked[url] = old.get("detailAt")
             if old.get("url") == url:
@@ -252,14 +276,14 @@ def read_properties(source, links, now, load, pause, robots=None, city=None, pre
     return rows, None
 
 
-def read_api(source, city, now, load, pause, mode, robots=None):
+def read_api(source, city, now, load, pause, mode, robots=None, limit=None):
     """Rows from the publisher's own JSON endpoint, called inside the browser session.
 
     An adapter opts in with API=True, api_url(city, number) and search_json(payload, city, zone); MODE_AWARE=True
     adds the mode argument to search_url/api_url/search_json. The page parser stays the fallback."""
     zone = ZoneInfo(CITIES[city][2])
     earliest, today = window(city, now)
-    limit = min(getattr(source, "MAX_PAGES", PAGE_LIMIT), PAGE_LIMIT)
+    limit = min(getattr(source, "MAX_PAGES", PAGE_LIMIT), PAGE_LIMIT, limit or PAGE_LIMIT)
     rows, pages, days = {}, 0, {}
     skipped = {"date": 0, "price": 0}
     partial = getattr(source, "SAMPLE", False)
@@ -299,11 +323,22 @@ def read_api(source, city, now, load, pause, mode, robots=None):
             "rows": sorted(rows.values(), key=lambda r: r.get("date") or "", reverse=True)}
 
 
-def read_source(source, city, now, load, pause, mode="for_sale", robots=None, stop_day=None, previous=None):
-    """`previous`: this source's last snapshot for the city, for sources that reuse unchanged property pages."""
+def light_pages(source):
+    """Search pages a light read may open: LIGHT_PAGES, or the reader's own (at most PAGE_LIMIT)."""
+    return max(1, min(int(getattr(source, "LIGHT_PAGES", LIGHT_PAGES)), PAGE_LIMIT))
+
+
+def read_source(source, city, now, load, pause, mode="for_sale", robots=None, stop_day=None, previous=None, light=False):
+    """`previous`: this source's last snapshot for the city, for sources that reuse unchanged property pages.
+    `light`: a light read (read_light): at most light_pages(source) search pages, stopping at the first page with
+    homes, and at most the reader's LIGHT_PROPERTIES own pages of homes not read before (readers whose list date is
+    only on a home's own page)."""
     zone = ZoneInfo(CITIES[city][2])
     earliest, today = window(city, now)
     limit = min(getattr(source, "MAX_PAGES", PAGE_LIMIT), PAGE_LIMIT)
+    if light:
+        limit = min(limit, light_pages(source))
+    fresh_only = int(getattr(source, "LIGHT_PROPERTIES", LIGHT_PROPERTIES)) if light else None
     rows, pages, error, days, checked = {}, 0, None, {}, {}
     earlier = {u: {"detailAt": t} for u, t in ((previous or {}).get("checked") or {}).items() if isinstance(t, str)}
     earlier.update({r["url"]: r for r in (previous or {}).get("rows") or [] if isinstance(r, dict) and r.get("url")})
@@ -314,7 +349,7 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
         try:
             check_robots(robots, source_search_url(source, city, 1, mode))
             check_robots(robots, source_api_url(source, city, 1, mode))
-            return read_api(source, city, now, load, pause, mode, robots)
+            return read_api(source, city, now, load, pause, mode, robots, limit)
         except SOURCE_ERRORS as exc:
             if not hasattr(source, "search"):
                 raise   # API-only publisher: there is no page parser to fall back to
@@ -328,7 +363,7 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
             if hasattr(source, "detail_links"):
                 links = list(dict.fromkeys(source.detail_links(page, city)))
                 candidates, error = read_properties(source, links, now, load, pause, robots, city, earlier, checked,
-                                                    mode)
+                                                    mode, fresh_only)
             else:
                 candidates = source_search(source, page, city, zone, mode)
         except SOURCE_ERRORS as exc:
@@ -355,7 +390,7 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
             # Newest-first pages: past the window, or past the older of two settled days, there is nothing new.
             if page_dates and (max(page_dates) < earliest or (stop_day and min(page_dates) < stop_day)):
                 break
-        if links:  # one results page with listings is sampled through its property pages
+        if links or (light and candidates):  # one results page with listings is sampled through its property pages
             partial = True
             break
         next_url = source_search_url(source, city, number + 1, mode)
@@ -370,6 +405,8 @@ def read_source(source, city, now, load, pause, mode="for_sale", robots=None, st
             break
         url = next_url
         pause(gap(robots, url, interval(source)))
+    for row in rows.values():
+        row.pop("seenAt", None)   # a row reused from an earlier snapshot was seen by this read (fold_light)
     out = {"source": source.NAME, "pages": pages, "partial": partial, "interrupted": interrupted, "error": error,
            "skipped": skipped, "transport": "page", "days": days,
            "rows": sorted(rows.values(), key=lambda r: r.get("date") or "", reverse=True)}
@@ -402,6 +439,19 @@ STATION_SKIP = set()
 
 def station_skips(city, key, mode="for_sale"):
     return mode == "for_sale" and (key in STATION_SKIP or (city, key) in STATION_SKIP)
+
+
+# Stations (engine/station.py) whose fresh delivery holds back the sold reading's for-sale fallback: a sold run with the
+# store (the Data pipeline) in a place with no sold reader would read for sale there instead (resolve_mode); while
+# another station is fresh it is the for-sale reader, so that place is not read at all. Empty unless --station github
+# is given and its last absorb took in a fresh station: when every station is stale the fallback reads as before.
+SALE_FALLBACK_HELD = set()
+
+
+def sale_fallback_held(city, mode, store=None):
+    """True when this sold run would read for sale in `city` (no sold reader there) while SALE_FALLBACK_HELD holds
+    it."""
+    return bool(SALE_FALLBACK_HELD) and mode == "sold" and bool(store) and resolve_mode(city, mode, store) == "for_sale"
 
 
 def eligible(city, mode="for_sale"):
@@ -483,7 +533,7 @@ def share_platform_rests(root, city, publishers, now):
 
 def note_success(record, now, rows):
     record.update(lastSuccessAt=now.isoformat(), lastRows=rows, failures=0, blocks=0, coolUntil=None, lastError=None,
-                  failingSince=None)
+                  failingSince=None, lightFailures=0)
 
 
 def note_failure(record, now, exc):
@@ -564,8 +614,184 @@ def collect(city, now, publishers, previous, requested=None, load=fetch, pause=t
     return {**best, "status": "ready", "asOf": now.isoformat(), "stale": False}
 
 
-def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactive=None, robots=None, complete=None):
+# ---- light reads: the newest page of every other site, every run ---------------------------------------------------
+#
+# The deep read above (collect) reads one site per place, in rotation. After it, read_light reads each other eligible
+# site's newest search page once (LIGHT_PAGES, LIGHT_PROPERTIES), one request at a time. A light read is not a site's
+# turn: it sets `lightAt` (and `lightRows`), never lastAttemptAt, lastSuccessAt, lastRows or the per-day counts, so the
+# rotation and "last full read" stay as they were. A refusal rests the site (and its platform) under the normal
+# cool-down, like any refusal. Any other error counts as one failed run for the site (failures, failingSince,
+# lastError, and `lightFailures`, how many of those failures came from light reads), so the source status and the
+# reader-repair rule still see a break; a site is never both deep- and light-read in one run, so nothing counts twice.
+# A light read that keeps no row is not a failure ("no listings in the last 7 days" is the deep read's judgement); a
+# light read that keeps rows clears a failure run made only of light-read failures, never one a deep read is part of.
+
+LAST_TOUCH = {}   # pacing group -> time.monotonic() when a stage of this process last sent that group a request
+
+
+def pace_group(key):
+    """The pacing unit: the site, or its platform (PLATFORMS) when several sites share one."""
+    return next((name for name, members in PLATFORMS.items() if key in members), key)
+
+
+def touch(keys, clock=time.monotonic):
+    when = clock()
+    for key in keys:
+        LAST_TOUCH[pace_group(key)] = when
+
+
+def light_wait(key, url, robots, clock=time.monotonic):
+    """Seconds to wait before a light read's first request, so the site's (or platform's) host gets the reader's gap
+    after the last request any stage of this run sent it. Raises CrawlDelayTooLong as gap() does."""
+    need = gap(robots, url, interval(PROVIDERS[key]))
+    last = LAST_TOUCH.get(pace_group(key))
+    return 0 if last is None else max(0.0, need - (clock() - last))
+
+
+def light_order(city, publishers, now, skip=()):
+    """(sites to light-read, sites left out by the platform cap): the eligible for-sale sites not in `skip` (this
+    run's deep reads) and not resting, least recently read first (deep or light), at most PLATFORM_LIGHT_READS per
+    platform (the deep read counting), ordered so that one pacing group never follows itself when another can go
+    between."""
+    names = eligible(city, "for_sale")
+
+    def last(key):
+        record = publisher_record(publishers, key, "for_sale")
+        return max(record.get("lastAttemptAt") or "", record.get("lightAt") or "")
+
+    ready = [k for k in names if k not in skip
+             and (publisher_record(publishers, k, "for_sale").get("coolUntil") or "") <= now.isoformat()]
+    ready.sort(key=lambda k: (last(k), names.index(k)))
+    used, picked, capped = {}, [], []
+    for key in skip:
+        if pace_group(key) in PLATFORM_LIGHT_READS:
+            used[pace_group(key)] = used.get(pace_group(key), 0) + 1
+    for key in ready:
+        group = pace_group(key)
+        if group in PLATFORM_LIGHT_READS:
+            if used.get(group, 0) >= PLATFORM_LIGHT_READS[group]:
+                capped.append(key)
+                continue
+            used[group] = used.get(group, 0) + 1
+        picked.append(key)
+    order = []
+    while picked:
+        at = next((i for i, k in enumerate(picked) if not order or pace_group(k) != pace_group(order[-1])), 0)
+        order.append(picked.pop(at))
+    return order, capped
+
+
+def light_failed(publishers, record, key, city, now, exc):
+    """A light read's failure: one failed run for the site; a refusal rests it and its platform."""
+    note_failure(record, now, exc)
+    record["lightFailures"] = (record.get("lightFailures") or 0) + 1
+    if isinstance(exc, Blocked):
+        rest_platform(publishers, key, record.get("coolUntil"), city)
+
+
+def note_light(record, now, rows):
+    record["lightRows"] = rows
+    if rows and record.get("failures") and not record.get("blocks") \
+            and (record.get("lightFailures") or 0) >= record["failures"]:
+        record.update(failures=0, failingSince=None, lastError=None, lightFailures=0)
+
+
+def read_light(city, now, publishers, skip, load=fetch, pause=time.sleep, robots=None, on_read=None, earlier=None,
+               clock=time.monotonic):
+    """Light-read every other eligible for-sale site of the place (light_order). Returns [(key, candidate, previous
+    snapshot, clean)] for the reads that kept rows; `clean` is False when the read stopped on an error."""
+    comp, out = component("for_sale"), []
+    order, capped = light_order(city, publishers, now, skip)
+    for key in capped:
+        runlog.event(comp, "SKIPPED", "limit", "cap", city, key, "light")
+    for key in order:
+        record = publishers.setdefault(publisher_slot(key, "for_sale"), {})
+        if (record.get("coolUntil") or "") > now.isoformat():   # rested during this run (a platform sibling refused)
+            runlog.event(comp, "SKIPPED", "refused", "cooling_down", city, key, "light", until=record.get("coolUntil"))
+            continue
+        source = PROVIDERS[key]
+        previous = (earlier(key, "for_sale") if earlier else None) or {}
+        record["lightAt"] = now.isoformat()
+        try:
+            pause(light_wait(key, source_search_url(source, city, 1, "for_sale"), robots, clock))
+            candidate = read_source(source, city, now, loader_for(source, load), pause, "for_sale", robots, None,
+                                    previous, light=True)
+        except SOURCE_ERRORS as exc:
+            touch([key], clock)
+            if is_browser_closed(exc):
+                raise
+            light_failed(publishers, record, key, city, now, exc)
+            runlog.event(comp, place=city, site=key, stage="light", error=exc,
+                         until=record.get("coolUntil") if isinstance(exc, Blocked) else None)
+            if on_read:
+                on_read(key, "for_sale", None, exc, record)
+            continue
+        except Exception as exc:   # a reader's fault on a light read never costs the place its deep read
+            touch([key], clock)
+            light_failed(publishers, record, key, city, now, exc)
+            runlog.event(comp, "FAILED", "internal", type(exc).__name__, city, key, "light", error=exc)
+            continue
+        touch([key], clock)
+        candidate.update(provider=key, mode="for_sale", city=city)
+        error = candidate.get("error")
+        if error is not None:
+            light_failed(publishers, record, key, city, now, error)
+        else:
+            note_light(record, now, len(candidate["rows"]))
+        if on_read:
+            on_read(key, "for_sale", candidate, error, record)
+        candidate.pop("error")
+        numbers = {"pages": candidate.get("pages", 0), "rows": len(candidate["rows"]),
+                   "skippedDate": (candidate.get("skipped") or {}).get("date"), "details": candidate.get("detailsRead")}
+        if error is not None:
+            kind, reason = runlog.classify(error)
+            runlog.event(comp, "PARTIAL" if candidate["rows"] else None, kind, reason, city, key, "light",
+                         until=record.get("coolUntil") if isinstance(error, Blocked) else None, **numbers)
+        else:
+            runlog.event(comp, "OK", place=city, site=key, stage="light", **numbers)
+        if candidate["rows"]:
+            out.append((key, candidate, previous, error is None))
+    return out
+
+
+def fold_light(previous, candidate, now, off=()):
+    """The site's snapshot after a light read: the light read's rows (seen now) and the rows of the site's last
+    snapshot that it did not list again, each keeping when it was last seen (`seenAt`; merge_city dates its entry by
+    it), until that is over WINDOW_DAYS old. The snapshot keeps its `asOf` (when the site was last read in full; the
+    time of this read only when there is no earlier snapshot) and gets `lightAt`. `off`: links found off the market."""
+    cutoff = (now - timedelta(days=WINDOW_DAYS)).isoformat()
+    base = previous if previous.get("status") == "ready" and previous.get("asOf") else {}
+    listed = {r["url"] for r in candidate["rows"]}
+    rows = [dict(r, seenAt=now.isoformat()) for r in candidate["rows"]]
+    for row in base.get("rows") or []:
+        if isinstance(row, dict) and row.get("url") and row["url"] not in listed and row["url"] not in off:
+            seen = row.get("seenAt") or base["asOf"]
+            if seen >= cutoff:
+                rows.append(dict(row, seenAt=seen))
+    rows.sort(key=lambda r: r.get("date") or "", reverse=True)
+    light = {"pages": candidate.get("pages", 0), "rows": len(candidate["rows"])}
+    if candidate.get("detailsRead"):
+        light["details"] = candidate["detailsRead"]
+    out = {**base, "rows": rows, "lightAt": now.isoformat(), "light": light, "status": "ready", "stale": False,
+           "provider": candidate["provider"], "mode": "for_sale"}
+    if not base:
+        out.update(source=candidate.get("source"), asOf=now.isoformat(), partial=True, pages=candidate.get("pages", 0),
+                   transport=candidate.get("transport"), skipped=candidate.get("skipped"))
+    checked = {**(base.get("checked") or {}), **(candidate.get("checked") or {})}
+    if checked:
+        out["checked"] = checked
+    out.pop("interrupted", None)
+    out.pop("city", None)
+    return out
+
+
+def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactive=None, robots=None, complete=None,
+           opened=None, shared=False):
     """Add property-page details to rows that lack them; returns the refusal that stopped it, if any.
+
+    `opened` (a set of home keys, shared by every site read in the run): a home whose own page another site already
+    opened this run is not opened again. `shared`: `limit` is what is left of the place's budget (light reads), so a
+    reader's own DETAIL_LIMIT can only lower it.
 
     `complete(row)` (held_complete): True when the home the row belongs to already has a usable description and
     gallery from what every site holds; its own page is then not opened, and the run's `limit` goes to the next rows
@@ -574,7 +800,10 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
     source = PROVIDERS[snapshot["provider"]]
     load = loader_for(source, load)
     comp, city = component(snapshot.get("mode", "for_sale")), snapshot.get("city")
-    limit = getattr(source, "DETAIL_LIMIT", limit) if limit else 0   # a reader's own budget replaces the default
+    if shared:
+        limit = min(limit, getattr(source, "DETAIL_LIMIT", limit)) if limit else 0
+    else:
+        limit = getattr(source, "DETAIL_LIMIT", limit) if limit else 0   # a reader's own budget replaces the default
     cached = {row["url"]: row for row in previous.get("rows", [])}
     pending = []
     for row in snapshot["rows"]:
@@ -587,7 +816,16 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
                     row[key] = old[key]
         if row.get("detailAt", "") < (now - timedelta(hours=12)).isoformat() and not (complete and complete(row)):
             pending.append(row)
-    for row in sorted(pending, key=lambda r: r.get("detailAttemptAt", ""))[:limit]:
+    spent = 0
+    for row in sorted(pending, key=lambda r: r.get("detailAttemptAt", "")):
+        if spent >= limit:
+            break
+        if opened is not None:
+            home = home_key(row.get("address"), row.get("zip")) or row["url"]
+            if home in opened:
+                continue
+            opened.add(home)
+        spent += 1
         row["detailAttemptAt"] = now.isoformat()
         snapshot["detailsRead"] = snapshot.get("detailsRead", 0) + 1
         try:
@@ -618,7 +856,8 @@ def enrich(snapshot, previous, now, limit, load=fetch, pause=time.sleep, inactiv
             if isinstance(exc, Blocked):
                 return exc
         except Exception as exc:   # a fault in one listing's handling skips that listing, never the whole harvest
-            runlog.event(comp, "FAILED", "internal", type(exc).__name__, city, snapshot["provider"], "detail")
+            runlog.event(comp, "FAILED", "internal", type(exc).__name__, city, snapshot["provider"], "detail",
+                         error=exc)
         else:   # counted for the run report and the step summary; the place's summary line already says enough
             runlog.event(comp, "OK", place=city, site=snapshot["provider"], stage="detail", quiet=True, read=1)
     return None
@@ -959,12 +1198,16 @@ def merge_city(root, city, now, inactive=(), mode="for_sale"):
     homes, publishers = {}, {}
     for path in sorted((root / "sources").glob(f"*/{city}/{name}")):
         snapshot, provider = read_snapshot(path), path.parts[-3]
-        if snapshot.get("status") != "ready" or (snapshot.get("asOf") or "") < cutoff:
+        # asOf: the site's last full (deep) read; lightAt: its last light read (fold_light), whose rows carry seenAt
+        if (snapshot.get("status") != "ready" or not snapshot.get("asOf")
+                or max(snapshot["asOf"], snapshot.get("lightAt") or "") < cutoff):
             continue
         if publishing.withheld(provider, city):
             continue   # a public build: not merged, so no count or scorecard is derived from it either
         publishers[provider] = {"source": snapshot.get("source"), "asOf": snapshot["asOf"], "partial": snapshot.get("partial"),
                                 "rows": 0, "requests": snapshot.get("pages", 0) + snapshot.get("detailsRead", 0)}
+        if snapshot.get("lightAt"):
+            publishers[provider]["lightAt"] = snapshot["lightAt"]
         if isinstance(snapshot.get("skipped"), dict):
             publishers[provider]["skipped"] = snapshot["skipped"]
         for row in snapshot.get("rows") or []:
@@ -973,7 +1216,10 @@ def merge_city(root, city, now, inactive=(), mode="for_sale"):
             date = row.get("date")
             if date and not earliest <= date <= today:
                 continue
-            entry = {"provider": provider, "asOf": snapshot["asOf"],
+            seen = row.get("seenAt") if isinstance(row.get("seenAt"), str) else snapshot["asOf"]
+            if seen < cutoff:
+                continue   # carried by light reads, not listed for a week
+            entry = {"provider": provider, "asOf": seen,
                      **{k: row[k] for k in ENTRY_FIELDS if row.get(k) not in (None, "", [])}}
             if not date:
                 entry["dateUnknown"] = True
@@ -1205,7 +1451,7 @@ class WatchBuffer:
 
     def fail(self, exc):
         if not self.broken:   # one line, naming no source
-            runlog.event("harvest.sale", "FAILED", "internal", type(exc).__name__, stage="watch")
+            runlog.event("harvest.sale", "FAILED", "internal", type(exc).__name__, stage="watch", error=exc)
         self.broken = True
 
     def host_cooldowns(self, now):
@@ -1764,7 +2010,7 @@ def backfill(root, city, rows, publishers, state, now, budget, per_source=None, 
             except Exception as exc:   # a fault in one listing's handling skips that listing, never the harvest
                 result = "failed"
                 _bump(counts, "failed", key, "fault")
-                runlog.event("backfill", "FAILED", "internal", type(exc).__name__, city, key, "page")
+                runlog.event("backfill", "FAILED", "internal", type(exc).__name__, city, key, "page", error=exc)
             opened += 1
             answered += result != "refused"
             paced_open.add(pk)
@@ -1883,7 +2129,7 @@ def backfill_merged(root, city, now, merged, publishers, state, budget, per_sour
         counts = backfill(root, city, merged.get("rows") or [], publishers, state, now, budget, per_source, load, pause,
                           robots, found, only=only)
     except Exception as exc:   # the harvest carries on
-        runlog.event("backfill", "FAILED", "internal", type(exc).__name__, city, stage="run")
+        runlog.event("backfill", "FAILED", "internal", type(exc).__name__, city, stage="run", error=exc)
         return merged
     if found or any(counts["filled"].values()) or counts["partial"]:
         inactive.extend(found)
@@ -1915,8 +2161,17 @@ def backfill_only(root, city, now, budget, per_source=None, load=fetch, pause=ti
 
 
 def publish(root, city, requested, details, now=None, load=fetch, pause=time.sleep, mode="for_sale", robots=None,
-            store=None, watch=None, backfill_budget=0, backfill_per_source=None):
+            store=None, watch=None, backfill_budget=0, backfill_per_source=None, light=True, clock=time.monotonic):
+    """One place's harvest: the deep read of the site whose turn it is (collect), then, for a for-sale run that names
+    no site, a light read of every other eligible site (read_light); then own pages (enrich, one budget of `details`
+    for the place, the deep site first), the merge and the backfill."""
     now = now or datetime.now(timezone.utc)
+    if sale_fallback_held(city, mode, store):   # another station reads this place for sale: nothing is read here
+        runlog.event(component(mode), "SKIPPED", "limit", "station", city, stage="place")
+        runlog.flush()
+        print(f"{city}: no sold reader here, and the for-sale sites are left to the "
+              f"{', '.join(sorted(SALE_FALLBACK_HELD))} station while it is fresh", flush=True)
+        return False
     mode = resolve_mode(city, mode, store)
     name = "new-listings.json" if mode == "for_sale" else f"new-{mode}-listings.json"
     target, state_path = root / city / name, root / city / "harvest-state.json"
@@ -1934,25 +2189,48 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
         return read_snapshot(root / "sources" / key / city / ("new-listings.json" if kind == "for_sale" else f"new-{kind}-listings.json"))
 
     runlog.set_place(city)
+    on_read = watch.recorder(city, now) if watch is not None else None
     snapshot = collect(city, now, publishers, read_snapshot(target), requested, load, pause, mode, robots, store,
-                       watch.recorder(city, now) if watch is not None else None, earlier)
+                       on_read, earlier)
     fresh = snapshot["status"] == "ready" and not snapshot["stale"]
     mode = snapshot.get("mode", mode)
-    inactive = []
+    deep = [k for k in PROVIDERS if publisher_record(publishers, k, mode).get("lastAttemptAt") == now.isoformat()]
+    touch(deep, clock)
+    lights = []
+    if light and mode == "for_sale" and not requested:
+        lights = read_light(city, now, publishers, deep, load, pause, robots, on_read, earlier, clock)
+    inactive, opened, left = [], set(), details
+    # own pages only for homes that what every site already holds leaves without a description or a gallery
+    complete = held_complete(root, city, now, mode) if details and (fresh or lights) else None
     if fresh:
         per_source = root / "sources" / snapshot["provider"] / city / name
-        # own pages only for homes that what every site already holds leaves without a description or a gallery
-        refused = enrich(snapshot, read_snapshot(per_source), now, details, load, pause, inactive, robots,
-                         held_complete(root, city, now, mode) if details else None)
+        before = snapshot.get("detailsRead", 0)
+        refused = enrich(snapshot, read_snapshot(per_source), now, details, load, pause, inactive, robots, complete,
+                         opened)
+        left = max(0, details - (snapshot.get("detailsRead", 0) - before))
+        touch([snapshot["provider"]], clock)
         if refused:
             slot = publisher_slot(snapshot["provider"], snapshot.get("mode", mode))
             note_failure(publishers.setdefault(slot, {}), now, refused)
             rest_platform(publishers, snapshot["provider"], publishers[slot].get("coolUntil"), city)
         write_snapshot(per_source, snapshot)
+    for key, candidate, previous, clean in lights:
+        # what the deep site left of the place's own-page budget, newest sites' homes once each (`opened`)
+        record = publishers.setdefault(publisher_slot(key, "for_sale"), {})
+        if left and clean and (record.get("coolUntil") or "") <= now.isoformat():
+            before = candidate.get("detailsRead", 0)
+            refused = enrich(candidate, previous, now, left, load, pause, inactive, robots, complete, opened, True)
+            left = max(0, left - (candidate.get("detailsRead", 0) - before))
+            touch([key], clock)
+            if refused:
+                note_failure(record, now, refused)
+                rest_platform(publishers, key, record.get("coolUntil"), city)
+        write_snapshot(root / "sources" / key / city / name, fold_light(previous, candidate, now, set(inactive)))
     merged = merge_city(root, city, now, inactive, mode)
     if backfill_budget and mode == "for_sale":
         merged = backfill_merged(root, city, now, merged, publishers, state, backfill_budget, backfill_per_source,
                                  load, pause, robots, inactive)
+        touch(eligible(city, mode), clock)   # conservative: as if the backfill had just asked every site
     notes = attention(city, publishers, now)
     write_snapshot(target, {**snapshot, "attention": notes})
     write_state(state_path, state, publishers, notes, now)
@@ -1962,7 +2240,9 @@ def publish(root, city, requested, details, now=None, load=fetch, pause=time.sle
     runlog.flush()
     print(f"{city}: {snapshot.get('source', 'unavailable')}, {len(snapshot.get('rows', []))} {mode} listings"
           f" via {snapshot.get('transport', 'page')}{' (stale)' if snapshot.get('stale') else ''}; merged "
-          f"{merged['homes']} homes from {merged['entries']} rows of {len(merged['publishers'])} publishers", flush=True)
+          f"{merged['homes']} homes from {merged['entries']} rows of {len(merged['publishers'])} publishers"
+          + (f"; light reads kept {sum(len(c['rows']) for _, c, _, _ in lights)} rows from {len(lights)} sites"
+             if lights else ""), flush=True)
     return fresh
 
 
@@ -2086,6 +2366,8 @@ if __name__ == "__main__":
                         help="open the publisher's search page and record its XHR/fetch calls for building an adapter")
     parser.add_argument("--capture-out", type=Path, default=Path("capture"), help="directory for --capture output")
     parser.add_argument("--details", default=20, type=int, help="maximum extra property pages per city, per run")
+    parser.add_argument("--no-light-reads", action="store_true",
+                        help="read only the site whose turn it is, not the newest page of every other site (read_light)")
     parser.add_argument("--backfill", default="0", metavar="N | CITY=N,...",
                         help="after the for-sale read, open up to N own pages of homes already shown that lack a gallery "
                              "or a full description (one number for every place, or per place); default 0: off")
@@ -2128,13 +2410,15 @@ if __name__ == "__main__":
             STATION_SKIP.update(stations.skipped(args.station, args.output, datetime.now(timezone.utc)))
         except ValueError as exc:
             parser.error(str(exc))
+        if args.station == stations.HOSTED:   # a sold run's for-sale fallback waits while another station is fresh
+            SALE_FALLBACK_HELD.update(stations.taken_fresh(args.output, datetime.now(timezone.utc)))
         if args.station != stations.HOSTED:
             station_places = stations.places_of(args.station)
             PACE_START_SLOW = True   # a station's own address earns its backfill pace site by site (BACKFILL_PACE)
         everywhere = sorted(k for k in STATION_SKIP if isinstance(k, str))
         pairs = sorted(f"{s} in {c}" for c, s in (k for k in STATION_SKIP if isinstance(k, tuple)))
-        print(f"Station {args.station}: leaving to other stations: {', '.join(everywhere + pairs) or 'nothing'}",
-              flush=True)
+        print(f"Station {args.station}: leaving to other stations: {', '.join(everywhere + pairs) or 'nothing'}"
+              + (f"; fresh: {', '.join(sorted(SALE_FALLBACK_HELD))}" if SALE_FALLBACK_HELD else ""), flush=True)
     only = None
     if args.backfill_keys:
         text = args.backfill_keys.read_text()
@@ -2189,8 +2473,10 @@ if __name__ == "__main__":
         # One browser per city, so a renderer crash cannot take the other cities with it. A crash gets one restart.
         # A city read only by plain-HTTP sources (HTTP_ONLY) never starts the browser.
         keys = [args.source] if args.source else (eligible(city, mode) or eligible(city))
-        # (a place whose every site another station reads opens no browser at all)
-        plain = all(getattr(PROVIDERS[k], "HTTP_ONLY", False) for k in keys)
+        # (a place whose every site another station reads opens no browser at all, nor one held back from the sold
+        # run's for-sale fallback: SALE_FALLBACK_HELD)
+        plain = all(getattr(PROVIDERS[k], "HTTP_ONLY", False) for k in keys) \
+            or (not args.backfill_only and sale_fallback_held(city, mode, args.store))
         for attempt in (1, 2):
             try:
                 with (browser_loader() if transport == "patchright" and not plain else nullcontext(fetch)) as load:
@@ -2200,7 +2486,7 @@ if __name__ == "__main__":
                         return True
                     return publish(args.output, city, args.source, args.details, load=load, mode=mode, robots=robots,
                                    store=args.store, watch=watch, backfill_budget=budgets[city],
-                                   backfill_per_source=args.backfill_per_source)
+                                   backfill_per_source=args.backfill_per_source, light=not args.no_light_reads)
             except SOURCE_ERRORS as exc:
                 if transport == "patchright" and attempt == 1 and is_browser_closed(exc):
                     runlog.event(component(mode), "FAILED", "navigation", "browser_page", city, stage="browser",
@@ -2223,7 +2509,7 @@ if __name__ == "__main__":
             if kind not in ("refused", "server", "navigation"):   # sites' own faults are handled inside: ours
                 kind, reason = "internal", type(exc).__name__
             runlog.event("backfill" if args.backfill_only else component(mode), "FAILED", kind, reason, city,
-                         stage="place")
+                         stage="place", error=exc)   # error: its safe details only (runlog.facts: module=...)
             runlog.flush()
             return False
         if not fresh and not args.source:

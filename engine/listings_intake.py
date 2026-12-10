@@ -76,7 +76,9 @@ def publisher_status(city, listings, state, now):
         entry = {"provider": key, "name": _name(key, got.get("source")), "readAt": got.get("asOf") or rec.get("lastSuccessAt"),
                  "rows": got.get("rows") if got else rec.get("lastRows")}
         cool = rec.get("coolUntil") or ""
-        last_try, last_ok = rec.get("lastAttemptAt") or "", rec.get("lastSuccessAt") or ""
+        # a light read (live_listings.read_light) is an attempt too: its failure shows, its success is not a full read
+        last_try = max(rec.get("lastAttemptAt") or "", rec.get("lightAt") or "")
+        last_ok = rec.get("lastSuccessAt") or ""
         if key in paused and not got:
             entry["state"] = "paused"
             entry["code"] = _code(paused[key])

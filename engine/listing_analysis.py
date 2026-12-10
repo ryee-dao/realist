@@ -2055,7 +2055,7 @@ def make_crops(workdir, files, tags, crop_dir, cropper, min_confidence=CROP_MIN_
         try:
             data = cropper(path, d["box"])
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            runlog.event("photos.analyse", "FAILED", "internal", type(exc).__name__, stage="crop")
+            runlog.event("photos.analyse", "FAILED", "internal", type(exc).__name__, stage="crop", error=exc)
             continue
         name = hashlib.sha256(data).hexdigest()[:20] + ".jpg"
         Path(crop_dir).mkdir(parents=True, exist_ok=True)
@@ -2687,7 +2687,7 @@ def make_diff_crops(workdir, files, diffs, crop_dir, cropper):
                 names.append(name)
                 marks.append(crop_mark(box, *size))
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            runlog.event("photos.analyse", "FAILED", "internal", type(exc).__name__, stage="compare.crop")
+            runlog.event("photos.analyse", "FAILED", "internal", type(exc).__name__, stage="compare.crop", error=exc)
             d["cropSkipped"] = "no_crop"
             continue
         d.update(crops=names, marks=marks, shares=shares, cropVersion=CROP_VERSION)

@@ -16,7 +16,9 @@ A station is a place the harvest runs: `github` (the hosted runners, .github/wor
 station adds no requests: while a station is fresh, its sites are read there only.
 
 Only the for-sale harvest moves. Sold reading (`--mode sold`, the Data pipeline), the rental watch, the photo jobs, the
-summaries and publishing stay on GitHub.
+summaries and publishing stay on GitHub. The Data pipeline runs `absorb` too before its listing reads, so they follow
+the same rule; and in a place with no sold reader (where a sold run would read for sale instead) its sold run reads
+nothing at all while a station is fresh (live_listings.SALE_FALLBACK_HELD), and reads for sale as before when none is.
 
 The standby rule (`skipped`). Each GitHub harvest first runs `absorb`, then leaves alone, per place, the sites a station
 says it reads there (its drop's site list), as long as that station delivered within STALE_HOURS (10: it runs every
@@ -185,6 +187,15 @@ def read_absorbed(output):
     return feed.read_snapshot(Path(output) / ABSORBED).get("stations") or {}
 
 
+def taken_fresh(output, now):
+    """{station: its record} for each station other than GitHub that the last absorb took in and whose delivery is
+    still under STALE_HOURS old: while one is, GitHub stands back (skipped; and the sold run reads no for-sale
+    fallback: live_listings.SALE_FALLBACK_HELD)."""
+    return {name: record for name, record in read_absorbed(output).items()
+            if name in STATIONS and name != HOSTED and isinstance(record, dict)
+            and fresh(record.get("deliveredAt"), now)}
+
+
 def skipped(station, output, now, transport=None):
     """What `station` must not read this run, for live_listings.STATION_SKIP: site keys (everywhere) and (place,
     site) pairs. A local station leaves out every site it does not read with its transport. GitHub leaves out
@@ -196,11 +207,7 @@ def skipped(station, output, now, transport=None):
         mine = readable(station, transport or feed.transport_name())
         return {k for k in feed.PROVIDERS if k not in mine}
     out = {k for k in STANDBY_NEVER if station_of(k) != HOSTED}
-    for name, record in read_absorbed(output).items():
-        if name not in STATIONS or name == HOSTED or not isinstance(record, dict):
-            continue
-        if not fresh(record.get("deliveredAt"), now):
-            continue
+    for name, record in taken_fresh(output, now).items():
         sites = record.get("sites")
         if not isinstance(sites, dict):   # a drop from before per-place lists: every site assigned to it, everywhere
             out |= {k for k in feed.PROVIDERS if station_of(k) == name}
@@ -644,8 +651,9 @@ def apply_records(output, station, mine, raw, now=None):
             if slot.split(":")[0] not in mine or not isinstance(theirs, dict):
                 continue
             ours = publishers.get(slot) or {}
-            if str(theirs.get("lastAttemptAt") or "") <= str(ours.get("lastAttemptAt") or ""):
-                continue
+            if (max(str(theirs.get("lastAttemptAt") or ""), str(theirs.get("lightAt") or ""))
+                    <= max(str(ours.get("lastAttemptAt") or ""), str(ours.get("lightAt") or ""))):
+                continue   # a light read (live_listings.read_light) is a newer record too
             new = {k: v for k, v in theirs.items() if k not in RECORD_SKIP}
             their_cool = min(str(theirs.get("coolUntil") or ""), longest)
             our_cool = str(ours.get("coolUntil") or "")

@@ -121,6 +121,66 @@ class TableTests(unittest.TestCase):
             self.assertIn("weichert", feed.eligible("nyc"))
             self.assertEqual(feed.eligible("chicago", "sold"), ["trulia"])   # sold stays on GitHub
 
+    def test_taken_fresh_names_only_a_fresh_station_other_than_github(self):
+        self.assertEqual(station.taken_fresh(self.out, NOW), {})
+        absorbed(self.out, {"san-francisco": ["mlslistings"]})
+        self.assertEqual(list(station.taken_fresh(self.out, NOW)), ["home"])
+        self.assertEqual(station.taken_fresh(self.out, NOW + timedelta(hours=station.STALE_HOURS)), {})
+        put(self.out, station.ABSORBED, {"stations": {"github": {"deliveredAt": NOW.isoformat()},
+                                                      "elsewhere": {"deliveredAt": NOW.isoformat()}}})
+        self.assertEqual(station.taken_fresh(self.out, NOW), {})
+
+    def test_the_sold_run_reads_no_for_sale_site_where_there_is_no_sold_reader_while_home_is_fresh(self):
+        # the Data pipeline's sold run (--mode sold --store, --station github): the Bay Area has no sold reader, so
+        # the run would read for sale there; while home is fresh it reads nothing there at all
+        store = self.out / "store"
+        self.assertEqual(feed.eligible("san-francisco", "sold"), [])
+        self.assertEqual(feed.eligible("philadelphia", "sold"), ["trulia"])
+
+        def no_request(*args, **kwargs):
+            raise AssertionError("a listing site was asked while the home station is fresh")
+
+        with patch.object(feed, "SALE_FALLBACK_HELD", {"home"}):
+            self.assertTrue(feed.sale_fallback_held("san-francisco", "sold", store))
+            self.assertTrue(feed.sale_fallback_held("alameda", "sold", store))
+            self.assertFalse(feed.sale_fallback_held("philadelphia", "sold", store))   # sold stays on GitHub
+            self.assertFalse(feed.sale_fallback_held("san-francisco", "for_sale", store))
+            self.assertFalse(feed.sale_fallback_held("san-francisco", "sold", None))   # the harvest: standby rule
+            for city in ("san-francisco", "alameda"):
+                self.assertFalse(feed.publish(self.out, city, None, 20, now=NOW, load=no_request,
+                                              pause=lambda s: None, mode="sold", store=store))
+                self.assertFalse((self.out / city).exists())   # nothing read, nothing written
+        self.assertFalse(feed.sale_fallback_held("san-francisco", "sold", store))   # nothing fresh: the fallback
+
+    def test_a_sold_run_falls_back_to_for_sale_only_for_the_sites_home_leaves_to_github(self):
+        # home stale: today's fallback (every for-sale site but STANDBY_NEVER); home fresh: none of its sites, in any
+        # path a for-sale read takes (the deep read's rotation, the light reads, the backfill)
+        self.assertEqual(feed.resolve_mode("san-francisco", "sold", self.out), "for_sale")
+        absorbed(self.out, {"san-francisco": feed.eligible("san-francisco")})
+        with patch.object(feed, "STATION_SKIP", station.skipped("github", self.out, NOW)):
+            self.assertEqual(feed.rotation("san-francisco", {}, NOW, mode="for_sale"), [])
+            self.assertEqual(feed.light_order("san-francisco", {}, NOW), ([], []))
+            self.assertIn("trulia", feed.eligible("philadelphia", "sold"))
+        stale = NOW + timedelta(hours=station.STALE_HOURS)
+        with patch.object(feed, "STATION_SKIP", station.skipped("github", self.out, stale)):
+            self.assertEqual(sorted(feed.rotation("san-francisco", {}, stale, mode="for_sale")),
+                             sorted(feed.eligible("san-francisco")))
+
+    def test_the_data_pipeline_takes_in_the_stations_before_any_listing_read(self):
+        text = (ROOT / ".github" / "workflows" / "pipeline.yml").read_text()
+        absorb = text.index("python -m engine.station absorb")
+        reads = [m.start() for m in re.finditer(r"python -m engine\.live_listings (?!--import-seed|--export-seed)", text)]
+        self.assertTrue(reads)
+        self.assertLess(absorb, min(reads))
+        self.assertTrue(all("--station github" in text[r:text.index("\n", r)] for r in reads))
+        step = text[text.index("- name: Take in the other stations' results"):absorb]
+        self.assertIn("REALIST_STATION_KEY: ${{ secrets.REALIST_STATION_KEY }}", step)
+        self.assertIn("REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}", step)
+        sold = text[text.index("- name: Refresh the sold listing feed"):]
+        sold = sold[:sold.index("\n      - ")]
+        self.assertIn("requirements-browser.txt", sold)   # the sold readers need the browser driver
+        self.assertIn('python -c "import patchright" 2>/dev/null ||', sold)   # installed once only
+
     def test_the_station_backfill_budget_is_the_hosted_one(self):
         text = (ROOT / ".github" / "workflows" / "listings.yml").read_text()
         self.assertIn(f"BACKFILL: {station.BACKFILL}\n", text)
@@ -402,6 +462,18 @@ class AbsorbTests(unittest.TestCase):
         recs, _ = cand.harvest_records(self.gh, ["chicago"])
         self.assertTrue(cand.verdict(next(r for r in recs if r["site"] == "coldwell_banker"), NOW)[0])
         self.assertEqual(self.publishers("chicago")["atproperties"]["failures"], 0)   # GitHub's was newer
+
+    def test_a_light_read_failure_at_the_station_reaches_the_status_and_the_repair(self):
+        # a light read (live_listings.read_light) sets lightAt, not lastAttemptAt: its failure is a newer record too
+        put(self.home_out, "chicago/harvest-state.json", {"publishers": {"urban": {
+            "lastAttemptAt": "2026-12-01T00:00:00+00:00", "lightAt": NOW.isoformat(), "failures": 1, "lightFailures": 1,
+            "failingSince": NOW.isoformat(), "lastError": "Missing Chicago property links", "blocks": 0}}})
+        put(self.gh, "chicago/harvest-state.json", {"publishers": {
+            "urban": {"lastAttemptAt": "2026-12-01T00:00:00+00:00", "lastSuccessAt": "2026-12-01T00:00:00+00:00"}}})
+        self.deliver()
+        self.absorb()
+        record = self.publishers("chicago")["urban"]
+        self.assertEqual((record["failures"], record["lightAt"]), (1, NOW.isoformat()))
 
     def test_a_rest_from_a_drop_is_capped_and_a_damaged_rests_file_is_ignored(self):
         # a station with a wrong clock (or a damaged drop) cannot rest a site at GitHub for longer than any refusal earns

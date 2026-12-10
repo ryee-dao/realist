@@ -24,6 +24,9 @@ AGO = {"minute": 60, "hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 
 # active homes is read only when it has at least this many active cards; otherwise the reader goes on to the next page,
 # where the newest active homes continue.
 MIN_ACTIVE = 8
+# A light read (engine/live_listings.py read_light) may open this many search pages to get past the pinned ones; it
+# stops at the first page with active homes.
+LIGHT_PAGES = 3
 
 
 def search_url(city, number):

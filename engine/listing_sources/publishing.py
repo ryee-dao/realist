@@ -185,9 +185,9 @@ def main(argv=None):
         return 0
     cities = args.city or sorted({c for places in SWITCH.values() for c in places})
     problems = check_public(args.check, cities, args.all)
-    for p in problems:
-        print(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
     from .. import runlog
+    for p in problems:
+        runlog.say(f"::error::{p}" if os.environ.get("GITHUB_ACTIONS") else p)
     runlog.event("publish", None, *(("data", "guard") if problems else (None, None)), stage="sources",
                  problems=len(problems), folders=len(args.check))
     runlog.summary()

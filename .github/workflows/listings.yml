@@ -26,7 +26,10 @@ jobs:
     # 5-15 s a page with the reader's own gap: up to 15 minutes for Philadelphia, about 4 each for the other two) and 10
     # in each Bay Area place (3-12 s apart: about 2 minutes a place), so up to about 27 more minutes. A slowed site
     # opens fewer pages at a longer gap, so it never takes longer than that.
-    timeout-minutes: 75
+    # Light reads (the newest page of every other site, LIGHT_PAGES in engine/live_listings.py) add at most 15 requests
+    # in Philadelphia, 10 in NYC, 14 in Chicago and 3 in each Bay Area place: about 10 more minutes a run. With every
+    # part at its cap a run could pass an hour, so the limit leaves room above that.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:

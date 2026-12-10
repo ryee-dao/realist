@@ -807,5 +807,266 @@ class NorthropLinkTests(unittest.TestCase):
         self.assertIn("search_type=Residential&", northrop.search_url("philadelphia", 1))
 
 
+class LightReadTests(unittest.TestCase):
+    """Every for-sale run reads the newest page of every other eligible site once (live_listings.read_light); the deep
+    read of the site whose turn it is, the rotation, the cool-downs and the failure counts stay as they were."""
+    now = datetime(2026, 12, 8, 15, tzinfo=timezone.utc)
+
+    def setUp(self):
+        feed.LAST_TOUCH.clear()
+        self.addCleanup(feed.LAST_TOUCH.clear)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.calls = []
+
+    def fake_read(self, rows=None, fail=None, light_rows=None):
+        """read_source as a stand-in: records (site, light) and answers with one home per site, or raises/returns
+        `fail[site]` (an exception, or a candidate error when wrapped in a tuple)."""
+        def read(source, city, now, load, pause, mode="for_sale", robots=None, stop_day=None, previous=None, light=False):
+            key = feed.key_of(source)
+            self.calls.append((key, light))
+            got = (fail or {}).get(key)
+            if isinstance(got, Exception):
+                raise got
+            made = [home(f"https://{key}.example/{n}", date="2026-12-07", address=f"{n} {key.title()} St, Chicago, IL 60614")
+                    for n in range(light_rows if light and light_rows is not None else 1 if rows is None else rows)]
+            return {"source": source.NAME, "pages": 1, "partial": True, "interrupted": got is not None,
+                    "error": got[0] if isinstance(got, tuple) else None, "skipped": {"date": 0, "price": 0},
+                    "transport": "page", "days": {}, "rows": made}
+        return read
+
+    def run_place(self, city="chicago", when=None, **kw):
+        with patch.object(feed, "read_source", side_effect=kw.pop("read", None) or self.fake_read()):
+            return feed.publish(self.root, city, None, kw.pop("details", 0), now=when or self.now,
+                                load=lambda url: self.fail("no request in this test"), pause=lambda _: None, **kw)
+
+    def state(self, city="chicago"):
+        return json.loads((self.root / city / "harvest-state.json").read_text())["publishers"]
+
+    def test_every_other_site_gets_one_light_read_and_the_turn_site_its_deep_read(self):
+        names = feed.eligible("chicago")
+        self.run_place()
+        self.assertEqual([k for k, light in self.calls if not light], names[:1])
+        self.assertEqual(sorted(k for k, light in self.calls if light), sorted(names[1:]))
+        self.assertEqual(len(self.calls), len(names))   # nobody read twice
+        saved = self.state()
+        self.assertEqual(saved[names[0]]["lastAttemptAt"], self.now.isoformat())
+        for key in names[1:]:   # a light read is not the site's turn, nor a full read
+            self.assertEqual(saved[key]["lightAt"], self.now.isoformat())
+            self.assertNotIn("lastAttemptAt", saved[key])
+            self.assertNotIn("lastSuccessAt", saved[key])
+            self.assertNotIn("days", saved[key])
+        merged = json.loads((self.root / "chicago" / "listings.json").read_text())
+        self.assertEqual(set(merged["publishers"]), set(names))   # light-read homes are merged like any other
+
+    def test_rotation_order_is_unchanged_by_light_reads(self):
+        names = feed.eligible("chicago")
+        for run in range(2 * len(names)):
+            self.calls.clear()
+            self.run_place(when=self.now + timedelta(hours=8 * run))
+            self.assertEqual([k for k, light in self.calls if not light], [names[run % len(names)]])
+
+    def test_a_resting_site_is_skipped(self):
+        names = feed.eligible("chicago")
+        (self.root / "chicago").mkdir(parents=True)
+        (self.root / "chicago" / "harvest-state.json").write_text(json.dumps({"publishers": {
+            names[2]: {"coolUntil": (self.now + timedelta(hours=5)).isoformat(), "blocks": 1}}}))
+        self.run_place()
+        self.assertNotIn(names[2], [k for k, _ in self.calls])
+        self.assertEqual(len(self.calls), len(names) - 1)
+
+    def test_a_refusal_rests_the_site_and_nothing_asks_it_again(self):
+        names = feed.eligible("chicago")
+        refused = names[1]
+        enriched = []
+        real = feed.enrich
+        with patch.object(feed, "enrich", side_effect=lambda snap, *a, **k: enriched.append(snap["provider"]) or real(snap, *a, **k)):
+            self.run_place(read=self.fake_read(fail={refused: Blocked("HTTP 429", 429)}), details=20)
+        self.assertEqual([k for k, _ in self.calls].count(refused), 1)
+        self.assertNotIn(refused, enriched)
+        record = self.state()[refused]
+        self.assertEqual((record["failures"], record["blocks"], record["lightFailures"]), (1, 1, 1))
+        self.assertEqual(datetime.fromisoformat(record["coolUntil"]) - self.now, timedelta(hours=feed.COOL_DOWN_HOURS[0]))
+        self.assertNotIn("lastAttemptAt", record)
+        # next run: still resting, so neither its turn nor a light read touches it
+        self.calls.clear()
+        self.run_place(when=self.now + timedelta(hours=8))
+        self.assertNotIn(refused, [k for k, _ in self.calls])
+
+    def test_a_light_read_failure_counts_once_and_a_light_success_clears_only_a_light_run_of_failures(self):
+        names = feed.eligible("chicago")
+        broken = names[1]
+        self.run_place(read=self.fake_read(fail={broken: ValueError("Missing listing cards")}))
+        record = self.state()[broken]
+        self.assertEqual((record["failures"], record["lightFailures"], record["lastError"]), (1, 1, "Missing listing cards"))
+        self.assertEqual(record["failingSince"], self.now.isoformat())
+        # second run: the broken site is the deep read's turn (it was never deep-tried) and fails again there: one more
+        self.calls.clear()
+        self.run_place(when=self.now + timedelta(hours=8), read=self.fake_read(fail={broken: ValueError("Missing listing cards")}))
+        self.assertEqual([k for k, light in self.calls if not light][0], broken)   # then the next site, as always
+        self.assertEqual([k for k, _ in self.calls].count(broken), 1)
+        self.assertEqual(self.state()[broken]["failures"], 2)
+        # a light read that keeps rows does not clear a run a deep read is part of
+        self.run_place(when=self.now + timedelta(hours=16))
+        self.assertEqual(self.state()[broken]["failures"], 2)
+        # ...but clears a run made only of light-read failures
+        other = names[2]
+        record = {"failures": 2, "lightFailures": 2, "failingSince": self.now.isoformat(), "lastError": "timed out"}
+        feed.note_light(record, self.now, 3)
+        self.assertEqual((record["failures"], record["failingSince"], record["lastError"]), (0, None, None))
+        record = {"failures": 1, "lightFailures": 1, "blocks": 1}
+        feed.note_light(record, self.now, 3)
+        self.assertEqual(record["failures"], 1)   # a refusal stays until a full read succeeds
+        self.assertIsNotNone(other)
+
+    def test_a_readers_fault_on_a_light_read_never_costs_the_deep_read(self):
+        names = feed.eligible("chicago")
+        self.assertTrue(self.run_place(read=self.fake_read(fail={names[1]: IndexError("list index out of range")})))
+        self.assertEqual(json.loads((self.root / "chicago" / "new-listings.json").read_text())["provider"], names[0])
+        self.assertEqual(self.state()[names[1]]["failures"], 1)
+
+    def test_a_light_read_that_keeps_no_row_is_not_a_failure(self):
+        names = feed.eligible("chicago")
+        self.run_place(read=self.fake_read(light_rows=0))
+        saved = self.state()
+        self.assertEqual(saved[names[0]]["failures"], 0)   # the deep read judges "no listings in the last 7 days"
+        for key in names[1:]:
+            self.assertEqual((saved[key].get("failures") or 0, saved[key]["lightRows"]), (0, 0))
+
+    def test_named_source_and_sold_runs_read_no_other_site(self):
+        with patch.object(feed, "read_source", side_effect=self.fake_read()):
+            feed.publish(self.root, "chicago", "weichert", 0, now=self.now, load=lambda u: None, pause=lambda _: None)
+        self.assertEqual(self.calls, [("weichert", False)])
+        self.calls.clear()
+        self.run_place(light=False)
+        self.assertEqual([light for _, light in self.calls], [False])
+
+    def test_light_rows_fold_into_the_site_snapshot_and_keep_when_each_home_was_seen(self):
+        earlier = self.now - timedelta(days=2)
+        previous = {"status": "ready", "asOf": earlier.isoformat(), "provider": "movoto", "source": "Movoto", "pages": 8,
+                    "rows": [home("https://m/1", date="2026-12-05"), home("https://m/2", date="2026-12-04"),
+                             home("https://m/old", date="2026-11-30", seenAt=(self.now - timedelta(days=8)).isoformat())],
+                    "checked": {"https://m/1": earlier.isoformat()}}
+        candidate = {"provider": "movoto", "source": "Movoto", "pages": 1, "rows": [home("https://m/1", date="2026-12-05", price=290000),
+                                                                                   home("https://m/3", date="2026-12-08")],
+                     "checked": {"https://m/3": self.now.isoformat()}}
+        out = feed.fold_light(previous, candidate, self.now, {"https://m/2"} - {"https://m/2"})
+        seen = {r["url"]: r["seenAt"] for r in out["rows"]}
+        self.assertEqual(seen, {"https://m/1": self.now.isoformat(), "https://m/3": self.now.isoformat(),
+                                "https://m/2": earlier.isoformat()})   # over a week unseen: dropped
+        self.assertEqual((out["asOf"], out["lightAt"], out["pages"]), (earlier.isoformat(), self.now.isoformat(), 8))
+        self.assertEqual(set(out["checked"]), {"https://m/1", "https://m/3"})
+        self.assertNotIn("https://m/2", {r["url"] for r in feed.fold_light(previous, candidate, self.now, {"https://m/2"})["rows"]})
+        # no earlier snapshot: the light read is the site's snapshot, marked partial
+        alone = feed.fold_light({}, candidate, self.now)
+        self.assertEqual((alone["asOf"], alone["partial"], len(alone["rows"])), (self.now.isoformat(), True, 2))
+        # the merge dates each entry by when it was seen, and drops a carried row unseen for a week
+        path = self.root / "sources" / "movoto" / "chicago" / "new-listings.json"
+        path.parent.mkdir(parents=True)
+        stale = dict(previous, asOf=(self.now - timedelta(days=9)).isoformat(),
+                     rows=[home("https://m/9", date="2026-12-01"), home("https://m/1", date="2026-12-05", address="9 Other St, Chicago, IL 60614",
+                                                                        seenAt=self.now.isoformat())],
+                     lightAt=self.now.isoformat())
+        path.write_text(json.dumps(stale))
+        merged = feed.merge_city(self.root, "chicago", self.now)
+        self.assertEqual([r["url"] for r in merged["rows"]], ["https://m/1"])
+        self.assertEqual(merged["rows"][0]["lastSeen"], self.now.isoformat())
+        self.assertEqual(merged["publishers"]["movoto"]["asOf"], stale["asOf"])   # not shown as freshly read in full
+
+    def test_light_order_spreads_requests_and_caps_the_shared_platform(self):
+        order, capped = feed.light_order("san-francisco", {}, self.now, skip=["mlslistings"])
+        self.assertEqual((len(order), len(capped)), (1, 1))   # one brokerage of the shared platform a run
+        self.assertEqual(set(order + capped), {"vanguard", "corcoran_icon"})
+        order, capped = feed.light_order("san-francisco", {}, self.now, skip=["vanguard"])
+        self.assertEqual((order, capped), (["mlslistings"], ["corcoran_icon"]))   # the deep read counts
+        # least recently read first, deep or light
+        publishers = {"vanguard": {"lightAt": self.now.isoformat()}, "corcoran_icon": {"lastAttemptAt": "2026-12-01T00:00:00+00:00"}}
+        self.assertEqual(feed.light_order("san-francisco", publishers, self.now, skip=["mlslistings"])[0], ["corcoran_icon"])
+        with patch.dict(feed.PLATFORM_LIGHT_READS, {"luxury_presence": 2}):
+            order, _ = feed.light_order("alameda", {}, self.now, skip=[])
+        self.assertEqual(order, ["mlslistings", "corcoran_icon", "red_oak"][:1] + order[1:])
+        self.assertNotEqual(feed.pace_group(order[1]), feed.pace_group(order[0]))
+
+    def test_the_first_light_request_waits_the_readers_gap_after_the_platforms_last_request(self):
+        ticks = [100.0]
+        waits = []
+        feed.touch(["corcoran_icon"], clock=lambda: ticks[0])   # the deep read in San Francisco, just now
+        ticks[0] = 103.0
+        with patch.object(feed, "interval", return_value=8):
+            self.assertEqual(feed.light_wait("red_oak", "https://redoakrealty.com/x", None, clock=lambda: ticks[0]), 5)
+            self.assertEqual(feed.light_wait("mlslistings", "https://www.mlslistings.com/x", None, clock=lambda: ticks[0]), 0)
+            # in a run: Alameda's deep read is MLSListings, its light read the platform's red_oak, 3 s after the platform
+            (self.root / "alameda").mkdir(parents=True)
+            (self.root / "alameda" / "harvest-state.json").write_text(json.dumps({"publishers": {
+                "corcoran_icon": {"lightAt": (self.now - timedelta(hours=8)).isoformat()}}}))
+            with patch.object(feed, "read_source", side_effect=self.fake_read()):
+                feed.publish(self.root, "alameda", None, 0, now=self.now, load=lambda u: None, pause=waits.append,
+                             clock=lambda: ticks[0])
+        self.assertEqual(self.calls, [("mlslistings", False), ("red_oak", True)])
+        self.assertEqual(waits[:1], [5])   # the platform was asked 3 s before: red_oak waits the rest of its 8 s
+
+    def test_own_pages_share_one_budget_and_open_a_home_once(self):
+        same = "5 Shared St, Chicago, IL 60614"
+        a = {"provider": "movoto", "city": "chicago", "rows": [home("https://a/1", date="2026-12-07", address=same)]}
+        b = {"provider": "weichert", "city": "chicago", "rows": [home("https://b/1", date="2026-12-07", address=same),
+                                                                 home("https://b/2", date="2026-12-07", address="6 Other St, Chicago, IL 60614"),
+                                                                 home("https://b/3", date="2026-12-07", address="7 Other St, Chicago, IL 60614")]}
+        asked, opened = [], set()
+        detail = {"description": "x" * 50, "photos": ["p1", "p2", "p3"]}
+        with patch.object(movoto, "detail", return_value=detail, create=True), \
+                patch.object(weichert, "detail", return_value=detail, create=True):
+            feed.enrich(a, {}, self.now, 20, load=lambda u: asked.append(u) or Page(""), pause=lambda _: None, opened=opened)
+            feed.enrich(b, {}, self.now, 1, load=lambda u: asked.append(u) or Page(""), pause=lambda _: None, opened=opened,
+                        shared=True)
+        self.assertEqual(asked, ["https://a/1", "https://b/2"])   # the shared home once; then the budget left (1)
+
+    def test_a_light_read_opens_its_first_pages_and_only_new_homes(self):
+        base = coldwell_banker.HOST + "/pa/philadelphia/"
+        listing = {"@type": ["Product", "RealEstateListing"], "name": "1 Example St", "datePosted": "2026-12-07T00:00:00-05:00",
+                   "offers": {"price": 250000, "priceCurrency": "USD", "availability": "https://schema.org/InStock"}}
+
+        def results(statuses):
+            page = coldwell_results(statuses)
+            return Page(page.html + f'<a href="{base}p_2/">2</a><a href="{base}p_3/">3</a><a href="{base}p_4/">4</a>')
+
+        pages = {base: results(["Coming Soon"] * 24), base + "p_2/": results(["Coming Soon"] * 24),
+                 base + "p_3/": results(["Coming Soon"] * 4 + ["Active"] * 10), base + "p_4/": results(["Active"] * 24)}
+        requested = []
+
+        def load(url):
+            requested.append(url)
+            return pages.get(url) or Page(schema(dict(listing, url=url)) + "<li><strong>Status: </strong> Active</li>")
+
+        known = f"{base}4-example-st/pid_9004/"
+        previous = {"status": "ready", "asOf": self.now.isoformat(),
+                    "rows": [dict(home(known, date="2026-12-06"))], "checked": {f"{base}5-example-st/pid_9005/": "2026-12-07"}}
+        out = feed.read_source(coldwell_banker, "philadelphia", self.now, load, lambda s: None, previous=previous, light=True)
+        self.assertEqual(requested, [base, base + "p_2/", base + "p_3/", f"{base}6-example-st/pid_9006/",
+                                     f"{base}7-example-st/pid_9007/"])   # 3 search pages, 2 new homes; 5 requests
+        self.assertEqual(sorted(r["url"] for r in out["rows"]), sorted([known, f"{base}6-example-st/pid_9006/",
+                                                                         f"{base}7-example-st/pid_9007/"]))
+        # four pinned pages: the light read stops at its cap with nothing, and that is not an error
+        requested.clear()
+        pages[base + "p_3/"] = results(["Coming Soon"] * 24)
+        out = feed.read_source(coldwell_banker, "philadelphia", self.now, load, lambda s: None, light=True)
+        self.assertEqual((len(requested), out["rows"], out["error"]), (3, [], None))
+        # a refusal on a new home's page stops the read there
+        requested.clear()
+        pages[base + "p_3/"] = results(["Coming Soon"] * 4 + ["Active"] * 10)
+
+        def refusing(url):
+            if "pid_" in url:
+                requested.append(url)
+                raise Blocked("HTTP 403", 403)
+            return load(url)
+
+        out = feed.read_source(coldwell_banker, "philadelphia", self.now, refusing, lambda s: None, light=True)
+        self.assertIsInstance(out["error"], Blocked)
+        self.assertEqual(len([u for u in requested if "pid_" in u]), 1)
+        self.assertEqual(feed.light_pages(movoto), 1)
+        self.assertEqual(feed.light_pages(coldwell_banker), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

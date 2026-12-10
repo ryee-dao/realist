@@ -83,7 +83,8 @@ jobs:
     if: needs.gate.outputs.build != 'false'
     runs-on: ubuntu-latest
     # 120: room for a first Alameda County backfill (about 550 requests, 17 minutes) should the seeded store be missing,
-    # on top of the usual run; an ordinary day adds a few minutes for the two Bay Area places
+    # on top of the usual run; an ordinary day adds a few minutes for the two Bay Area places, and the daily sold read
+    # (one sold site and at most 20 of its pages in each of Philadelphia, NYC and Chicago, with the browser) about 15
     timeout-minutes: 120
     permissions:
       contents: write   # push the harvest store to the data branch
@@ -249,6 +250,28 @@ jobs:
           key: listings-v1-none
           restore-keys: listings-v1-
 
+      # Harvest stations (engine/station.py), exactly as the listings harvest does it (listings.yml, "Take in the other
+      # stations' results"): before any listing read in this job, take in the stations' latest deliveries from the data
+      # branch, so `--station github` below leaves to the home station, per place, every site it reads while it is
+      # fresh (and every cool-down it met rests the site here too). Without this the job only knew the harvest's last
+      # view, which can be hours old: a fresh home station looked stale and GitHub read its sites. A failure here only
+      # means no station is taken in (the reads below then follow the standby rule, as in the harvest).
+      - name: Take in the other stations' results
+        if: steps.mode.outputs.mode != 'fast'
+        continue-on-error: true
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+          REALIST_STATION_KEY: ${{ secrets.REALIST_STATION_KEY }}   # seals the stations' deliveries (engine/station.py read_key)
+        run: |
+          rm -f harvested-listings/stations-absorbed.json
+          mkdir -p "$RUNNER_TEMP/stations-data"
+          if git fetch --quiet --depth 1 origin data 2>/dev/null && git cat-file -e FETCH_HEAD:stations 2>/dev/null; then
+            git archive FETCH_HEAD stations | tar -x -C "$RUNNER_TEMP/stations-data"
+            python -m engine.station absorb --stations "$RUNNER_TEMP/stations-data/stations" --output harvested-listings
+          else
+            echo "No stations/ on the data branch; every site is read here."
+          fi
+
       # Snapshots come from the "Harvest live listings" workflow's cache. With an empty cache (first run, or
       # the cache expired after 7 idle days) this reads one publisher per city; a city that still has no
       # snapshot shows the site's unavailable state rather than failing the build.
@@ -275,7 +298,7 @@ jobs:
                 command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
                 browser_installed=true
               fi
-              # --station github: sites another station delivered lately (stations-absorbed.json, from the harvest) are left to it
+              # --station github: sites another station delivered lately (stations-absorbed.json, from the step above) are left to it
               xvfb-run -a python -m engine.live_listings --city "$city" --output harvested-listings --station github || echo "::warning::Could not refresh $city listings"
             fi
             # The raw snapshot holds publishers' photo links (and every publisher's copy of each description), so
@@ -301,12 +324,19 @@ jobs:
 
       # Sold feed: Trulia sold cards have no date, so match them to the recorded sale by address + sold price.
       # Daily/manual only: the store is needed for the match, and sold data changes slowly.
+      # The sold readers need the browser driver; the step above installs it only for an emergency refill, so it is
+      # installed here when it is not there yet (never twice). Chrome itself comes with the hosted runner (channel
+      # "chrome", engine/listing_sources/browser.py), as in the listings harvest.
+      # A place with no sold reader (the Bay Area) would read for sale instead: `--station github` leaves that out
+      # entirely while the home station is fresh (live_listings.SALE_FALLBACK_HELD), using the step "Take in the other
+      # stations' results" above.
       - name: Refresh the sold listing feed
         if: always() && steps.mode.outputs.mode != 'fast' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         env:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
         run: |
+          python -c "import patchright" 2>/dev/null || python -m pip install -r engine/listing_sources/requirements-browser.txt
           command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb xauth)
           xvfb-run -a python -m engine.live_listings --mode sold --store store --output harvested-listings --station github \
             || echo "::warning::Could not refresh the sold listing feed"

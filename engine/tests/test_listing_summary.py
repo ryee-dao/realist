@@ -7,6 +7,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 from engine import listing_summary as ls
 from engine.listing_analysis import BackendUnavailable, UsageLimit
@@ -589,7 +590,7 @@ class City(unittest.TestCase):
         r = self.run_city(be3, rewrite_only=True)
         self.assertEqual((r["planned"], r["rewritePlanned"], len(be3.messages), len(be3.rewrite_messages)), (0, 1, 0, 1))
 
-    def test_card_summary_is_stored_and_an_old_prompt_version_is_asked_again(self):
+    def test_card_summary_is_stored_and_an_old_prompt_version_is_checked_again_by_code(self):
         def with_summary(msg):
             out = facts_from_text(msg)
             for r in out["listings"]:
@@ -604,7 +605,17 @@ class City(unittest.TestCase):
         doc = json.loads(ls.store_path(self.cache, "nyc").read_text())
         doc["results"]["1 TEST ST"]["promptVersion"] = "listing-facts-v1"
         ls.store_path(self.cache, "nyc").write_text(json.dumps(doc))
-        self.assertEqual(self.run_city(FakeBackend(with_summary))["planned"], 1)
+        be = FakeBackend(with_summary)
+        r = self.run_city(be)              # it passes today's checks: marked current, not asked again
+        self.assertEqual((r["planned"], r["versionWaiting"], len(be.messages)), (0, 0, 0))
+        rec = ls.load_store(self.cache, "nyc")["1 TEST ST"]
+        self.assertEqual((rec["promptVersion"], rec["askedVersion"]), (ls.PROMPT_VERSION, "listing-facts-v1"))
+        ls.store_path(self.cache, "nyc").write_text(json.dumps(doc))
+        with mock.patch.object(ls, "REASK_VERSIONS", frozenset({"listing-facts-v1"})):   # a known-bad version
+            be = FakeBackend(with_summary)
+            r = self.run_city(be)
+        self.assertEqual((r["planned"], r["versionWaiting"], r["versionAsked"], len(be.messages)), (0, 1, 1, 1))
+        self.assertNotIn("askedVersion", ls.load_store(self.cache, "nyc")["1 TEST ST"])
 
     def test_backlog_newest_first_within_the_call_cap(self):
         r = self.run_city(FakeBackend(facts_from_text), batch=1, max_calls=2)
@@ -721,6 +732,180 @@ class Order(unittest.TestCase):
         out = self.run_main(FakeBackend(answer), "--run-calls", "20", "--max-calls", "20")
         self.assertEqual(len(calls), 3)
         self.assertRegex(out, r"alameda: backlog 3 waiting, 0 done, 3 left;.*stopped: usage limit")
+
+
+V13, V14 = "listing-facts-v13", "listing-facts-v14"
+
+
+class VersionChange(unittest.TestCase):
+    """A PROMPT_VERSION change: stored records are checked again by code; only failures, known-bad versions, new and
+    changed listings are asked, the version-driven ones after every new listing and within a per-run cap."""
+
+    TEXTS = {1: "Home 1 with a deck out back and a big lawn.",                       # nothing to state: no facts
+             2: "Home 2 is sold as-is. A deck out back, a lawn and a two-car garage.",  # as-is not covered: fails
+             3: "Home 3 with a two-car garage and a deck out back.",                  # only fact now fails: fails
+             4: "Home 4 with a two-car garage and a deck out back.",                  # passes, keeps its summary
+             5: "Home 5 with a two-car garage and a deck out back."}                  # a new listing: no record
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.cache = self.root / "store"
+        garage = [{"text": "Two-car garage", "kind": "feature"}]
+        self.records = {
+            1: {"facts": []},
+            2: {"facts": garage, "summary": "This home has a two-car garage."},
+            3: {"facts": [{"text": "Stunning two-car garage", "kind": "feature"}]},
+            4: {"facts": garage, "summary": "This home has a two-car garage."}}
+        self.write("nyc", [1, 2, 3, 4])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def row(self, i, city="nyc"):
+        return {"key": f"{i} {city.upper()} ST", "url": f"https://example.test/{city}/{i}", "address": f"{i} Test St",
+                "date": f"2026-12-0{i}", "price": 100000, "source": "Example", "description": self.TEXTS[i]}
+
+    def write(self, city, stored, listed=(1, 2, 3, 4, 5)):
+        """Listings ``listed`` (5 is a new listing with no record) and today's-style records (no safetyNet, made by
+        V13) for ``stored``."""
+        texts = self.TEXTS
+        (self.root / city).mkdir(exist_ok=True)
+        (self.root / city / "listings.json").write_text(json.dumps({"rows": [self.row(i, city) for i in listed]}))
+        ls.save_store(self.cache, city, {
+            f"{i} {city.upper()} ST": {"hash": ls.text_hash(texts[i]), **self.records[i], "model": "fake",
+                                       "promptVersion": V13, "at": "2026-12-05T00:00:00+00:00",
+                                       "date": f"2026-12-0{i}", "url": f"https://example.test/{city}/{i}",
+                                       "source": "Example"} for i in stored})
+
+    def run_city(self, be, **kw):
+        return ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None,
+                                 batch=1, **kw)
+
+    @staticmethod
+    def asked(be):
+        return [int(re.search(r"Home (\d)", r["text"]).group(1)) for m in be.messages for r in m["listings"]]
+
+    def test_todays_store_under_todays_version_is_left_exactly_as_it_is(self):
+        before = ls.store_path(self.cache, "nyc").read_text()
+        dry = self.run_city(None, dry_run=True)
+        be = FakeBackend(facts_from_text)
+        r = self.run_city(be, max_calls=0)          # no call: only what it would plan, and what it writes
+        self.assertEqual(ls.store_path(self.cache, "nyc").read_text(), before)
+        self.assertEqual((dry["planned"], dry["versionWaiting"], r["planned"], r["versionWaiting"]), (1, 0, 1, 0))
+        self.assertEqual(r["recheck"], {"rechecked": 0, "passed": 0, "failed": 0, "knownBad": 0, "why": {}})
+        self.assertEqual([listing_key for listing_key in ls.load_store(self.cache, "nyc")],
+                         ["1 NYC ST", "2 NYC ST", "3 NYC ST", "4 NYC ST"])
+
+    def test_a_bump_asks_only_the_records_failing_the_code_checks_after_the_new_listing(self):
+        be = FakeBackend(facts_from_text)
+        with mock.patch.object(ls, "PROMPT_VERSION", V14):
+            r = self.run_city(be)
+            self.assertEqual(self.asked(be)[:3], [5, 3, 2])      # the new listing first, then the failures, newest first
+            self.assertEqual(r["recheck"], {"rechecked": 4, "passed": 2, "failed": 2, "knownBad": 0,
+                                            "why": {"missed term": 1, "no fact passes": 1}})
+            self.assertEqual((r["planned"], r["versionWaiting"], r["versionAsked"], r["versionLeft"]), (1, 2, 2, 0))
+            store = ls.load_store(self.cache, "nyc")
+            for i in (1, 4):          # passed by code: current under V14, no call, facts and summary kept
+                rec = store[f"{i} NYC ST"]
+                self.assertEqual((rec["promptVersion"], rec["askedVersion"], rec["checkedAt"]),
+                                 (V14, V13, NOW.isoformat(timespec="seconds")))
+                self.assertEqual(rec["facts"], self.records[i]["facts"])
+            self.assertEqual(store["4 NYC ST"]["summary"], "This home has a two-car garage.")
+            for i in (2, 3, 5):       # asked under V14
+                self.assertEqual((store[f"{i} NYC ST"]["promptVersion"], store[f"{i} NYC ST"].get("askedVersion")),
+                                 (V14, None))
+            be2 = FakeBackend(facts_from_text)
+            r = self.run_city(be2)    # nothing left: no call, no re-check
+            self.assertEqual((len(be2.messages), r["recheck"]["rechecked"], r["versionWaiting"]), (0, 0, 0))
+
+    def test_the_per_run_cap_holds_and_the_rest_is_asked_next_run(self):
+        with mock.patch.object(ls, "PROMPT_VERSION", V14):
+            be = FakeBackend(facts_from_text)
+            r = self.run_city(be, version_reasks=1)
+            self.assertEqual(self.asked(be), [5, 3])            # the new listing is never held back by the cap
+            self.assertEqual((r["versionWaiting"], r["versionAsked"], r["versionLeft"]), (2, 1, 1))
+            be = FakeBackend(facts_from_text)
+            r = self.run_city(be, version_reasks=1)
+            self.assertEqual(self.asked(be)[:1], [2])                 # (then its safety-net re-ask)
+            self.assertEqual((r["versionWaiting"], r["versionAsked"], r["versionLeft"]), (1, 1, 0))
+            be = FakeBackend(facts_from_text)
+            self.assertEqual(self.run_city(be, version_reasks=0)["versionLeft"], 0)
+
+    def test_a_known_bad_version_or_a_full_reask_asks_every_record_again(self):
+        for setting in (frozenset({V13}), ls.ALL_OLDER):
+            self.write("nyc", [1, 2, 3, 4])
+            with mock.patch.object(ls, "PROMPT_VERSION", V14), mock.patch.object(ls, "REASK_VERSIONS", setting):
+                be = FakeBackend(facts_from_text)
+                r = self.run_city(be)
+                self.assertEqual(list(dict.fromkeys(self.asked(be))), [5, 4, 3, 2, 1])
+                self.assertEqual((r["recheck"]["knownBad"], r["recheck"]["rechecked"], r["versionAsked"]), (4, 0, 4))
+        # a record carried to V14 by code, and later found to come from a bad version, is asked again too
+        self.write("nyc", [4])
+        with mock.patch.object(ls, "PROMPT_VERSION", V14):
+            self.run_city(FakeBackend(facts_from_text), keys={"4 NYC ST"})
+            self.assertEqual(ls.load_store(self.cache, "nyc")["4 NYC ST"]["askedVersion"], V13)
+            with mock.patch.object(ls, "REASK_VERSIONS", frozenset({V13})):
+                be = FakeBackend(facts_from_text)
+                self.run_city(be, keys={"4 NYC ST"})
+                self.assertEqual(self.asked(be), [4])
+
+    def test_new_listings_everywhere_come_before_any_version_asks_philadelphia_first(self):
+        for city in ("philadelphia", "nyc"):
+            self.write(city, [3, 4], listed=(3, 4, 5) if city == "nyc" else (3, 4))
+        be = FakeBackend(facts_from_text)
+        out = io.StringIO()
+        with mock.patch.object(ls, "PROMPT_VERSION", V14), contextlib.redirect_stdout(out):
+            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--batch", "1",
+                     "--version-reasks", "1"], make_backend=lambda **kw: be)
+        asked = [(re.search(r"Home (\d)", m["listings"][0]["text"]).group(1)) for m in be.messages]
+        self.assertEqual(asked, ["5", "3"])          # nyc's new listing, then Philadelphia's failing record (the cap: 1)
+        store = ls.load_store(self.cache, "philadelphia")
+        self.assertEqual(store["3 PHILADELPHIA ST"].get("askedVersion"), None)   # asked
+        self.assertEqual(ls.load_store(self.cache, "nyc")["3 NYC ST"]["promptVersion"], V13)  # waits for the next run
+        self.assertIn("nyc: backlog 1 waiting, 1 done, 0 left", out.getvalue())
+        self.assertIn("1 to ask again, 0 asked, 1 left", out.getvalue())
+        self.assertRegex(out.getvalue(), r"\[summary\] nyc - recheck OK - rechecked=2 passed=1 queued=1 asked=0 left=1")
+
+    def test_a_record_passed_by_code_is_current_on_its_card(self):
+        from engine import listing_cards as lc
+        card = {"date": "2026-12-01", "url": "https://example.test/nyc/1", "source": "Example"}
+        ctx = lambda: {"today": "2026-12-07", "removals": set(), "summaryStore": True,
+                       "summaries": ls.load_store(self.cache, "nyc")}
+        self.assertEqual(lc.summary_none(card, self.row(1), ctx()), "empty")     # today: read, nothing kept
+        with mock.patch.object(ls, "PROMPT_VERSION", V14):
+            self.assertEqual(lc.summary_none(card, self.row(1), ctx()), "pending")
+            self.run_city(FakeBackend(facts_from_text), max_calls=0)
+            self.assertEqual(lc.summary_none(card, self.row(1), ctx()), "empty")  # read, nothing kept: not old or pending
+            self.assertEqual(ls.card_summary_for(ls.load_store(self.cache, "nyc"), self.row(4)),
+                             "This home has a two-car garage.")
+
+    def test_nothing_in_the_store_gains_description_text(self):
+        with mock.patch.object(ls, "PROMPT_VERSION", V14):
+            self.run_city(FakeBackend(facts_from_text))
+        raw = ls.store_path(self.cache, "nyc").read_text()
+        for words in ("deck out back", "big lawn", "is sold", '"quote"', '"description"', '"text": "Home'):
+            self.assertNotIn(words, raw)
+        names = set(ls.MUST_TERMS) | {"living_area"}
+        for rec in json.loads(raw)["results"].values():
+            self.assertTrue(set(rec) <= {"hash", "facts", "summary", "summaryFrom", "rewriteVersion", "model",
+                                         "promptVersion", "askedVersion", "checkedAt", "at", "date", "url", "source",
+                                         "safetyNet", "fullText", "fullHash"})
+            net = rec.get("safetyNet") or {}
+            self.assertTrue(set(net.get("covered", [])) | set(net.get("missed", [])) <= names)
+        self.assertEqual(json.loads(raw)["results"]["2 NYC ST"]["safetyNet"], {"covered": ["as_is"], "missed": []})
+
+    def test_stored_facts_that_passed_their_checks_pass_the_code_recheck(self):
+        items = [item("Sold as-is", "Sold strictly as-is", "issue"), item("New roof 2023", "New roof installed in 2023", "update"),
+                 item("Tenant in place, lease to June 2027", "lease runs to June 2027", "terms"),
+                 item("Two-car garage", "Two-car garage"), item("HOA $210 a month", "HOA fee of $210 per month", "terms"),
+                 item("Rent $1,450 a month", "paying $1,450 a month", "terms")]
+        kept, _, _ = ls.check_facts(items, TEXT)
+        self.assertGreaterEqual(len(kept), 4)
+        for f in kept:
+            self.assertIsNone(ls.recheck_fact(f, TEXT), f)
+        self.assertEqual(ls.recheck_fact({"text": "Stunning garage", "kind": "feature"}, TEXT), "opinion or people")
+        self.assertEqual(ls.recheck_fact({"text": "New roof 2019", "kind": "update"}, TEXT), "number not in quote")
 
 
 class Command(unittest.TestCase):

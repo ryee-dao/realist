@@ -2,12 +2,16 @@
 Hand-made errors only; no network."""
 import io
 import json
+import os
 import socket
+import sys
 import subprocess
 import tempfile
 import unittest
 import urllib.error
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from engine import runlog
 from engine.listing_analysis import BackendUnavailable, UsageLimit
@@ -159,6 +163,52 @@ class LineTests(unittest.TestCase):
         log.detail("summary", "OK", place="nyc", stage="batch", asked=3)
         self.assertEqual(out.getvalue(), "[summary] nyc - batch OK - asked=3\n")
         self.assertEqual(log.report(), {})                # a detail line is never counted
+
+    def test_a_missing_module_is_named_and_nothing_else_of_the_message(self):
+        log, out = fresh()
+        try:
+            import a_module_that_is_not_installed_here  # noqa: F401
+        except ModuleNotFoundError as exc:
+            missing = exc
+        log.event("harvest.sold", "FAILED", "internal", type(missing).__name__, "nyc", stage="place", error=missing)
+        log.event("harvest.sold", "FAILED", "internal", "ImportError", "chicago", stage="place",
+                  error=ImportError("cannot import name 'x'", name="patchright.sync_api"))
+        log.event("harvest.sold", "FAILED", "internal", "ImportError", "philadelphia", stage="place",
+                  error=ImportError(f"{URL} {ADDRESS}", name=f"{ADDRESS} {URL}"))   # not an identifier: left out
+        log.event("backfill", stage="page", place="nyc", error=OSError(28, f"No space left for {URL}"))
+        log.flush()
+        self.assertEqual(out.getvalue().splitlines(), [
+            "[harvest.sold] nyc - place FAILED internal/ModuleNotFoundError module=a_module_that_is_not_installed_here",
+            "[harvest.sold] chicago - place FAILED internal/ImportError module=patchright.sync_api",
+            "[harvest.sold] philadelphia - place FAILED internal/ImportError",
+            "[backfill] nyc - page FAILED server/no_answer errno=ENOSPC"])
+        self.assertEqual(runlog.facts(KeyError("listPrice")), {})            # a key can come from a page: never
+        self.assertEqual(runlog.facts(http(404)), {})                         # the reason already says it
+        self.assertEqual(runlog.facts("No module named 'patchright'"), {})    # stored text: nothing
+        self.assertEqual(runlog.facts(ImportError("x", name="a" * 61)), {})
+
+    def test_unit_tests_print_no_job_lines_unless_a_test_captures_them(self):
+        # in CI a test's fixture lines ("[harvest.sale] ... REFUSED", "::error::...") would read as real events
+        own, captured = io.StringIO(), io.StringIO()
+        with patch.object(runlog, "QUIET", True), patch.object(sys, "__stdout__", own), patch.object(sys, "stdout", own):
+            log = runlog.RunLog(env={"GITHUB_ACTIONS": "true"})
+            log.event("harvest.sale", "SKIPPED", "refused", "cooling_down", "nyc", "onekey", "status", warn=True)
+            log.flush()
+            runlog.say("::error::a guard's finding")
+            self.assertEqual(own.getvalue(), "")
+            with redirect_stdout(captured):   # a test that captures them gets them
+                log.event("harvest.sale", "SKIPPED", "refused", "cooling_down", "nyc", "onekey", "status", warn=True)
+                log.flush()
+                runlog.say("::error::a guard's finding")
+        self.assertEqual(captured.getvalue().splitlines(), [
+            "::warning::[harvest.sale] nyc onekey status SKIPPED refused/cooling_down",
+            "::error::a guard's finding"])
+        with patch.object(runlog, "QUIET", False), redirect_stdout(captured):
+            self.assertFalse(runlog.muted())
+        with patch.dict(os.environ, {runlog.QUIET_ENV: "0"}):
+            self.assertFalse(runlog._unit_test_run())
+        with patch.dict(os.environ, {runlog.QUIET_ENV: "1"}):
+            self.assertTrue(runlog._unit_test_run())
 
     def test_text_is_the_same_shape_and_not_counted(self):
         log, out = fresh()

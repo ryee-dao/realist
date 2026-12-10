@@ -53,6 +53,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import runlog
+
 KINDS = ("for_sale", "sold", "rent")
 KIND_WORDS = {"for_sale": "for sale", "sold": "sold", "rent": "rentals"}
 STATUSES = ("up", "down", "paused")
@@ -343,7 +345,7 @@ def down(target, kinds=None, fetch=_fetch, any_down=False):
     try:
         doc = fetch(target) if str(target).startswith(("https://", "http://")) else json.loads(Path(target).read_text())
     except (OSError, ValueError) as exc:
-        print(f"::warning::Listing source status not readable ({type(exc).__name__}); nothing checked")
+        runlog.say(f"::warning::Listing source status not readable ({type(exc).__name__}); nothing checked")
         return 0
     lines = down_lines(doc, kinds)
     failing = 0

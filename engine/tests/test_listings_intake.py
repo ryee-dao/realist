@@ -125,6 +125,15 @@ class ListingsIntakeTest(unittest.TestCase):
         self.assertEqual(self.doc["skipped"], {"date": 12, "price": 1})
         later = li.publisher_status("philadelphia", LISTINGS, STATE, datetime(2026, 11, 26, tzinfo=timezone.utc))
         self.assertNotEqual({e["provider"]: e for e in later}["everyhome"]["state"], "refused")
+        # a light read's failure (lightAt, no new lastAttemptAt) shows; a clean light read is not a full read
+        light = json.loads(json.dumps(STATE))
+        light["publishers"]["weichert"].update(lightAt="2026-11-24T11:00:00+00:00", failures=1, lightFailures=1,
+                                               lastError="Missing Weichert residences")
+        p = {e["provider"]: e for e in li.publisher_status("philadelphia", LISTINGS, light, NOW)}
+        self.assertEqual(p["weichert"]["state"], "failed")
+        light["publishers"]["weichert"].update(failures=0, lastError=None)
+        p = {e["provider"]: e for e in li.publisher_status("philadelphia", LISTINGS, light, NOW)}
+        self.assertEqual((p["weichert"]["state"], p["weichert"]["readAt"]), ("ok", "2026-11-23T10:00:00+00:00"))
 
     def test_nothing_forbidden(self):
         text = json.dumps(self.doc)

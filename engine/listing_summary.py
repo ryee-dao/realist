@@ -43,10 +43,19 @@ covered is logged. Descriptions shorter than MIN_TEXT_CHARS ("Coming Soon") are 
 Store: ``<cache-dir>/summaries/<city>.json`` (default ``<output>/analysis``; in CI ``store/listing-analysis``, on the
 ``data`` branch next to the photo tags). Per listing key: a hash of the description, the fact list
 [{text, kind}], the card summary when it passed (``"summaryFrom": "facts"`` when the second pass wrote it, and
-``rewriteVersion`` once that pass tried), model, prompt version and dates. A listing is asked once, and again
-only when its description or PROMPT_VERSION changes. A listing whose facts were all dropped keeps an empty list. The description
-itself and the quotes are never written there. Records are dropped KEEP_DAYS after the list date (the merged
-listings keep a home as long).
+``rewriteVersion`` once that pass tried), model, prompt version and dates, and the safety net's outcome as term
+names only (``safetyNet``: {covered, missed}). A listing is asked once, and again only when its description changes.
+A listing whose facts were all dropped keeps an empty list. The description itself and the quotes are never written
+there. Records are dropped KEEP_DAYS after the list date (the merged listings keep a home as long).
+
+A PROMPT_VERSION change (``recheck``, REASK_VERSIONS): a record an older version made is not asked again just for
+that. While the harvest still holds its description, code checks it again (no AI call): each fact through today's
+fact checks without its quote (``recheck_fact``; a fact that now fails is dropped, and a record left with none of its
+facts fails), the summary through today's summary checks, and the safety net (a must-not-miss term no fact covers:
+by the stored term names, else near the facts' own words). A record that passes is current (``promptVersion`` the new
+version, ``askedVersion`` the one that asked, ``checkedAt``). A record that fails, or was asked by a version listed in
+REASK_VERSIONS, is asked again: after every new and changed listing of every place, Philadelphia first, at most
+VERSION_REASK_MAX a run.
 
 A run is capped by ``--limit`` (listings), ``--max-calls`` (per place), ``--run-calls`` (all places together) and
 ``--max-minutes`` (no new call after that); a usage limit or an unavailable CLI stops it cleanly, keeps what it
@@ -81,9 +90,27 @@ from . import ai_answers, ai_health, runlog
 
 MODEL = "sonnet"                 # Claude Code model alias; --model to change it. Chosen over Haiku in a blind 100-listing
                                  # comparison (fewer missed important facts, same invention rate)
-PROMPT_VERSION = "listing-facts-v13"  # v2 card summary, v3 tighter, v4 importance bar, v5/v6 no repeats, v7 a summary for every listing, v8/v9 hand-check fixes, v10-v13 accuracy (possibilities, added words, amounts, one listing at a time), named material items, no equipment, amenities or room placement, rejected facts asked again. Older records are asked again
+PROMPT_VERSION = "listing-facts-v13"  # what new asks use. v2 card summary, v3 tighter, v4 importance bar, v5/v6 no repeats, v7 a summary for every listing, v8/v9 hand-check fixes, v10-v13 accuracy (possibilities, added words, amounts, one listing at a time), named material items, no equipment, amenities or room placement, rejected facts asked again
+# What changing PROMPT_VERSION does to the records an earlier version made: the author's choice, one line below.
+#   REASK_VERSIONS = frozenset()               (default) no record is asked again just for its version. Each one is
+#                                               checked again by code (``recheck``: today's fact, summary and safety-net
+#                                               checks, against the description the harvest still holds; no AI call).
+#                                               One that passes is marked current (``promptVersion`` becomes this
+#                                               version; ``askedVersion`` keeps the one that asked). One that fails is
+#                                               asked again.
+#   REASK_VERSIONS = {"listing-facts-v12"}     records ASKED by these versions (known bad) are asked again, whatever
+#                                               the checks say (also after a code re-check marked them current).
+#   REASK_VERSIONS = ALL_OLDER                 every record an older version asked is asked again (a full re-ask).
+# Whatever the choice, asks a version change causes are spread out: at most VERSION_REASK_MAX listings a run, all places
+# together (``--version-reasks``), only after every new and changed listing of every place, Philadelphia first, newest
+# first. The rest waits for the next run. New listings and changed descriptions are always asked as before.
+ALL_OLDER = "all older versions"
+REASK_VERSIONS = frozenset()
+VERSION_REASK_MAX = 20           # listings asked again a run because of a version change, all places together (about
+                                 # 2 to 3 calls; the job runs about hourly, so a full re-ask of ~3,400 takes about a week)
 REWRITE_VERSION = "fact-sentences-v1"   # the second pass (``rewrite``) for a listing whose own summary failed: a record
-                                 # it has not tried (or an older version tried) is asked; PROMPT_VERSION records stay
+                                 # it has not tried (or an older version tried) is asked, from its stored facts only (no
+                                 # description is sent, and records with a summary are left alone)
 BATCH = 20                       # listings per `claude -p` call
 SPLIT_DEPTH = 2                  # a failed or incomplete call is split in two this many times, then asked one by one
 MAX_CALLS = 20                   # default calls per place and run (splits and re-asks included)
@@ -1340,24 +1367,172 @@ def card_summary_for(results, home):
     return r["summary"] if r and isinstance(r.get("summary"), str) and r["summary"] else None
 
 
-def pending(homes, results):
-    """[(home, text)] with a description worth a call and no stored record for it (or one made by an older prompt
-    version), newest list date first."""
-    todo = [(h, description_of(h)) for h in homes if len(description_of(h)) >= MIN_TEXT_CHARS]
-    todo = [(h, t) for h, t in todo if _needs_call(results, h)]
+def _newest_first(todo):
     todo.sort(key=lambda x: (str(x[0].get("date") or ""), listing_key(x[0])), reverse=True)
     return todo
 
 
-def _needs_call(results, home):
-    """True when the home's text has no current record, or one made by an older prompt version from text the home
-    still holds. A full-text record (``fullText``) is never redone from a mere blurb, whatever its prompt version."""
-    r = _current(results, home)
-    if r is None:
-        return True
-    if r.get("promptVersion") == PROMPT_VERSION:
+def pending(homes, results):
+    """[(home, text)] with a description worth a call and no stored record for it (a new listing, or its description
+    changed), newest list date first. Records an older PROMPT_VERSION made are not here: ``recheck`` decides those."""
+    return _newest_first([(h, description_of(h)) for h in homes
+                          if len(description_of(h)) >= MIN_TEXT_CHARS and _current(results, h) is None])
+
+
+def _known_bad(version):
+    """True when records asked by ``version`` must be asked again (REASK_VERSIONS)."""
+    if version == PROMPT_VERSION:
         return False
-    return not (r.get("fullText") and not own_text(home))
+    return REASK_VERSIONS == ALL_OLDER or (not isinstance(REASK_VERSIONS, str) and version in REASK_VERSIONS)
+
+
+def asked_version(record):
+    """The prompt version that asked for the record's facts (``askedVersion`` once a code re-check carried the record
+    to a newer version, else ``promptVersion``)."""
+    return record.get("askedVersion") or record.get("promptVersion")
+
+
+def _source_text(record, home):
+    """The description the record was made from, as the harvest holds it now, or None when it holds only a blurb
+    beside a full-text record (``_current``)."""
+    text = description_of(home)
+    if text and record.get("hash") == text_hash(text):
+        return text
+    own = own_text(home) if record.get("fullText") else ""
+    return own if own and text_hash(own) == record.get("fullHash") else None
+
+
+def recheck_fact(fact, text, known=frozenset()):
+    """The reason a STORED fact ({text, kind}) fails today's fact checks against the description it came from, or
+    None when it passes. The same checks as ``check_fact`` but for the ones that need the model's quote (never
+    stored): the numbers, restricting words and zoning words are looked for in the whole description instead of
+    around the quote, which can only pass more, never less, than the original check."""
+    t = re.sub(r"\s+", " ", str((fact or {}).get("text") or "")).strip() if isinstance(fact, dict) else ""
+    kind = fact.get("kind") if isinstance(fact, dict) else None
+    if not t or kind not in KINDS:
+        return "malformed"
+    if len(t) > FACT_CHARS or len(t.split()) > FACT_WORDS:
+        return "too long"
+    hay = _norm(text)
+    if not _fact_numbers(t) <= _numbers(text) | _spelled(text) | _numbers(hay) | set(known) | {"1"}:
+        return "number not in quote"
+    if _claims_missing(t, text):
+        return "claim not in description"
+    if _zoning_unsupported(t, hay):
+        return "jargon"
+    if _strong_unsupported(t, hay + " " + " ".join(_bigrams_with_strong(t, text))):
+        return "strengthening word not in text"
+    if _possibility(t, text, []):
+        return "possibility stated as fact"
+    if _money_mismatch(t, text):
+        return "amount tied to another thing"
+    if copy_run(t, text):
+        return "copied words"
+    if _OPINION.search(t) or _SELLER.search(t) or re.search(r"\b(?:previous |current |prior )?owners?\b(?![- ]occup)", t, re.I):
+        return "opinion or people"
+    if _CONTACT.search(t) or not _publishable(t, sensitive=False):
+        return "contact or call to action"
+    if is_trivia(t, kind):
+        return "trivia or vague"
+    if jargon(t):
+        return "jargon"
+    return None
+
+
+_ROUGH_STOP = _SAME_STOP | {"sold", "sale", "unit", "units", "home", "house", "building", "property"}
+
+
+def _rough_spans(facts, text, pad=20):
+    """Where in ``_norm(text)`` the facts seem to speak (their content words and numbers, give or take ``pad``
+    characters): the safety net's stand-in for quote places, which are never stored."""
+    hay, out = _norm(text), []
+    for f in facts or []:
+        words = [w for w in _words(f.get("text")) if (w.isdigit() and len(w) >= 2)
+                 or (len(w) >= 4 and w not in _ROUGH_STOP)]
+        for w in words:
+            stem = w if w.isdigit() else w[:5]
+            for m in re.finditer(r"\b" + re.escape(stem) + (r"\b" if w.isdigit() else r"[a-z']*"), hay):
+                out.append((max(0, m.start() - pad), m.end() + pad))
+    return out
+
+
+def _uncovered_terms(record, facts, text, home, facts_changed=False):
+    """The must-not-miss terms (MUST_TERMS, floor area) of ``text`` that no stored fact covers, as names. A term the
+    record's ``safetyNet`` says was covered, or was accepted as missed after the re-ask, counts as covered unless
+    code dropped facts; any other term is looked for near the facts' own words (``_rough_spans``) and in the facts."""
+    names = {n for n, _ in missed_terms(text, _rough_spans(facts, text), home)}
+    fact_text = _norm(" ".join(str(f.get("text") or "") for f in facts or []))
+    names = {n for n in names if not (n in MUST_TERMS and MUST_TERMS[n].search(fact_text))}
+    net = record.get("safetyNet") if isinstance(record.get("safetyNet"), dict) else None
+    if net and not facts_changed:
+        names -= set(net.get("covered") or []) | set(net.get("missed") or [])
+    return names
+
+
+def recheck_record(record, text, home):
+    """(passes, the facts it keeps, the reason it fails) for a stored record against today's code checks and the
+    description ``text`` it was made from (no AI call): every stored fact through ``recheck_fact`` (failing ones are
+    dropped; a record left with none of its facts fails), the stored summary through the summary checks (the second
+    pass's ones for a summary written from facts) against the kept facts, and the safety net (a must-not-miss term
+    no kept fact covers fails)."""
+    facts = record.get("facts") if isinstance(record.get("facts"), list) else []
+    known = _known_numbers(home)
+    kept = [{"text": re.sub(r"\s+", " ", f["text"]).strip(), "kind": f["kind"]} for f in facts
+            if recheck_fact(f, text, known) is None]
+    if facts and not kept:
+        return False, kept, "no fact passes"
+    summary = record.get("summary")
+    if isinstance(summary, str) and summary:
+        ok = (check_rewrite_detail(summary, kept, home, text) if record.get("summaryFrom") == "facts"
+              else check_summary_detail(summary, text, home, kept))[0]
+        if not ok:
+            return False, kept, "summary fails"
+    if _uncovered_terms(record, kept, text, home, facts_changed=len(kept) != len(facts)):
+        return False, kept, "missed term"
+    return True, kept, None
+
+
+def recheck(homes, results, now=None, apply=True):
+    """What a PROMPT_VERSION change leaves to do, with no AI call: ({counts}, [(home, text)] to ask again, newest
+    first). A current record asked by an older version is asked again when its version is known bad (REASK_VERSIONS);
+    otherwise, if no code re-check has carried it to this version yet, ``recheck_record`` checks it against the
+    description the harvest holds now. One that passes is marked current (``apply``): ``promptVersion`` becomes
+    PROMPT_VERSION, ``askedVersion`` keeps the version that asked, ``checkedAt`` the time, and facts today's checks drop
+    are dropped. One that fails is asked again (the queue). A full-text record is never redone from a mere blurb, as
+    before. Counts: rechecked, passed, failed (with ``why``), knownBad."""
+    counts = {"rechecked": 0, "passed": 0, "failed": 0, "knownBad": 0, "why": {}}
+    queue = []
+    stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    for h in homes:
+        text = description_of(h)
+        if len(text) < MIN_TEXT_CHARS:
+            continue
+        r = _current(results, h)
+        if r is None or asked_version(r) == PROMPT_VERSION:
+            continue
+        source = _source_text(r, h)
+        if source is None:
+            continue                       # a full-text record and only a blurb now: never redone from the blurb
+        if _known_bad(asked_version(r)):
+            counts["knownBad"] += 1
+            queue.append((h, text))
+            continue
+        if r.get("promptVersion") == PROMPT_VERSION:
+            continue                       # already carried to this version by a code re-check
+        counts["rechecked"] += 1
+        ok, kept, why = recheck_record(r, source, h)
+        if not ok:
+            counts["failed"] += 1
+            counts["why"][why] = counts["why"].get(why, 0) + 1
+            queue.append((h, text))
+            continue
+        counts["passed"] += 1
+        if apply:
+            r["askedVersion"] = asked_version(r)
+            r["promptVersion"], r["checkedAt"] = PROMPT_VERSION, stamp
+            if len(kept) != len(r.get("facts") or []):
+                r["facts"] = kept
+    return counts, _newest_first(queue)
 
 
 def rewrite_pending(homes, results):
@@ -1503,7 +1678,7 @@ class CityRun:
 
     def __init__(self, root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
                  listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
-                 rewrite_only=False, shared=None):
+                 rewrite_only=False, shared=None, version_left=None):
         root, now = Path(root), now or datetime.now(timezone.utc)
         self.city, self.backend, self.batch, self.dry_run, self.log, self.keys = city, backend, batch, dry_run, log, keys
         self.reask_max, self.max_calls = reask_max, max_calls
@@ -1530,21 +1705,33 @@ class CityRun:
         self.changed = bool(withheld) | bool(prune(results, now.date()))
         todo = pending(homes, results)
         report["waiting"] = len(todo)
+        # records an older PROMPT_VERSION made: checked again by code (marked current when they pass, in memory on a
+        # dry run), and those that fail or were asked by a known-bad version queued behind the new and changed ones
+        recount, vtodo = recheck(homes, results, now)
+        self.changed |= recount["passed"] > 0
+        report["recheck"], report["versionWaiting"], report["versionAsked"] = recount, len(vtodo), 0
         if keys is not None:
             todo = [x for x in todo if listing_key(x[0]) in keys]
+            vtodo = [x for x in vtodo if listing_key(x[0]) in keys]
         if limit is not None:
-            todo = todo[:limit]
+            todo, vtodo = todo[:limit], vtodo[:max(0, limit - len(todo))]
         if rewrite_only:
-            todo = []
+            todo, vtodo = [], []
         self.todo, self.pos, self.turn = todo, 0, "rewrite"    # the first unit is a batch of the backlog
+        self.vtodo, self.vpos = vtodo, 0
+        # the run's cap on version asks ({"left": listings}, shared by every place), and whether this place may use
+        # it now (``schedule`` opens it only once no place has new or changed listings waiting)
+        self.version_left = version_left if version_left is not None else {"left": VERSION_REASK_MAX}
+        self.version_open = True
         self.tried = set()       # listings the second pass answered or failed this run (never asked twice in one run)
         report["planned"] = len(todo)
+        report["versionPlanned"] = min(len(vtodo), self.version_left["left"])
         ledger = self.cache_dir / "usage-ledger.jsonl"
         self.asker = Asker(backend, max_calls, None if dry_run else ledger, now, log, shared=shared)
         report["asker"] = self.asker
         if dry_run:
             report["rewritePlanned"] = len(self.redo())
-        elif todo or self.redo():
+        elif todo or vtodo or self.redo():
             mode, why = decide_mode(ledger_read(ledger, now), now)
             if mode == "stop":
                 report["stopped"] = why
@@ -1557,9 +1744,14 @@ class CityRun:
         out = [x for x in rewrite_pending(self.homes, self.results) if listing_key(x[0]) not in self.tried]
         return [x for x in out if listing_key(x[0]) in self.keys] if self.keys is not None else out
 
+    def version_waiting(self):
+        """True while this place may ask a listing of its version queue now (``version_open``, within the run's cap)."""
+        return self.version_open and self.vpos < len(self.vtodo) and self.version_left["left"] > 0
+
     def waiting(self):
         """True while this place has listings to ask or summaries to write again (whatever the budget says)."""
-        return not self.dry_run and self.report["stopped"] is None and (self.pos < len(self.todo) or bool(self.redo()))
+        return not self.dry_run and self.report["stopped"] is None and (
+            self.pos < len(self.todo) or self.version_waiting() or bool(self.redo()))
 
     def can_call(self, deadline=None):
         """True when this place has work and may start a unit now; otherwise notes why it stopped, when it did."""
@@ -1578,7 +1770,7 @@ class CityRun:
         when a usage limit or an unavailable CLI stopped it (the whole run should stop)."""
         runlog.set_place(self.city)   # the Asker's failed-call lines carry no place of their own
         redo = self.redo()
-        backlog = self.pos < len(self.todo)
+        backlog = self.pos < len(self.todo) or self.version_waiting()
         if backlog and (not redo or self.turn == "rewrite"):
             self.turn = "summary"
             return self._summarise()
@@ -1594,8 +1786,14 @@ class CityRun:
 
     def _summarise(self):
         city, report, results = self.city, self.report, self.results
-        group = self.todo[self.pos:self.pos + self.batch]
-        self.pos += len(group)
+        is_version = self.pos >= len(self.todo)     # new and changed listings first, then the version queue
+        if is_version:
+            group = self.vtodo[self.vpos:self.vpos + min(self.batch, self.version_left["left"])]
+            self.vpos += len(group)
+            self.version_left["left"] -= len(group)
+        else:
+            group = self.todo[self.pos:self.pos + self.batch]
+            self.pos += len(group)
         try:
             got = summarise(group, self.asker, self.reask_max - report["reasked"], self.log)
         except (UsageLimit, BackendUnavailable) as exc:
@@ -1606,12 +1804,18 @@ class CityRun:
                 report["unanswered"] += 1   # not stored: asked again next run
                 continue
             own = own_text(home)
+            # the safety net's outcome as term NAMES only (never the words): a later code re-check (``recheck``)
+            # then knows which terms the facts covered and which the re-ask left uncovered
+            missed = sorted({n for n, _ in entry["missed"]})
+            present = {n for n, _ in missed_terms(text, [], home)}
             results[listing_key(home)] = {"hash": text_hash(text), "facts": entry["facts"],
                                           **({"fullText": True, "fullHash": text_hash(own)} if own else {}),
                                           **({"summary": entry["summary"]} if entry["summary"] else {}),
                                           "model": self.backend.model,
                                           "promptVersion": PROMPT_VERSION, "at": self.now.isoformat(timespec="seconds"),
+                                          "safetyNet": {"covered": sorted(present - set(missed)), "missed": missed},
                                           "date": home.get("date"), "url": home.get("url"), "source": home.get("source")}
+            report["versionAsked"] += is_version
             report["summarised"] += 1
             report["empty"] += not entry["facts"]
             report["kept"] += len(entry["facts"])
@@ -1672,6 +1876,14 @@ class CityRun:
         if self.changed and not self.dry_run:
             save_store(self.cache_dir, self.city, self.results)
         self.report["left"] = len(pending(self.homes, self.results))
+        rc = self.report["recheck"]
+        self.report["versionLeft"] = len(recheck(self.homes, self.results, self.now, apply=False)[1])
+        if not self.dry_run and (rc["rechecked"] or rc["knownBad"] or self.report["versionWaiting"]):
+            # a prompt version change: how many records code checked again, passed (now current), queued for asking
+            # again (failed the checks or asked by a known-bad version), asked this run and still waiting
+            runlog.event("summary", "OK", place=self.city, stage="recheck", rechecked=rc["rechecked"],
+                         passed=rc["passed"], queued=self.report["versionWaiting"], asked=self.report["versionAsked"],
+                         left=self.report["versionLeft"])
         texts = [description_of(h) for h in self.homes if description_of(h)]
         self.report["lengths"] = length_counts(texts)
         # listings read with no fact kept: are their descriptions snippets?
@@ -1683,7 +1895,7 @@ class CityRun:
 
 def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
                    listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
-                   deadline=None, rewrite_only=False):
+                   deadline=None, rewrite_only=False, version_reasks=VERSION_REASK_MAX):
     """Ask for the fact lists ``city`` still needs. Returns a report; unless ``dry_run`` the store is updated after
     every batch. ``keys`` limits the run to those listing keys. The report's ``items`` carry each asked listing's key,
     kept and dropped facts and safety-net results for review; never written anywhere by this module. ``deadline``
@@ -1691,10 +1903,12 @@ def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS,
     place's backlog (listings with a description and no current fact list) before and after the run. The second pass
     (``rewrite``) writes sentence summaries from the facts of listings whose own summary failed, taking turns with
     the backlog's batches (``rewrite_only``: that pass alone); its counts are ``rewritePlanned``, ``rewritten`` and
-    ``rewriteFailed``."""
+    ``rewriteFailed``. Records an older PROMPT_VERSION made are checked again by code first (``recheck``; counts in
+    ``recheck``); those to ask again (``versionWaiting``) come after the new and changed listings, at most
+    ``version_reasks`` of them (``versionAsked``; ``versionLeft`` still waiting after the run)."""
     run = CityRun(root, city, backend=backend, limit=limit, max_calls=max_calls, batch=batch, cache_dir=cache_dir,
                   listings_root=listings_root, dry_run=dry_run, now=now, log=log, keys=keys, reask_max=reask_max,
-                  rewrite_only=rewrite_only)
+                  rewrite_only=rewrite_only, version_left={"left": version_reasks})
     while run.can_call(deadline) and run.step():
         pass
     return run.finish()
@@ -1710,22 +1924,27 @@ PRIORITY_PLACES = tuple(c for tier in PLACE_TIERS for c in tier)
 def schedule(runs, deadline=None):
     """Work ``runs`` (CityRun by place) within their budgets, tier by tier (PLACE_TIERS, then every other place): a
     tier gets calls only when the tiers before it have nothing waiting; within a tier each next unit goes to the place
-    that has made the fewest calls so far (ties in tier order).
+    that has made the fewest calls so far (ties in tier order). All of that twice: first without the version queues
+    (every place's new and changed listings and second pass), then with them (the listings a PROMPT_VERSION change asks
+    again, within the run's cap), so a version change never delays a new listing anywhere.
     A usage limit or an unavailable CLI stops every place. Returns the stop reason that ended the run, or None."""
     groups = [[c for c in tier if c in runs] for tier in PLACE_TIERS]
     groups.append([c for c in runs if c not in PRIORITY_PLACES])
-    for group in groups:
-        while True:
-            ready = [c for c in group if runs[c].can_call(deadline)]
-            if not ready:
-                break
-            city = min(ready, key=lambda c: (runs[c].asker.calls, group.index(c)))
-            if not runs[city].step():
-                why = runs[city].report["stopped"]
-                for other in runs.values():
-                    if other is not runs[city] and other.waiting():
-                        other.report["stopped"] = why
-                return why
+    for version_open in (False, True):
+        for run in runs.values():
+            run.version_open = version_open
+        for group in groups:
+            while True:
+                ready = [c for c in group if runs[c].can_call(deadline)]
+                if not ready:
+                    break
+                city = min(ready, key=lambda c: (runs[c].asker.calls, group.index(c)))
+                if not runs[city].step():
+                    why = runs[city].report["stopped"]
+                    for other in runs.values():
+                        if other is not runs[city] and other.waiting():
+                            other.report["stopped"] = why
+                    return why
     for run in runs.values():   # what the budget or the clock left waiting says so in its line
         run.can_call(deadline)
     return None
@@ -1743,6 +1962,9 @@ def main(argv=None, make_backend=SummaryCLI):
                         help="start no new call after this many minutes (default: no time limit)")
     parser.add_argument("--batch", type=int, default=BATCH, help=f"listings per call ({BATCH})")
     parser.add_argument("--reask-max", type=int, default=REASK_MAX, help=f"safety-net re-asks per place ({REASK_MAX})")
+    parser.add_argument("--version-reasks", type=int, default=VERSION_REASK_MAX,
+                        help="listings asked again this run because of a prompt version change, all places together "
+                             f"({VERSION_REASK_MAX}); new and changed listings always come first")
     parser.add_argument("--model", default=MODEL, help=f"Claude Code model alias or full name (default: {MODEL})")
     parser.add_argument("--output", type=Path, default=Path("web/public/data"))
     parser.add_argument("--listings", type=Path, help="where <city>/listings.json is, if not under --output")
@@ -1754,11 +1976,13 @@ def main(argv=None, make_backend=SummaryCLI):
     parser.add_argument("--dry-run", action="store_true", help="count what would be asked; call nothing, write nothing")
     args = parser.parse_args(argv)
     if ((args.limit is not None and args.limit < 0) or args.max_calls < 0 or args.reask_max < 0
-            or (args.run_calls is not None and args.run_calls < 0) or not 1 <= args.batch <= 100):
-        parser.error("--limit, --max-calls, --run-calls and --reask-max must be >= 0, --batch 1-100")
+            or (args.run_calls is not None and args.run_calls < 0) or args.version_reasks < 0
+            or not 1 <= args.batch <= 100):
+        parser.error("--limit, --max-calls, --run-calls, --reask-max and --version-reasks must be >= 0, --batch 1-100")
     backend = None if args.dry_run else make_backend(model=args.model, timeout=CLI_TIMEOUT)
     deadline = time.monotonic() + 60 * args.max_minutes if args.max_minutes is not None else None
     shared = {"left": args.run_calls} if args.run_calls is not None else None
+    version_left = {"left": args.version_reasks}   # one cap for the whole run, every place
     totals = {"waiting": 0, "done": 0, "left": 0, "calls": 0}
     runs = {}
     order = [args.city] if args.city else [c for c in PRIORITY_PLACES if c in CITY_IDS] + [c for c in CITY_IDS
@@ -1770,7 +1994,7 @@ def main(argv=None, make_backend=SummaryCLI):
         runs[city] = CityRun(args.output, city, backend=backend, limit=args.limit, max_calls=args.max_calls,
                              batch=args.batch, cache_dir=args.cache_dir, listings_root=args.listings,
                              dry_run=args.dry_run, log=lambda m: print(m, flush=True), reask_max=args.reask_max,
-                             rewrite_only=args.rewrite_only, shared=shared)
+                             rewrite_only=args.rewrite_only, shared=shared, version_left=version_left)
     cache_dir = args.cache_dir or args.output / "analysis"
     ai_health.reset()   # this run's calls only (engine/ai_health.py): saved below, also on a crash
     try:
@@ -1785,9 +2009,10 @@ def main(argv=None, make_backend=SummaryCLI):
     for city, run in runs.items():
         r = run.finish()
         a = r["asker"]
-        for k, v in (("waiting", r["waiting"]), ("done", r["summarised"]), ("left", r["left"]), ("calls", a.calls)):
+        done = r["summarised"] - r["versionAsked"]     # the backlog of new and changed listings only
+        for k, v in (("waiting", r["waiting"]), ("done", done), ("left", r["left"]), ("calls", a.calls)):
             totals[k] += v
-        line = (f"{city}: backlog {r['waiting']} waiting, {r['summarised']} done, {r['left']} left; "
+        line = (f"{city}: backlog {r['waiting']} waiting, {done} done, {r['left']} left; "
                 f"{r['listings']} listings, {r['withDescription']} with a description ({r['tooShort']} too "
                 f"short to ask), {r['stored']} stored; ")
         if args.dry_run:
@@ -1804,6 +2029,12 @@ def main(argv=None, make_backend=SummaryCLI):
                      + (": " + ", ".join(f"{k} {v}" for k, v in sorted(getattr(a, "fail_reasons", {}).items())) if a.failed else "")
                      + f"), API-equivalent ${a.usd:.4f} (billed to "
                      f"the plan), {(sum(a.seconds) / len(a.seconds)) if a.seconds else 0:.0f} s per call")
+        rc = r["recheck"]
+        if rc["rechecked"] or rc["knownBad"] or r["versionWaiting"]:
+            line += (f"; older prompt versions: {rc['rechecked']} checked again by code, {rc['passed']} passed (now "
+                     f"current), {rc['failed']} failed {rc['why'] or ''}, {rc['knownBad']} from a known-bad version; "
+                     + (f"would ask {r['versionPlanned']} of {r['versionWaiting']} again" if args.dry_run else
+                        f"{r['versionWaiting']} to ask again, {r['versionAsked']} asked, {r['versionLeft']} left"))
         if r["stopped"]:
             line += f"; stopped: {r['stopped']}"
         line += (f"; description lengths: {length_line(r['lengths'])}; of those read with no fact kept: "

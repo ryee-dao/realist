@@ -319,7 +319,8 @@ def fetch_step(args):
         result = fetching.fetch(selection, args.pages, log=lambda text: print(text, flush=True), name=name)
     except Exception as exc:   # a fault of ours, not the site's: report and stop
         result = {"outcome": "error", "why": f"the fetch failed ({type(exc).__name__})"}
-        runlog.event("repair", "FAILED", "internal", type(exc).__name__, selection.get("city"), name, "fetch")
+        runlog.event("repair", "FAILED", "internal", type(exc).__name__, selection.get("city"), name, "fetch",
+                     error=exc)
         runlog.flush()
     found = result.get("investigation")
     if found:   # an empty or moved page was investigated: its facts and verdict always reach the summary
@@ -611,8 +612,8 @@ def claude_step(args, run=subprocess.run):
     if tampered:   # before any git command or import: nothing written outside the editable paths may run
         Path(args.patch).unlink(missing_ok=True)
         store.note(site, now_utc(), "claude", "changed files outside its reach")
-        print(f"::error::The repair session changed {len(tampered)} file(s) it may not touch (its own code, git's "
-              "settings or the runner's); nothing is judged or proposed this run.", flush=True)
+        runlog.say(f"::error::The repair session changed {len(tampered)} file(s) it may not touch (its own code, "
+                   "git's settings or the runner's); nothing is judged or proposed this run.")
         summary(f"{name}: the Claude session changed files outside the ones it may edit; the run stops here.")
         output(drafted="no")
         return 1

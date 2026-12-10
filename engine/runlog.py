@@ -4,7 +4,8 @@
     [harvest.sale] philadelphia movoto search REFUSED refused/http_403 pages=1 until=2026-12-09T12:23Z
 
 Every field has a fixed place; a field that does not apply is "-". OUTCOME is one of OUTCOMES. kind/reason is "-" on
-a plain OK line. The key=value pairs are counts, durations and dates only.
+a plain OK line. The key=value pairs are counts, durations and dates only, plus a few short details an exception
+carries that are ours and never private (`facts`: the module a failed import missed, an OS error's errno name).
 
 The logs are public (a public repository's workflow logs and step summaries), so a line never holds a listing or
 photo link, a URL path, an address, description or page text, or an exception's message (which can quote a link):
@@ -26,6 +27,7 @@ jobs of one workflow job add to the same file; the workflow uploads it as a shor
 AI can read one small file instead of the whole log.
 """
 import atexit
+import errno
 import json
 import os
 import re
@@ -74,7 +76,7 @@ WORDS = {   # plain words for summaries and pull request text
     "paused": "paused", "station": "read by another station",
 }
 TOKEN = re.compile(r"[A-Za-z0-9_.:+-]{1,64}")
-DETAIL_ENV, REPORT_ENV = "REALIST_LOG_DETAIL", "REALIST_RUN_REPORT"
+DETAIL_ENV, REPORT_ENV, QUIET_ENV = "REALIST_LOG_DETAIL", "REALIST_RUN_REPORT", "REALIST_LOG_QUIET"
 MAX_TABLE_ROWS = 80
 
 # ---- classification: the one definition of "a refusal" and "a break" ------------------------------------------------
@@ -206,6 +208,28 @@ def classify(error, ai=False):
     return "internal", type(error).__name__
 
 
+# A short detail some exceptions carry that is ours, not a page's, and never private: the module an import missed
+# (ModuleNotFoundError/ImportError: `module=patchright`) and an OS error's symbolic errno (`errno=ENOSPC`; not for an
+# HTTP error, whose status the reason code already gives). Each is checked against a strict shape; anything else is
+# left out. Never the exception's text, and no KeyError key (it can come from a page's own data).
+MODULE_NAME = re.compile(r"[A-Za-z0-9_.]{1,60}")
+
+
+def facts(error):
+    """{field: value} of the safe details above for an exception (empty for anything else)."""
+    if not isinstance(error, BaseException):
+        return {}
+    names, out = _names(error), {}
+    if "ImportError" in names:
+        name = getattr(error, "name", None)
+        if isinstance(name, str) and MODULE_NAME.fullmatch(name):
+            out["module"] = name
+    if isinstance(error, OSError) and "HTTPError" not in names and isinstance(error.errno, int) \
+            and error.errno in errno.errorcode:
+        out["errno"] = errno.errorcode[error.errno]
+    return out
+
+
 def is_refusal(error):
     """True when the site (or its robots.txt) declined: back off, never repair, never work around it."""
     found = classify(error)
@@ -232,6 +256,32 @@ def words(reason):
 
 
 # ---- the log --------------------------------------------------------------------------------------------------------
+
+def _unit_test_run():
+    """True in a unit-test process (python -m unittest, pytest): there the jobs' lines are only test fixtures, and in
+    a workflow's log they would read as real events and real annotations (REALIST_LOG_QUIET=1/0 decides instead)."""
+    chosen = os.environ.get(QUIET_ENV, "")
+    if chosen in ("0", "1"):
+        return chosen == "1"
+    spec = getattr(sys.modules.get("__main__"), "__spec__", None)
+    return (getattr(spec, "name", None) or "").split(".")[0] in ("unittest", "pytest")
+
+
+# Lines for the job's log (the run log's own and `say`'s) are muted in a unit-test run while standard output is the
+# process's own: a test that captures them (contextlib.redirect_stdout, or a RunLog with its own `out`) still gets them.
+QUIET = _unit_test_run()
+
+
+def muted(out=None):
+    return out is None and QUIET and sys.stdout is sys.__stdout__
+
+
+def say(text):
+    """Print one line for the job's log (a GitHub annotation, a guard's finding): as print, but muted in unit tests
+    (QUIET) unless the test captures standard output."""
+    if not muted():
+        print(text, flush=True)
+
 
 def _token(value):
     if value is None or value == "":
@@ -292,10 +342,12 @@ class RunLog:
     def event(self, component, outcome=None, kind=None, reason=None, place=None, site=None, stage=None, error=None,
               warn=False, quiet=False, ai=False, **counts):
         """Count one event. `error` (an exception or stored text) fills kind/reason through `classify` (`ai`: an AI
-        pass's error). `warn`: the line is also a warning annotation in GitHub Actions. `quiet`: counted for the
-        summary and the run report but not printed (a job whose own summary line already says it)."""
+        pass's error) unless they are given, and adds the exception's safe details (`facts`: e.g. module=patchright).
+        `warn`: the line is also a warning annotation in GitHub Actions. `quiet`: counted for the summary and the run
+        report but not printed (a job whose own summary line already says it)."""
         if error is not None and kind is None:
             kind, reason = classify(error, ai)
+        counts = {**facts(error), **counts}
         key = self._key(component, outcome, kind, reason, place, site, stage)
         for bucket in ((self.totals,) if quiet else (self.pending, self.totals)):
             entry = bucket.setdefault(key, {"n": 0, "counts": {}})
@@ -324,7 +376,8 @@ class RunLog:
         return prefix + " ".join(parts)
 
     def _print(self, text):
-        print(text, file=self.out or sys.stdout, flush=True)
+        if not muted(self.out):
+            print(text, file=self.out or sys.stdout, flush=True)
 
     def flush(self):
         """Print the folded lines counted since the last flush, in the order first seen."""
@@ -344,6 +397,7 @@ class RunLog:
             return
         if error is not None and kind is None:
             kind, reason = classify(error, ai)
+        counts = {**facts(error), **counts}
         key = self._key(component, outcome, kind, reason, place, site, stage)
         entry = {"n": 1, "counts": {k: _value(k, v) for k, v in counts.items() if v is not None}}
         self._print(self.line(key, entry))
