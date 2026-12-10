@@ -1,8 +1,8 @@
 {
- "deliveredAt": "2026-12-10T00:21:17.201609+00:00",
+ "deliveredAt": "2026-12-10T08:17:00.006206+00:00",
  "places": 5,
- "rests": 0,
+ "rests": 5,
  "schema": 2,
- "snapshots": 5,
+ "snapshots": 16,
  "station": "home"
 }
