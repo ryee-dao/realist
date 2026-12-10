@@ -1,20 +1,24 @@
-"""Rebuild or not: does this Data pipeline run, started by a Photo tags run, have anything new to publish?
+"""Rebuild or not: does this Data pipeline run, started by a Photo tags or Listing summaries run, have anything new?
 
     python tools/build_gate.py key STORE            print the site-input key of the data-branch clone in STORE
     python tools/build_gate.py decide STORE         in the pipeline's gate job (reads its environment, writes build=
                                                      and reason= to $GITHUB_OUTPUT)
     python tools/build_gate.py mark STORE KEY       write STORE/build-state/site-build.json after a build that read KEY
 
-The hourly Photo tags workflow commits to the data branch only when its store changed (its "Save the analysis store"
-step), but the usage ledger and the AI health file change on most runs without anything the site shows changing.
+The hourly Photo tags and Listing summaries workflows commit to the data branch only when their part of the store
+changed (.github/scripts/save_store.py), but the usage ledger and the AI health file change on most runs without
+anything the site shows changing.
 `workflow_run` cannot read the triggering run's outputs, so the signal is the data branch itself: the KEY is a hash of
 the listing-analysis/ tree (file paths and git blob ids, read with `git ls-tree`, no file content) without the files no
 page reads (NOT_SITE). Each full build records the key it read in build-state/site-build.json on the data branch;
-the next Photo-tags-started run compares that with the branch's key now and skips the build when they are equal.
+the next run started by one of them (GATED) compares that with the branch's key now and skips the build when they
+are equal. It compares with the last recorded BUILD, not with what its own trigger wrote, so a run that replaced a
+waiting one in the pipeline's concurrency group still builds whatever the replaced one would have (pipeline.yml).
 
 Build (and any doubt) unless ALL of these hold:
-  - the run was started by a "Photo tags" run that finished, failed or not (its store is saved either way; a push, the daily schedule, a manual run or a listings
-    harvest always builds: a harvest brings new listings through the listings cache, which this key does not see);
+  - the run was started by a "Photo tags" or "Listing summaries" run that finished, failed or not (its store is saved
+    either way; a push, the daily schedule, a manual run or a listings harvest always builds: a harvest brings new
+    listings through the listings cache, which this key does not see);
   - the last recorded build is under MAX_AGE_HOURS old (so nothing stays stale for long if this signal is ever wrong);
   - the key it recorded equals the key now.
 Never fails: on an error it says build.
@@ -35,6 +39,8 @@ NOT_SITE = ("usage-ledger.jsonl", "repair-health.json", "tag-history/", "compari
 MARKER = "build-state/site-build.json"
 MAX_AGE_HOURS = 20
 PHOTO_TAGS = "Photo tags"
+SUMMARIES = "Listing summaries"
+GATED = (PHOTO_TAGS, SUMMARIES)     # workflows whose finishing starts a rebuild only when the site's inputs changed
 
 
 def site_key(ls_tree):
@@ -61,10 +67,10 @@ def decide(event, trigger, conclusion, marker, key_now, now):
     """(build: bool, reason). ``marker``: the recorded build ({"key", "builtAt"}) or None."""
     if event != "workflow_run":
         return True, f"{event or 'unknown'} run"
-    if trigger != PHOTO_TAGS:
+    if trigger not in GATED:
         return True, f"started by {trigger or 'an unknown workflow'}"
     if conclusion not in ("success", "failure"):   # a failed run may still have saved its store: compared below
-        return False, f"the {PHOTO_TAGS} run did not finish ({conclusion or 'unknown'})"
+        return False, f"the {trigger} run did not finish ({conclusion or 'unknown'})"
     if not isinstance(marker, dict) or not marker.get("key") or not marker.get("builtAt"):
         return True, "no record of the last build"
     try:
@@ -76,8 +82,8 @@ def decide(event, trigger, conclusion, marker, key_now, now):
     if not key_now:
         return True, "the data branch could not be read"
     if marker["key"] != key_now:
-        return True, f"{PHOTO_TAGS} changed what the site shows"
-    return False, f"{PHOTO_TAGS} changed nothing the site shows since the build of {marker['builtAt'][:16]}Z"
+        return True, "what the site shows changed since the last build"
+    return False, f"nothing the site shows changed since the build of {marker['builtAt'][:16]}Z ({trigger} run)"
 
 
 def read_marker(store):

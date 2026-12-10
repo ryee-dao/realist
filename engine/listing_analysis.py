@@ -3553,8 +3553,9 @@ def decide_mode(entries, now, backend="claude"):
     2. Plan usage reported by the CLI (rate-limit events, stored in the ledger by every tagging and summary call):
        slow at SLOW_5H of the 5-hour limit or SLOW_7D of the weekly limit. The newest reading of each window is used:
        the 5-hour one only if it is under 5 hours old, the weekly one up to READING_MAX_AGE_HOURS; neither once its
-       window has reset. The summaries run before tagging in photo-tags.yml, so a run that wrote any summary starts
-       with a reading a few minutes old.
+       window has reset. The summaries (listing-summaries.yml: after each harvest and hourly) save their ledger lines
+       to the data branch as soon as they finish, and Photo tags reads the ledger from there when it starts, so a
+       run usually starts from a reading under an hour old (minutes old when the summaries ran just before).
     3. No usable reading: normal. The run's own caps (minutes, listings) and the usage-limit stop still apply, and the
        first call of the run stores a fresh reading that the mid-run check reads.
     """

@@ -33,6 +33,18 @@ class WatchdogTest(unittest.TestCase):
             for line in lines:
                 wd.latest_slot(line, at("2026-11-25T12:00"))
 
+    def test_the_listing_summaries_are_watched_every_hour(self):
+        self.assertIn("listing-summaries.yml", wd.WORKFLOWS)
+        self.assertEqual(wd.WORKFLOWS["listing-summaries.yml"], ())   # a run after a harvest counts for the slot
+        lines = wd.crons((ROOT / ".github/workflows/listing-summaries.yml").read_text())
+        self.assertEqual(lines, ["11 * * * *"])
+        now = at("2026-12-10T01:45") - wd.GRACE
+        slot = max(wd.latest_slot(c, now) for c in lines)
+        self.assertEqual(slot, at("2026-12-10T01:11"))
+        self.assertEqual(wd.decide([], slot), "start")                                          # skipped: restarted
+        self.assertEqual(wd.decide([run("2026-12-10T01:13:00", event="workflow_run")], slot), "ok")
+        self.assertEqual(wd.decide([run("2026-12-10T01:13:00", status="in_progress")], slot), "wait")
+
     def test_decide(self):
         slot = at("2026-11-25T20:41")
         old = run("2026-11-25T16:04:59")

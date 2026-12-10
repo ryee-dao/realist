@@ -20,7 +20,8 @@ GRACE = timedelta(minutes=30)     # how late a slot may be before it counts as s
 TRIES = 3                         # runs per slot, counting GitHub's own
 # file -> run events that do NOT count as that slot's run (a rebuild after a harvest is not the daily harvest)
 # reader-repair.yml: its daily slot is the canary (the repair job's self-check); a run after a harvest or a push is not it
-WORKFLOWS = {"listings.yml": (), "photo-tags.yml": (), "pipeline.yml": ("workflow_run",),
+# listing-summaries.yml: hourly at :11; a run after a harvest counts for the slot (it did the same work), as for photo tags
+WORKFLOWS = {"listings.yml": (), "photo-tags.yml": (), "listing-summaries.yml": (), "pipeline.yml": ("workflow_run",),
              "reader-repair.yml": ("workflow_run", "push")}
 API = "https://api.github.com"
 

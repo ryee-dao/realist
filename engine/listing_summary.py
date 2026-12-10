@@ -1251,8 +1251,8 @@ class Asker:
                                         "input": u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
                                         + u.get("cache_creation_input_tokens", 0), "output": u.get("output_tokens", 0),
                                         "usd": out.get("total_cost_usd") or 0,
-                                        # the CLI's plan-usage reading from this call: the photo tagger, which runs
-                                        # after the summaries, decides its mode from it (decide_mode)
+                                        # the CLI's plan-usage reading from this call: the photo tagger reads it from
+                                        # the data branch and decides its mode from it (decide_mode)
                                         "rateLimits": rate_limit_windows(out.get("rate_limits") or [])}, self.now)
         # reading the answer (engine/ai_answers.py): the one part an AI-job repair may change
         answer = ai_answers.structured(out, None)

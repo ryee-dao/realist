@@ -796,8 +796,8 @@ def pr_body(report, meta):
                   "- [ ] Test fixtures are invented (no text from a real answer or listing).",
                   "- [ ] `python3 -m unittest discover -s engine/tests -q` passes on your machine (no checks run on "
                   "this PR by themselves: it was opened by the workflow's token).",
-                  "- [ ] After merging, the next hourly Photo tags run shows whether the calls answer again (its "
-                  "health record resets on a healthy run)."]
+                  "- [ ] After merging, the next hourly Photo tags run (photo analysis) or Listing summaries run "
+                  "(summaries) shows whether the calls answer again (its health record resets on a healthy run)."]
     elif m["target"] == "self":
         lines += ["- [ ] Only engine/repair/candidates.py, fetch.py, job.py or test_repair_job.py changed.",
                   "- [ ] The refusal rules are intact: any 403/429, bot check, robots.txt or cool-down still stops it.",

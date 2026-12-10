@@ -211,7 +211,7 @@ jobs:
         if: >-
           steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
           steps.select.outputs.target == 'self' || startsWith(steps.select.outputs.target, 'ai:'))
-        # the exact version the Photo tags workflow uses (.github/claude-code-version; README "Listing tags")
+        # the exact version Photo tags and Listing summaries use (.github/claude-code-version; README "Listing tags")
         run: npm install -g "@anthropic-ai/claude-code@$(tr -d '[:space:]' < .github/claude-code-version)" || echo "::warning::Claude Code could not be installed"
       # An AI job: ONE call on a hand-made listing through the job's own code, prompts and flags; its raw output stays
       # in $RUNNER_TEMP (never in a log, an artifact or the PR). A usage limit or a timeout stops here, not counted.

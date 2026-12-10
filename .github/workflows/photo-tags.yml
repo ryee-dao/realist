@@ -8,10 +8,10 @@ name: Photo tags
 # ledger and tag history live under listing-analysis/ on the `data` branch, next to the harvest store; the daily
 # Data pipeline publishes listing-tags.json and the crops with the site.
 #
-# Before tagging, every place's new descriptions get a short fact list and a card summary (engine/listing_summary.py,
-# Sonnet, 20 listings a call), stored as listing-analysis/summaries/<city>.json next to the photo tags: facts and
-# summaries only, never the description or the words that back a fact. Each run works through the whole waiting
-# backlog, newest first, up to 15 calls (about 300 listings) and 40 minutes; the daily need is about 4 calls.
+# The listing summaries (engine/listing_summary.py) run in their own workflow, .github/workflows/listing-summaries.yml,
+# so a new home's card text never waits behind photo work. The two share the usage ledger and the AI health file in
+# listing-analysis/ on the data branch: this job reads the summaries' newest plan-usage reading from there when it
+# checks the branch out, and saves only its own files (save_store.py, "Save the analysis store" below).
 #
 # Codex (optional, ~20% of listings) authenticates with the owner's ChatGPT-plan login from the CODEX_AUTH_JSON
 # secret (preferred) or an OpenAI API key in CODEX_API_KEY. The login file lives only in a CODEX_HOME under
@@ -21,7 +21,7 @@ name: Photo tags
 # and one run at a time (concurrency below), so a single login file is used by one serialized job stream.
 on:
   schedule:
-    - cron: "41 * * * *"       # every hour at :41 UTC, so new homes are tagged and summarised soon after a harvest
+    - cron: "41 * * * *"       # every hour at :41 UTC, so new homes are tagged soon after a harvest
                                # (listings.yml runs at :23). A run with nothing new ends in a few minutes; the usage marks above
                                # still slow or stop it, and runs never overlap (concurrency below).
   # Also right after every listings harvest, so new homes are tagged without waiting for the timer (GitHub
@@ -39,12 +39,6 @@ on:
         type: choice
         options: [auto, normal, slow]
         default: "auto"
-      summary_calls:
-        description: "Listing-summary calls this run (15 on the timer; raise it for a one-time catch-up)"
-        default: "15"
-      summary_minutes:
-        description: "No new listing-summary call after this many minutes (40 on the timer)"
-        default: "40"
 
 permissions: {}      # each job below asks only for what it needs
 
@@ -83,11 +77,9 @@ jobs:
     # 150: Philadelphia's tagging stops starting listings at 75 minutes; the two capped places add at most about
     # 2 x 7 minutes of photo fetching (8 listings of up to 24 photos, so at most 192 photos a place, 1-1.5 s apart,
     # one request at a time, one place after the other) and 2 x 15 minutes of tagging. Only a backlog fills the 192;
-    # an ordinary run fetches a few listings in a minute or two.
-    # +45 for the listing summaries, which run first (at most 15 calls, about 30-60 seconds each on Sonnet; no new call
-    # after 40 minutes, so at most about 45). A manual catch-up may ask for more summary minutes; 350 leaves room for it
-    # (GitHub's own limit is 360): keep summary_minutes under about 190 so the tagging after it still fits.
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 350 || 195 }}
+    # an ordinary run fetches a few listings in a minute or two. (The listing summaries, which used to run first here
+    # with 45 minutes of their own, are in listing-summaries.yml.)
+    timeout-minutes: 150
     permissions:
       contents: write     # push listing-analysis/ to the data branch
       pages: read         # find the deployed site, to read its area figures and listing cards
@@ -125,7 +117,8 @@ jobs:
           node-version: 22
 
       # Exact versions, so a new CLI release cannot change the output the tagger and the summaries parse in the middle
-      # of the night. Claude Code's version is in .github/claude-code-version (read by reader-repair.yml too); to bump
+      # of the night. Claude Code's version is in .github/claude-code-version (read by listing-summaries.yml and
+      # reader-repair.yml too); to bump
       # it, see README "Listing tags". Codex and Pillow are pinned here only (Pillow 13.0.0 and Claude Code 2.1.337:
       # what the last successful runs installed, 2026-12-08; Codex 0.175.0: npm's current release that day).
       - name: Install Claude Code, Pillow (crops) and, if configured, Codex
@@ -172,31 +165,6 @@ jobs:
             done
             test -s "harvested-listings/$city/listings.json" || echo "::warning::No merged $city listings in the cache"
           done
-
-      # Fact lists and card summaries from the listing descriptions (engine/listing_summary.py), every place:
-      # Philadelphia, Chicago and NYC share the calls first (call by call, newest listings first in each); San Francisco
-      # and Alameda County get calls only when those three have nothing waiting. Each run works through the waiting
-      # backlog in calls of 20 listings, the second pass (summaries rewritten from facts) taking turns: at most 15 calls
-      # (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
-      # descriptions); this workflow runs every hour on its timer plus after each of the 3 daily harvests, so a
-      # backlog clears within a run or two. A usage limit stops it cleanly (the tagger's usage ledger is shared) and the
-      # next run resumes. The log line per place shows the backlog: waiting, done, left.
-      # FIRST, before any photo work: every card needs a summary and they are cheap, so a new home's card text no longer
-      # waits behind up to 75 + 30 minutes of tagging. Nothing here reads what the photo steps write (and they read
-      # nothing of this): the two share only the usage ledger in store/listing-analysis, where each call stores the
-      # CLI's plan-usage reading, so the tagger starts from a reading minutes old (listing_analysis.decide_mode), and a
-      # usage limit hit here stops the tagging calls too (photos are still fetched for the next run). This step never
-      # fails the job (|| echo below), so the photo steps always run, and the store is saved at the end (if: always()).
-      - name: Summarise listing descriptions
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
-          SUMMARY_MINUTES: ${{ inputs.summary_minutes || '40' }}
-        run: |
-          case "$SUMMARY_CALLS$SUMMARY_MINUTES" in *[!0-9]*) echo "::error::summary_calls and summary_minutes must be whole numbers"; exit 1;; esac
-          python -m engine.listing_summary --output photo-data --listings harvested-listings \
-            --cache-dir store/listing-analysis --run-calls "$SUMMARY_CALLS" --max-calls "$SUMMARY_CALLS" --max-minutes "$SUMMARY_MINUTES" \
-            || echo "::warning::Listing summaries failed; the next run resumes"
 
       # Seed the ChatGPT-plan login into a private CODEX_HOME (only if the file is absent), without echoing it.
       - name: Prepare the Codex login
@@ -329,25 +297,22 @@ jobs:
           path: ${{ runner.temp }}/run-report.json
           retention-days: 5
           if-no-files-found: ignore
-      - name: Check that no held photo reaches the data branch
+      - id: guard
+        name: Check that no held photo reaches the data branch
         if: always()
         run: |
           python -m engine.photo_hold --check photo-data --check-store store/listing-analysis
           python -m engine.listing_sources.publishing --check store/listing-analysis
 
+      # Only this job's files, laid over the data branch's newest commit (.github/scripts/save_store.py): Listing
+      # summaries saves to the same folder while this runs, so a plain commit-and-rebase would stop on the usage ledger
+      # both append to (and, stuck mid-rebase, "push" the other's commit and report success, losing this run's tags).
+      # Files this job did not change are never written, so its 80-minute-old copy of a summary cannot undo a newer
+      # one; summaries/ is left out altogether; the ledger is merged by line and the AI health file by record.
+      # Retried on a refused push, never forced. Nothing is saved when the guard above failed.
       - name: Save the analysis store
-        if: always()
+        if: always() && steps.guard.outcome == 'success'
         run: |
-          cd store
-          [ -d listing-analysis ] || exit 0
-          git config user.name "realist-pipeline"
-          git config user.email "actions@users.noreply.github.com"
-          git add listing-analysis
-          if git diff --cached --quiet; then echo "Analysis store unchanged."; exit 0; fi
-          git commit -q -m "Photo tags $(date -u +%Y-%m-%dT%H:%MZ)"
-          for attempt in 1 2 3; do
-            if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase --autostash origin data; fi
-            git push -q origin HEAD:data && exit 0
-            sleep $((attempt * 10))
-          done
-          echo "::error::Could not push the analysis store"; exit 1
+          [ -d store/listing-analysis ] || exit 0
+          python3 .github/scripts/save_store.py store --message "Photo tags $(date -u +%Y-%m-%dT%H:%MZ)" \
+            --path listing-analysis --skip listing-analysis/summaries

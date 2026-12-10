@@ -20,37 +20,54 @@ on:
   push:
     branches: [main]
     paths: ["engine/**", "web/**", ".github/workflows/pipeline.yml"]
-  # After each listings harvest (three a day) and each photo tagging run the site is rebuilt, so new homes and their
-  # photo findings show up the same day. These runs do not contact the cities' record systems again: they rebuild
-  # from the stored records (see the harvest step). A Photo tags run (hourly) triggers a rebuild only when it changed
-  # something the site shows: see the gate job below.
+  # After each listings harvest (three a day), each photo tagging run and each listing summaries run the site is
+  # rebuilt, so new homes, their card summaries and their photo findings show up the same day. These runs do not
+  # contact the cities' record systems again: they rebuild from the stored records (see the harvest step). A Photo
+  # tags or Listing summaries run (hourly, and after each harvest) triggers a rebuild only when it changed something
+  # the site shows: see the gate job below.
   workflow_run:
-    workflows: ["Harvest live listings", "Photo tags"]
+    workflows: ["Harvest live listings", "Photo tags", "Listing summaries"]
     types: [completed]
 
 permissions: {}      # each job below asks only for what it needs
 
+# One build at a time; GitHub keeps at most ONE run waiting in the group, and a newer waiting run replaces (cancels) an
+# older waiting one. Two rules make sure a replacement can never drop a rebuild, e.g. the one Listing summaries starts
+# a few minutes after a harvest while the harvest's own rebuild (which read the branch before the summaries landed)
+# is still running:
+#   1. A run that will do nothing (started by a failed or cancelled run the gate below ignores) does not join the
+#      group: it gets a group of its own (pipeline-idle-<run id>), so it can never replace a waiting run.
+#   2. Every run that joins and may skip is gated against the LAST RECORDED BUILD, not against what its own trigger
+#      changed: the gate compares the data branch now with the key the last finished build read. A run that replaces
+#      a waiting one starts later, so the replaced run's changes (summaries pushed before it was even created) are on
+#      the branch it reads, differ from that build's key, and are built. (A build that read newer files than its key,
+#      because its store pull came after the key, only causes one extra rebuild, never a missed one.)
 concurrency:
-  group: pipeline
+  group: >-
+    ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' &&
+    !(github.event.workflow_run.conclusion == 'failure' && (github.event.workflow_run.name == 'Photo tags' ||
+    github.event.workflow_run.name == 'Listing summaries')) && format('pipeline-idle-{0}', github.run_id) || 'pipeline' }}
   cancel-in-progress: false
 
 jobs:
   # Rebuilds: build or skip, in about half a minute (tools/build_gate.py). `workflow_run` cannot read the triggering
   # run's outputs, so the signal is the data branch itself. Each full build records, on the data branch
   # (build-state/site-build.json), a hash of the listing-analysis/ files it read (paths and git blob ids only; the usage
-  # ledger, AI health, tag history and comparisons left out: no page reads them). A run started by a successful Photo
-  # tags run compares that with the branch now and skips the build when nothing changed (about 27 such runs a day,
-  # most with nothing new). Every other start builds as before: a push, the daily schedule, a manual run, a listings
+  # ledger, AI health, tag history and comparisons left out: no page reads them). A run started by a Photo tags or a
+  # Listing summaries run compares that with the branch now and skips the build when nothing changed (about 50 such
+  # runs a day, most with nothing new; a summaries run that wrote a summary builds). Every other start builds as before: a push, the daily schedule, a manual run, a listings
   # harvest (its new homes arrive through the listings cache, which this hash does not see). It also builds when the
   # last recorded build is 20 hours old or more, when there is no record, and on any doubt or error, so nothing can
   # stay stale for long if the signal is ever wrong. A skipped run skips every job below; the tests still run on every
   # real build.
   gate:
-    # a harvest that failed has nothing new to publish; a Photo tags run that failed may still have saved summaries or
-    # tags (its store is saved whatever happens), so the gate looks at the data branch for it too
+    # a harvest that failed has nothing new to publish; a Photo tags or Listing summaries run that failed may still have
+    # saved tags or summaries (their store is saved whatever happens), so the gate looks at the data branch for them too.
+    # Keep this in step with the concurrency group above (rule 1).
     if: >-
       github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' ||
-      (github.event.workflow_run.name == 'Photo tags' && github.event.workflow_run.conclusion == 'failure')
+      (github.event.workflow_run.conclusion == 'failure' &&
+       (github.event.workflow_run.name == 'Photo tags' || github.event.workflow_run.name == 'Listing summaries'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -70,7 +87,7 @@ jobs:
           TRIGGER: ${{ github.event.workflow_run.name }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
-          if [ "$EVENT" = workflow_run ] && [ "$TRIGGER" = "Photo tags" ]; then
+          if [ "$EVENT" = workflow_run ] && { [ "$TRIGGER" = "Photo tags" ] || [ "$TRIGGER" = "Listing summaries" ]; }; then
             # the data branch's newest commit, its trees only (no file content is downloaded but the build record)
             git clone --quiet --depth 1 --filter=blob:none --no-checkout --branch data \
               "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$RUNNER_TEMP/data" \
@@ -168,7 +185,7 @@ jobs:
       - id: sitekey
         name: Note the analysis files this build reads
         if: steps.mode.outputs.mode != 'fast'
-        continue-on-error: true   # no key only means the next Photo-tags-started run builds
+        continue-on-error: true   # no key only means the next gated run (Photo tags, Listing summaries) builds
         run: |
           if git -C store rev-parse -q --verify HEAD >/dev/null; then
             echo "key=$(python tools/build_gate.py key store)" >> "$GITHUB_OUTPUT"
@@ -215,7 +232,7 @@ jobs:
             echo "Store unchanged."
           else
             git commit -q -m "Harvest $(date -u +%Y-%m-%dT%H:%MZ)"
-            # the Photo tags workflow also pushes to this branch (listing-analysis/ only), so rebase and retry
+            # Photo tags and Listing summaries also push to this branch (listing-analysis/ only), so rebase and retry
             for attempt in 1 2 3; do
               if git ls-remote --exit-code --heads origin data >/dev/null; then git pull -q --rebase --autostash origin data; fi
               git push -q origin HEAD:data && break
@@ -500,7 +517,7 @@ jobs:
           path: web/dist
 
       # The gate job's record (tools/build_gate.py): only after a full build got this far. A failure here never fails
-      # the run; the next Photo-tags-started run then simply builds.
+      # the run; the next Photo-tags- or Listing-summaries-started run then simply builds.
       - name: Record what this build read
         if: success() && steps.mode.outputs.mode != 'fast' && steps.sitekey.outputs.key != ''
         continue-on-error: true
@@ -519,7 +536,7 @@ jobs:
             git push -q origin HEAD:data && exit 0
             sleep $((attempt * 10))
           done
-          echo "::warning::Could not record the build; the next Photo tags run rebuilds"
+          echo "::warning::Could not record the build; the next Photo tags or Listing summaries run rebuilds"
 
   # Deploys in its own job: the site artifact is only reliably visible to the deploy step once the job that
   # uploaded it has finished.

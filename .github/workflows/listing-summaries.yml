@@ -1,0 +1,160 @@
+name: Listing summaries
+
+# Fact lists and card summaries from the listing descriptions (engine/listing_summary.py, Sonnet, 20 listings a call),
+# stored as listing-analysis/summaries/<city>.json on the `data` branch: facts and summaries only, never the
+# description or the words that back a fact. Its own light workflow, apart from Photo tags, so a new home's card text
+# never waits behind photo work: it starts right after every listings harvest, takes about 3 minutes, saves to the
+# data branch at once, and its finishing starts a (gated) site rebuild in the Data pipeline. Expected time from
+# "harvest finished" to "summary on the site": about 20-30 minutes (README "Listing summaries").
+#
+# Every place: Philadelphia, Chicago and NYC share the calls first (call by call, newest listings first in each); San
+# Francisco and Alameda County get calls only when those three have nothing waiting. Each run works through the
+# waiting backlog in calls of 20 listings, the second pass (summaries rewritten from facts) taking turns: at most 15
+# calls (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
+# descriptions). A usage limit stops it cleanly and the next run resumes. Each call stores the CLI's plan-usage
+# reading in the usage ledger (listing-analysis/usage-ledger.jsonl), which Photo tags reads from the data branch when
+# it starts (listing_analysis.decide_mode); the AI health record (repair-health.json, "summary:*") goes there too.
+#
+# Two workflows write listing-analysis/ (this one and Photo tags, at the same time): each saves only the files it
+# changed, laid over the branch's newest commit, and merges the two shared files by line (ledger) and by record
+# (health); never a force push (.github/scripts/save_store.py, engine/tests/test_save_store.py).
+on:
+  # right after every listings harvest (three a day): the moment new homes arrive
+  workflow_run:
+    workflows: ["Harvest live listings"]
+    types: [completed]
+  # hourly at :11 UTC (the harvest is at :23, Photo tags at :41, the watchdog at :07/:22/:37/:52), for a run the
+  # harvest trigger missed and for backlogs a usage limit left; a run with nothing waiting ends in about 2 minutes.
+  # GitHub often skips this repository's hourly slots: .github/scripts/watchdog.py starts a skipped one again.
+  schedule:
+    - cron: "11 * * * *"
+  workflow_dispatch:
+    inputs:
+      summary_calls:
+        description: "Listing-summary calls this run (15 on the timer; raise it for a one-time catch-up)"
+        default: "15"
+      summary_minutes:
+        description: "No new listing-summary call after this many minutes (40 on the timer; at most 220)"
+        default: "40"
+
+permissions: {}      # the job below asks only for what it needs
+
+concurrency:
+  group: listing-summaries
+  cancel-in-progress: false
+
+jobs:
+  summarise:
+    # a harvest that failed brought nothing new to summarise
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    # 60: no new call after 40 minutes, one call takes 30-60 seconds, plus a few minutes of setup and saving. A manual
+    # catch-up may ask for more minutes (summary_minutes, checked below to be at most 220): 240 leaves room for it.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 240 || 60 }}
+    permissions:
+      contents: write     # push listing-analysis/summaries (and the ledger and health record) to the data branch
+      pages: read         # find the deployed site, to read its listing cards
+    env:
+      # workflow_dispatch inputs reach the shell only through these, checked in "Check the run settings"
+      SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
+      SUMMARY_MINUTES: ${{ inputs.summary_minutes || '40' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false   # the data-branch clone below carries its own token; this checkout never pushes
+
+      - name: Check the run settings
+        run: |
+          case "$SUMMARY_CALLS$SUMMARY_MINUTES" in ''|*[!0-9]*) echo "::error::summary_calls and summary_minutes must be whole numbers"; exit 1;; esac
+          if [ "$SUMMARY_MINUTES" -gt 220 ]; then echo "::error::summary_minutes must be at most 220"; exit 1; fi
+
+      - name: Check out the data branch
+        run: |
+          if git ls-remote --exit-code --heads origin data >/dev/null; then
+            git clone --depth 1 --branch data "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" store
+          else
+            mkdir store && cd store && git init -q -b data
+            git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          fi
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065   # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
+        with:
+          node-version: 22
+
+      # The exact Claude Code version in .github/claude-code-version (Photo tags and Reader repair read it too), so a
+      # new CLI release cannot change the output the summaries parse in the middle of the night.
+      - name: Install Claude Code
+        run: |
+          npm install -g "@anthropic-ai/claude-code@$(tr -d '[:space:]' < .github/claude-code-version)"
+          claude --version
+
+      # The harvested listings (with their descriptions) from the listings harvest's sealed cache; never committed.
+      - id: listings
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        with:
+          path: sealed/listings
+          key: listings-v2-summaries-${{ github.run_id }}
+          restore-keys: listings-v2-
+      - name: Open the listings cache
+        env:
+          REALIST_CACHE_KEY: ${{ secrets.REALIST_CACHE_KEY }}
+        run: bash .github/scripts/sealed-cache.sh open harvested-listings sealed/listings
+
+      # The deployed site's listing cards: the summaries read only their place names (the summary check), exactly the
+      # three places Photo tags fetched them for. Without them the summaries still run.
+      - name: Fetch the site's listing cards
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
+          for city in philadelphia san-francisco alameda; do
+            mkdir -p "photo-data/$city"
+            if [ -z "$base" ] || ! curl -fsSL "${base%/}/data/$city/listing-cards.json" -o "photo-data/$city/listing-cards.json"; then
+              echo "::warning::Could not fetch $city/listing-cards.json from the deployed site"; rm -f "photo-data/$city/listing-cards.json"
+            fi
+          done
+          for city in philadelphia nyc chicago san-francisco alameda; do
+            test -s "harvested-listings/$city/listings.json" || echo "::warning::No merged $city listings in the cache"
+          done
+
+      # The same arguments and limits Photo tags used. The log line per place shows the backlog: waiting, done, left.
+      # It never fails the job (|| echo below), so what it finished is always checked and saved.
+      - name: Summarise listing descriptions
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; summaries skipped."; exit 0; fi
+          python -m engine.listing_summary --output photo-data --listings harvested-listings \
+            --cache-dir store/listing-analysis --run-calls "$SUMMARY_CALLS" --max-calls "$SUMMARY_CALLS" --max-minutes "$SUMMARY_MINUTES" \
+            || echo "::warning::Listing summaries failed; the next run resumes"
+
+      # The run log's report (engine/runlog.py, README "Run log"): counts and reason codes only. Kept 5 days.
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: run-report
+          path: ${{ runner.temp }}/run-report.json
+          retention-days: 5
+          if-no-files-found: ignore
+
+      # The same publish guard Photo tags runs before it saves; nothing is saved when it fails.
+      - id: guard
+        name: Check that no held photo reaches the data branch
+        if: always()
+        run: |
+          python -m engine.photo_hold --check photo-data --check-store store/listing-analysis
+          python -m engine.listing_sources.publishing --check store/listing-analysis
+
+      # Only this workflow's files: the summaries, and its lines of the usage ledger and records of the AI health file
+      # (merged with Photo tags' own, which may have landed meanwhile). Retried on a refused push, never forced.
+      - name: Save the summaries
+        if: always() && steps.guard.outcome == 'success'
+        run: |
+          [ -d store/listing-analysis ] || exit 0
+          python3 .github/scripts/save_store.py store --message "Listing summaries $(date -u +%Y-%m-%dT%H:%MZ)" \
+            --path listing-analysis/summaries --path listing-analysis/usage-ledger.jsonl \
+            --path listing-analysis/repair-health.json

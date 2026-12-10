@@ -41,7 +41,20 @@ class DecideTests(unittest.TestCase):
     def test_photo_tags_with_nothing_new_skips(self):
         build, why = bg.decide("workflow_run", "Photo tags", "success", self.marker, "k1", NOW)
         self.assertFalse(build)
-        self.assertIn("changed nothing", why)
+        self.assertIn("nothing the site shows changed", why)
+
+    def test_listing_summaries_are_gated_the_same_way(self):
+        self.assertFalse(bg.decide("workflow_run", "Listing summaries", "success", self.marker, "k1", NOW)[0])
+        self.assertTrue(bg.decide("workflow_run", "Listing summaries", "success", self.marker, "k2", NOW)[0])
+        self.assertTrue(bg.decide("workflow_run", "Listing summaries", "failure", self.marker, "k2", NOW)[0])
+        self.assertFalse(bg.decide("workflow_run", "Listing summaries", "cancelled", self.marker, "k2", NOW)[0])
+        old = dict(self.marker, builtAt=(NOW - timedelta(hours=bg.MAX_AGE_HOURS)).isoformat())
+        self.assertTrue(bg.decide("workflow_run", "Listing summaries", "success", old, "k1", NOW)[0])
+
+    def test_a_run_that_replaced_a_waiting_one_still_builds_its_changes(self):
+        # the harvest's rebuild read the branch (k1) before the summaries landed (k2); the summaries' waiting rebuild
+        # is replaced by a later Photo tags run with nothing of its own: it compares with the build, so it builds
+        self.assertTrue(bg.decide("workflow_run", "Photo tags", "success", self.marker, "k2", NOW)[0])
 
     def test_photo_tags_with_a_change_builds(self):
         self.assertTrue(bg.decide("workflow_run", "Photo tags", "success", self.marker, "k2", NOW)[0])
@@ -62,6 +75,35 @@ class DecideTests(unittest.TestCase):
         self.assertTrue(bg.decide("workflow_run", "Photo tags", "failure", self.marker, "k2", NOW)[0])
         self.assertFalse(bg.decide("workflow_run", "Photo tags", "failure", self.marker, "k1", NOW)[0])
         self.assertFalse(bg.decide("workflow_run", "Photo tags", "cancelled", self.marker, "k2", NOW)[0])
+
+
+class WorkflowTests(unittest.TestCase):
+    """pipeline.yml gates exactly the workflows build_gate.py gates, and keeps idle runs out of its concurrency group."""
+    text = (Path(__file__).resolve().parents[2] / ".github/workflows/pipeline.yml").read_text()
+
+    def test_every_gated_workflow_triggers_the_pipeline_and_reads_the_data_branch(self):
+        triggers = self.text[self.text.index("  workflow_run:"):]
+        triggers = triggers[:triggers.index("\n\n")]
+        gate = self.text[self.text.index("  gate:"):self.text.index("\n  run:")]
+        for name in bg.GATED:
+            self.assertIn(f'"{name}"', triggers)
+            self.assertIn(f"github.event.workflow_run.name == '{name}'", gate)
+            self.assertIn(f'[ "$TRIGGER" = "{name}" ]', gate)
+
+    def test_idle_runs_get_a_group_of_their_own(self):
+        group = self.text[self.text.index("\nconcurrency:"):self.text.index("\njobs:")]
+        self.assertIn("cancel-in-progress: false", group)
+        self.assertIn("format('pipeline-idle-{0}', github.run_id) || 'pipeline'", group)
+        for name in bg.GATED:      # the same failed runs the gate job looks at stay in the group
+            self.assertIn(f"github.event.workflow_run.name == '{name}'", group)
+        try:
+            import yaml
+        except ImportError:
+            return
+        doc = yaml.safe_load(self.text)
+        self.assertTrue(doc["concurrency"]["group"].startswith("${{ ") and doc["concurrency"]["group"].endswith(" }}"))
+        self.assertEqual(sorted(doc[True]["workflow_run"]["workflows"]),
+                         sorted(["Harvest live listings", *bg.GATED]))
 
 
 class StoreTests(unittest.TestCase):
