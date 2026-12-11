@@ -1,31 +1,31 @@
 {
- "generatedAt": "2026-12-10T05:31:43+00:00",
+ "generatedAt": "2026-12-11T08:32:34+00:00",
  "minCleanDays": 4,
  "sources": [
   {
    "source": "3JT4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 1,
-   "cleanDays30": 1,
-   "lastClean": "2026-12-10T04:34:37+00:00",
+   "cleanDays7": 2,
+   "cleanDays30": 2,
+   "lastClean": "2026-12-11T06:48:04+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-10T04:34:37+00:00",
+   "lastRead": "2026-12-11T06:48:04+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": [
-    "read cleanly on 1 of the last 7 days"
+    "read cleanly on 2 of the last 7 days"
    ]
   },
   {
    "source": "6ZN6",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 3,
-   "cleanDays30": 3,
-   "lastClean": "2026-12-10T05:14:56+00:00",
+   "cleanDays7": 4,
+   "cleanDays30": 4,
+   "lastClean": "2026-12-11T08:15:55+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-10T05:14:56+00:00",
+   "lastRead": "2026-12-11T08:15:55+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -34,11 +34,11 @@
    "source": "CIX4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 3,
-   "cleanDays30": 3,
-   "lastClean": "2026-12-10T04:39:07+00:00",
+   "cleanDays7": 4,
+   "cleanDays30": 4,
+   "lastClean": "2026-12-11T07:37:30+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
-   "lastRead": "2026-12-10T04:39:07+00:00",
+   "lastRead": "2026-12-11T07:37:30+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -60,16 +60,14 @@
    "source": "OBPH",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 3,
-   "cleanDays30": 4,
-   "lastClean": "2026-12-10T04:35:54+00:00",
+   "cleanDays7": 4,
+   "cleanDays30": 5,
+   "lastClean": "2026-12-11T07:34:16+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-10T04:35:54+00:00",
+   "lastRead": "2026-12-11T07:34:16+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
-   "warnings": [
-    "read cleanly on 3 of the last 7 days"
-   ]
+   "warnings": []
   },
   {
    "source": "TFRY",
@@ -79,9 +77,9 @@
    "cleanDays30": 0,
    "lastClean": null,
    "firstRead": "2026-12-08T03:22:16+00:00",
-   "lastRead": "2026-12-10T04:37:48+00:00",
-   "lastOutcome": "partial",
-   "coolUntil": null,
+   "lastRead": "2026-12-11T07:35:59+00:00",
+   "lastOutcome": "refused",
+   "coolUntil": "2026-12-14T07:35:59.928515+00:00",
    "warnings": []
   }
  ]
