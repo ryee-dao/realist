@@ -38,29 +38,26 @@
 .tv-ondemand .ghost { padding: 10px 20px; font-size: 14px; min-height: 42px; }
 
 /* ---- the star: a real button with a label ----
-   Saved: filled, with its own room in the chip. Selected (a tap or click): the chip makes room for it. Hovered or
-   keyboard-focused: shown just past the chip's end without moving anything. */
+   Saved: filled, with its own room in the chip. Selected, hovered or keyboard-focused: the chip extends to make room
+   for it. */
 .sv-pair { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
 .sv-chip { border-radius: 999px; padding: 4px 11px; white-space: normal; text-align: left; position: relative; }
 .sv-star { border: 0; background: none; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
 .sv-star:hover, .sv-star.on { color: var(--brand); }
 .sv-star:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-/* on a chip: absolutely placed over the chip's right end (saved) or just past it (unsaved, while shown) */
+/* on a chip: absolutely placed over the chip's own right end */
 .sv-pair > .sv-star { position: absolute; top: 0; bottom: 0; width: 28px; display: grid; place-items: center; z-index: 2; border-radius: 0 999px 999px 0; }
 /* saved, and the selected chip (a deliberate tap or click): real room for the star inside the chip; the row may reflow */
 .sv-pair:is(.saved, .sel) .sv-chip { padding-right: 28px; }
 .sv-pair:is(.saved, .sel) > .sv-star { right: 0; }
-/* mouse hover and keyboard focus: the star sits just past the chip's end, over the 4px gap and part of the next
-   chip's 11px padding only (never its letters), raised above it; nothing moves */
-.sv-pair:not(.saved):not(.sel) > .sv-star { left: calc(100% - 9px); width: 22px; opacity: 0; pointer-events: none;
-  background: var(--surface-2); border: 1px solid var(--line); border-left: 0; }
-.sv-pair:not(.saved):not(.sel):focus-within { z-index: 3; }
+/* mouse hover and keyboard focus: the badge itself extends to hold the star, like a saved one; its neighbours shift
+   along. The star never sits outside its own badge. */
+.sv-pair:not(.saved):not(.sel) > .sv-star { right: 0; opacity: 0; pointer-events: none; }
+.sv-pair:not(.saved):not(.sel):focus-within .sv-chip { padding-right: 28px; }
 .sv-pair:not(.saved):not(.sel):focus-within > .sv-star { opacity: 1; pointer-events: auto; }
-.sv-pair:not(.saved):not(.sel):focus-within .sv-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 @media (hover: hover) {
-  .sv-pair:not(.saved):not(.sel):hover { z-index: 3; }
+  .sv-pair:not(.saved):not(.sel):hover .sv-chip { padding-right: 28px; }
   .sv-pair:not(.saved):not(.sel):hover > .sv-star { opacity: 1; pointer-events: auto; }
-  .sv-pair:not(.saved):not(.sel):hover .sv-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 }
 /* in the ranked list: the row keeps a slot at its right end */
 .tv-row .sv-star { flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 17px; display: grid; place-items: center; }
