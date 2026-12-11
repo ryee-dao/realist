@@ -1,0 +1,93 @@
+/* Find areas: the one-line goal, the scrolling ranked list, "Your areas", the table on request, and the quiet star on
+   rows, chips and table rows (components/RankList.tsx, pages/Screener.tsx). */
+/* your areas: one line of small chips */
+.tv-yours { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; }
+.tv-yours-k { font-weight: 600; flex: none; }
+.tv-yours-list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px; }
+.tv-yours-list::-webkit-scrollbar { display: none; }
+.tv-ychip { flex: none; border: 0; border-radius: 999px; padding: 4px 10px; background: var(--brand-soft); color: var(--brand-ink); font: 500 13px var(--font); }
+.tv-ychip span { margin-left: 6px; }
+.tv-go { margin-left: auto; flex: none; color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+/* the ranked list: every area, about six rows tall, scrolling, with a fade while there is more below */
+.tv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.tv-head h3 { font-size: 16px; font-weight: 600; }
+.tv-count { font-size: 13px; }
+.tv-head .ghost { margin-left: auto; align-self: center; }
+.tv-hint { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--muted); }
+.tv-scroll { position: relative; margin-top: 8px; }
+.tv-scroll::after { content: ""; position: absolute; left: 0; right: 10px; bottom: 0; height: 40px; pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--surface) 0%, transparent), var(--surface)); transition: opacity 0.15s; }
+.tv-scroll.end::after { opacity: 0; }
+.tv-toplist { list-style: none; margin: 0; padding: 0 6px 0 0; max-height: 300px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; border-radius: 10px; }
+.tv-toplist:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.tv-row { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); }
+.tv-row:first-child { border-top: 0; }
+.tv-pick { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; min-height: 46px; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: baseline; gap: 2px 10px; padding: 11px 4px 11px 8px; border-radius: 10px; }
+.tv-pick:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.tv-pick:hover .tv-name { text-decoration: underline; }
+.tv-row.on { background: var(--brand-soft); border-radius: 10px; }
+.tv-row.on .tv-name { color: var(--brand-ink); }
+.tv-n { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tv-name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.tv-fig { font-size: 13.5px; text-align: right; color: var(--text-2); }
+.tv-fig .mp-s { display: none; }
+.tv-ondemand { display: flex; justify-content: center; }
+.tv-ondemand .ghost { padding: 10px 20px; font-size: 14px; min-height: 42px; }
+
+/* ---- the star: a real button with a label ----
+   Saved: filled, with its own room in the chip. Selected (a tap or click): the chip makes room for it. Hovered or
+   keyboard-focused: shown just past the chip's end without moving anything. */
+.sv-pair { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
+.sv-chip { border-radius: 999px; padding: 4px 11px; white-space: normal; text-align: left; position: relative; }
+.sv-star { border: 0; background: none; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
+.sv-star:hover, .sv-star.on { color: var(--brand); }
+.sv-star:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+/* on a chip: absolutely placed over the chip's right end (saved) or just past it (unsaved, while shown) */
+.sv-pair > .sv-star { position: absolute; top: 0; bottom: 0; width: 28px; display: grid; place-items: center; z-index: 2; border-radius: 0 999px 999px 0; }
+/* saved, and the selected chip (a deliberate tap or click): real room for the star inside the chip; the row may reflow */
+.sv-pair:is(.saved, .sel) .sv-chip { padding-right: 28px; }
+.sv-pair:is(.saved, .sel) > .sv-star { right: 0; }
+/* mouse hover and keyboard focus: the star sits just past the chip's end, over the 4px gap and part of the next
+   chip's 11px padding only (never its letters), raised above it; nothing moves */
+.sv-pair:not(.saved):not(.sel) > .sv-star { left: calc(100% - 9px); width: 22px; opacity: 0; pointer-events: none;
+  background: var(--surface-2); border: 1px solid var(--line); border-left: 0; }
+.sv-pair:not(.saved):not(.sel):focus-within { z-index: 3; }
+.sv-pair:not(.saved):not(.sel):focus-within > .sv-star { opacity: 1; pointer-events: auto; }
+.sv-pair:not(.saved):not(.sel):focus-within .sv-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+@media (hover: hover) {
+  .sv-pair:not(.saved):not(.sel):hover { z-index: 3; }
+  .sv-pair:not(.saved):not(.sel):hover > .sv-star { opacity: 1; pointer-events: auto; }
+  .sv-pair:not(.saved):not(.sel):hover .sv-chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+}
+/* in the ranked list: the row keeps a slot at its right end */
+.tv-row .sv-star { flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 17px; display: grid; place-items: center; }
+.tv-row .sv-star:not(.on) { opacity: 0; pointer-events: none; }
+.tv-row:is(.on, :focus-within) .sv-star { opacity: 1; pointer-events: auto; }
+@media (hover: hover) { .tv-row:hover .sv-star { opacity: 1; pointer-events: auto; } }
+/* in the table: the same, in its first column */
+table.data .f-star:not(.on) { opacity: 0; }
+table.data tr:is(:hover, .sel, :focus-within) .f-star { opacity: 1; }
+@media (hover: none) { table.data tr:not(.sel) .f-star:not(.on) { opacity: 0.35; } }
+.sv-save.on { background: var(--brand-soft); color: var(--brand-ink); border-color: transparent; }
+
+@media (max-width: 600px) {
+  .tv-pick { grid-template-columns: 24px minmax(0, 1fr); }
+  .tv-fig { grid-column: 2; text-align: left; }
+  .tv-toplist { max-height: 352px; }
+  .tv-yours .tv-go { font-size: 13px; }
+  .tv-count { display: none; }
+  .tv-fig .mp-l { display: none; }
+  .tv-fig .mp-s { display: inline; }
+}
+@media (pointer: coarse) {
+  .sv-chip { min-height: 40px; padding-block: 8px; }
+  .sv-pair:is(.saved, .sel) > .sv-star { width: 34px; }
+  .sv-pair:is(.saved, .sel) .sv-chip { padding-right: 34px; }
+  .tv-ychip, .city-btn, .lc-goal-line .lc-link { min-height: 40px; }
+
+}
+/* phones held sideways: the list keeps a strip of page around it */
+@media (orientation: landscape) and (max-height: 500px) { .tv-toplist { max-height: calc(100dvh - 150px); } }

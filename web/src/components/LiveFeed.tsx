@@ -124,30 +124,28 @@ export default function LiveTerminal({ index, city, note, lag, checked }: { inde
       {hasListings && <Segmented label="Show" value={stream} onChange={setStream}
         options={[{ id: 'sales', label: 'Sales (public records)' }, { id: 'listings', label: 'Listings (for sale now)' }]} />}
       {showListings
-        ? <ListingsFeed data={listings.loaded!.data} fresh={listings.loaded!.fresh} shown={listings.shown} city={city} name={name} next={next} />
+        ? <ListingsFeed data={listings.loaded!.data} fresh={listings.loaded!.fresh} shown={listings.shown} name={name} next={next} />
         : <>
       <ul className="lag">
         {lag.map((c) => <li key={c.id}>{lag.length > 1 && <b>{c.name}</b>}<span>Newest sale the city has published: {dateLabel(c.latestSale)}</span><em>checked {dateLabel(checked.slice(0, 10)).replace(/, \d{4}$/, '')}</em></li>)}
       </ul>
       <div className="term-box">
         <div className="term-body" aria-live="off">
-          <div className="term-line cmd"><span className="term-prompt">$</span> realist intake --city {city}</div>
           {data && (stored
-            ? <div className="term-line cmd"><span className="term-ok">stored</span> <em>latest stored sales · {data.records.length} newest · no intake sample yet</em></div>
-            : <div className="term-line cmd"><span className="term-ok">read</span> {data.readAt ? utc(data.readAt) : '–'} <em>· {data.records.length} newest records · from our last run</em></div>)}
-          {error && <div className="term-line cmd"><span className="term-err">ERR</span> {error}</div>}
+            ? <div className="term-line cmd"><span className="term-ok">Stored</span> <em>latest stored sales · {data.records.length} newest · no intake sample yet</em></div>
+            : <div className="term-line cmd"><span className="term-ok">Read</span> {data.readAt ? utc(data.readAt) : '–'} <em>· {data.records.length} newest records · from our last run</em></div>)}
+          {error && <div className="term-line cmd"><span className="term-err">Error</span> {error}</div>}
           {rows.map((r, i) => {
             const k = rowKey(r)
             const rej = r.verdict === 'reject'
             return (
               <div key={`${k}#${i}`} className={`term-line rec ${rej ? 'rej' : 'ok'} ${loaded!.fresh.has(k) ? 'arrive' : ''}`} title={r.source === 'stored' ? undefined : r.source}>
-                <span>{r.date}</span><b>{rej ? 'REJECT' : 'KEEP'}</b><span className="num">{r.price == null ? '–' : data!.priceSource || /tax roll/i.test(r.source) ? <span className="est" title={EST_TIP}>≈{usd(r.price)}</span> : usd(r.price)}</span>
+                <span>{r.date}</span><b>{rej ? 'Left out' : 'Kept'}</b><span className="num">{r.price == null ? '–' : data!.priceSource || /tax roll/i.test(r.source) ? <span className="est" title={EST_TIP}>≈{usd(r.price)}</span> : usd(r.price)}</span>
                 <span className="term-addr">{r.address || '–'}</span><em title={r.reason ?? undefined}>{rej ? reasonLabel(r.reason) : r.kind}</em>
               </div>
             )
           })}
           {done && <div className="term-line cmd"><em>{data!.records.length} shown · {keptN} kept · {data!.records.length - keptN} rejected</em></div>}
-          {done && <div className="term-line cursor">▍</div>}
         </div>
         <div className="term-foot">
           <span>next run in {next}</span>
@@ -159,7 +157,7 @@ export default function LiveTerminal({ index, city, note, lag, checked }: { inde
   )
 }
 
-function ListingsFeed({ data, fresh, shown, city, name, next }: { data: ListingIntake; fresh: Set<string>; shown: number; city: string; name: string; next: string }) {
+function ListingsFeed({ data, fresh, shown, name, next }: { data: ListingIntake; fresh: Set<string>; shown: number; name: string; next: string }) {
   const rows = data.records.slice(0, shown)
   const done = shown >= data.records.length
   const cityTail = new RegExp(`\\s+${name.replace(/[^\w ]/g, '.')}$`, 'i')   // "7154 Kindred St Philadelphia" -> the street
@@ -175,8 +173,7 @@ function ListingsFeed({ data, fresh, shown, city, name, next }: { data: ListingI
   return <>
     <div className="term-box">
       <div className="term-body" aria-live="off">
-        <div className="term-line cmd"><span className="term-prompt">$</span> realist listings --city {city}</div>
-        <div className="term-line cmd"><span className="term-ok">read</span> {data.readAt ? utc(data.readAt) : '–'} <em>· {data.records.length} newest homes · prices are asking prices</em></div>
+        <div className="term-line cmd"><span className="term-ok">Read</span> {data.readAt ? utc(data.readAt) : '–'} <em>· {data.records.length} newest homes · prices are asking prices</em></div>
         {rows.map((r, i) => {
           const k = listingKey(r)
           const drop = r.verdict === 'drop'
@@ -185,7 +182,7 @@ function ListingsFeed({ data, fresh, shown, city, name, next }: { data: ListingI
           const street = (r.address ?? '').split(',')[0].replace(cityTail, '').trim()
           return (
             <div key={`${k}#${i}`} className={`term-line rec lst ${drop ? 'rej' : 'ok'} ${warn ? 'warn' : ''} ${fresh.has(k) ? 'arrive' : ''}`}>
-              <span>{r.date ? <><span className="yr">{r.date.slice(0, 5)}</span>{r.date.slice(5)}</> : '–'}</span><b>{drop ? 'DROP' : 'KEEP'}</b>
+              <span>{r.date ? <><span className="yr">{r.date.slice(0, 5)}</span>{r.date.slice(5)}</> : '–'}</span><b>{drop ? 'Dropped' : 'Kept'}</b>
               <span className="num" title="Asking price">{r.price == null ? '–' : <>{usdCompact(r.price)} <small>ask</small></>}</span>
               <span className="term-addr" title={r.address ?? undefined}>{street || '–'}</span>
               <em className={warn || drop ? 'flag' : 'plain'} title={what}>{warn && <i className="warn-mark" aria-hidden="true">!</i>}{cap(r.reason)}{r.type && <span className="term-type"> · {r.type}</span>}</em>
@@ -195,7 +192,6 @@ function ListingsFeed({ data, fresh, shown, city, name, next }: { data: ListingI
         {done && <div className="term-line cmd"><em>{data.records.length} shown{tally ? ` · ${tally}` : ''}</em></div>}
         {done && hidden > 0 && <div className="term-line cmd"><em>{hidden} taken off: no longer for sale</em></div>}
         {done && skipText && <div className="term-line cmd"><em>skipped while reading: {skipText}</em></div>}
-        {done && <div className="term-line cursor">▍</div>}
       </div>
       <div className="term-foot">
         <span>next run in {next}</span>

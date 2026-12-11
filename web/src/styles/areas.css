@@ -80,7 +80,7 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
 .a-bars { display: grid; gap: 9px; justify-self: end; width: 100%; max-width: 160px; }
 .a-bar.quiet { opacity: .5; }
 .a-bar.quiet:hover { opacity: 1; }
-.a-group { padding: 12px 4px 5px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); }
+.a-group { padding: 12px 4px 5px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
 .a-rows > .a-group:first-child { padding-top: 8px; }
 /* the narrowest phones: room for the longest label ("Property / 1,000" and its grade) before the value */
 @media (max-width: 359px) {

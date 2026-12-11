@@ -40,7 +40,7 @@
 .mt-method summary::before { content: "▸"; font-size: 10px; transition: transform 0.12s; }
 .mt-method[open] summary::before { transform: rotate(90deg); }
 .mt-two { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
-.mt-two h4 { margin: 0 0 6px; font: 600 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.mt-two h4 { margin: 0 0 6px; font: 600 10.5px var(--mono); color: var(--muted); }
 .mt-plain { padding: 12px 14px; border-radius: 10px; background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent); }
 .mt-plain h4 { color: var(--brand-ink); }
 .mt-plain p { margin: 0; max-width: 72ch; font: 400 14px/1.6 var(--font); color: var(--text); }
@@ -51,7 +51,7 @@
   padding: 8px 6px; margin: 0 0 8px; overflow-x: auto; border-bottom: 1px dashed var(--line); }
 .mt-eq sub, .mt-eq sup, .mt-tech sub, .mt-tech sup { font-size: 0.72em; }
 .mt-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; max-width: 72ch; }
-.mt-kv dt { font: 500 10.5px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.mt-kv dt { font: 500 10.5px var(--mono); color: var(--muted); padding-top: 2px; }
 .mt-kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 
 /* closing cards */

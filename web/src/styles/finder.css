@@ -80,13 +80,11 @@
 /* ---- Areas page additions ---- */
 .a-tier-head { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* tier list as the first result: capped on big cities, "Show all" lifts the cap */
-.f-tiers.capped { max-height: 260px; overflow-y: auto; padding-right: 4px; }
 
 /* must-have toggles, scoring note, robustness */
 .f-slide { display: flex; align-items: center; gap: 6px; }
 .f-slide input[type="range"] { flex: 1; min-width: 0; width: auto; accent-color: var(--brand); margin: 0; }
-.f-must { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 0 7px; font: 600 10px/16px var(--mono); letter-spacing: 0.04em; cursor: pointer; }
+.f-must { flex: none; border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 0 7px; font: 600 10px/16px var(--mono); cursor: pointer; }
 .f-must:hover { border-color: var(--line-strong); color: var(--text-2); }
 .f-must.on { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); }
 .f-how { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 12px; color: var(--muted); }
@@ -129,7 +127,6 @@
   .f-inline input, .f-inline select { width: 100%; min-width: 0; box-sizing: border-box; }
   .f-weights .f-lg { display: none; }
   .f-weights .f-sm { display: inline; }
-  .f-tiers.capped { max-height: 260px; }
   .f-detail-title h2 { font-size: 17px; }
   .f-detail-score b { font-size: 22px; }
   .f-table { max-height: 560px; }
@@ -155,7 +152,6 @@
 }
 
 /* what the chosen goal counts, in one line under the goal buttons */
-.f-goal { margin: 0 0 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 /* partial incident coverage (Alameda County): which areas are ranked */
 .f-ranked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 4px; }
 .f-ranked-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
@@ -182,19 +178,12 @@
 .g-sq.hollow { background: transparent; }
 .g-sq.e.hollow { background: transparent; color: var(--bad); box-shadow: inset 0 0 0 1.5px var(--bad); }
 
-/* the watchlist (lib/areaPick.ts): stars on tier chips, table rows and the area card; a bar to New listings */
-.f-chip-pair { display: inline-flex; max-width: 100%; min-width: 0; }
-.f-chip-pair .f-chip { border-radius: 0 5px 5px 0; min-width: 0; white-space: normal; text-align: left; }   /* a name longer than the row wraps, not cut */
-.f-chip-star { flex: none; width: 24px; border: 1px solid var(--line); border-right: 0; border-radius: 5px 0 0 5px; background: var(--surface-2); color: var(--muted); font-size: 13px; line-height: 1; padding: 0; }
-.f-chip-star:hover { color: var(--warn); border-color: var(--line-strong); }
-.f-chip-pair.watched .f-chip-star { color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--surface-2)); border-color: var(--warn); }
-.f-chip-pair.watched .f-chip:not(.on) { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--surface-2)); color: var(--text); }
-.f-table table.data th.f-star-h { width: 36px; text-align: center; color: var(--warn); font-size: 15px; }
+/* saved areas (lib/areaPick.ts): the table's star column and the map key (the quiet star: styles/finder-list.css) */
+.f-table table.data th.f-star-h { width: 40px; text-align: center; color: var(--muted); font-size: 15px; }
 .f-key-watch { border: 2px dashed var(--warn); background: transparent; }
 .f-star-c { width: 36px; padding: 0 !important; text-align: center; }
-.f-star { width: 34px; height: 30px; border: 0; background: none; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; vertical-align: middle; }
-.f-star:hover { color: var(--warn); }
-.f-star.on { color: var(--warn); }
+.f-star { width: 40px; height: 40px; border: 0; background: none; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; vertical-align: middle; }
+.f-star:hover, .f-star.on { color: var(--brand); }
 .f-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .f-detail-actions .f-more { margin: 0; }
 .f-watch-btn { font-size: 13px; padding: 6px 14px; }
@@ -202,19 +191,6 @@
 .f-watch-btn.on { background: var(--brand); border-color: var(--brand); color: var(--bg); }
 .f-watch-btn.on:hover { color: var(--bg); filter: brightness(1.08); }
 .f-watchchip.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
-.f-watch-hint { font-size: 12.5px; color: var(--muted); align-self: center; }
-.f-pickbar { position: sticky; bottom: 10px; z-index: 50; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
-  margin-top: -4px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); border: 1px solid var(--brand); border-radius: 10px;
-  background: color-mix(in srgb, var(--brand-soft) 70%, var(--surface)); box-shadow: 0 6px 20px rgb(0 0 0 / 0.3); }
-.f-pickbar b { font-weight: 600; color: var(--text); }
-.f-pickbar .f-go { margin-left: auto; }
-.f-go { background: var(--brand); border-color: var(--brand); color: var(--bg); text-decoration: none; }
-.f-go:hover { color: var(--bg); filter: brightness(1.08); }
-.f-clear { border: 0; background: none; padding: 0; color: var(--brand-ink); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-@media (max-width: 560px) {
-  .f-chip-star { width: 30px; font-size: 15px; }
-  .f-chip-pair .f-chip { padding: 5px 8px; }
-}
 /* the dated comparison (San Francisco Find areas): today's figures, then the old prices as history */
 .da-table .da-groups th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: none; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
 .da-table .da-then, .da-table .da-first { border-left: 2px solid var(--line-strong); }
@@ -226,8 +202,4 @@
   .f-table table.data.da-table th:nth-child(-n+3), .f-table table.data.da-table td:nth-child(-n+3) { position: static; width: auto; min-width: 0; max-width: none; box-shadow: none; }
   .f-table table.data.da-table tr:not(.da-groups) th:first-child, .f-table table.data.da-table td:first-child { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 132px; min-width: 132px; max-width: 132px; box-shadow: inset -1px 0 0 var(--line); }
   .f-table table.data.da-table tr.sel td:first-child { background: var(--brand-soft); }
-}
-/* phones held sideways: a slimmer watchlist bar */
-@media (orientation: landscape) and (max-height: 500px) {
-  .f-pickbar { bottom: 6px; padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px)); }
 }

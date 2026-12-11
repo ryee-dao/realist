@@ -63,7 +63,7 @@
 .ex-place-pop li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 7px; font-size: 13px; cursor: pointer; }
 .ex-place-pop li.hi { background: var(--brand-soft); color: var(--brand-ink); }
 .ex-place-pop li em { font: 500 11.5px var(--mono); font-style: normal; color: var(--muted); }
-.ex-place-pop li.ex-place-hint { cursor: default; font-size: 11px; color: var(--muted); padding-block: 3px; text-transform: uppercase; letter-spacing: 0.06em; }
+.ex-place-pop li.ex-place-hint { cursor: default; font-size: 11px; color: var(--muted); padding-block: 3px; }
 .ex-place-none { padding: 9px 11px; font-size: 13px; color: var(--muted); }
 
 /* results */
@@ -100,7 +100,7 @@
 
 /* group table with inline bars */
 .ex-grow { display: grid; grid-template-columns: minmax(120px, 210px) minmax(0, 1fr) 64px 76px 70px; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-.ex-grow-head { font: 500 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding-block: 4px; }
+.ex-grow-head { font: 500 10.5px var(--mono); color: var(--muted); padding-block: 4px; }
 .ex-grow .n { text-align: right; font-variant-numeric: tabular-nums; }
 .ex-glist { list-style: none; margin: 0; padding: 0; }
 .ex-glist .ex-grow:last-child { border-bottom: 0; }
@@ -123,7 +123,7 @@ button.ex-gname:hover { color: var(--brand-ink); text-decoration: underline; }
 .ex-srow.nosize { grid-template-columns: 96px minmax(0, 1fr) 52px 120px; }
 .ex-srow.nosize.nobeds { grid-template-columns: 96px minmax(0, 1fr) 120px; }
 .ex-sales li:last-child { border-bottom: 0; }
-.ex-srow-head { font: 500 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding-block: 4px; }
+.ex-srow-head { font: 500 10.5px var(--mono); color: var(--muted); padding-block: 4px; }
 .ex-srow .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ex-sdate { color: var(--text-2); white-space: nowrap; }
 .ex-saddr { display: flex; flex-direction: column; min-width: 0; }

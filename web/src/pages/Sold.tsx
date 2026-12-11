@@ -109,7 +109,7 @@ export default function SoldPage({ city }: { city: City }) {
                   <span className="c-price">{few ? <span className="muted">Too few sales</span> : <b>{usd(Math.round(r.median! / 1000) * 1000)}</b>}</span>
                   <span className="c-range"><small className="k">Middle half </small>{few ? '–' : `${usdCompact(r.p25)} – ${usdCompact(r.p75)}`}</span>
                   {!noSize && <span className="c-ppsf"><small className="k">Per sq ft </small>{r.ppsf == null ? '–' : usd(r.ppsf)}</span>}
-                  <span className="c-yoy">{r.medianYoY == null ? <span className="muted">–</span> : <>{r.medianYoY > 0 ? '▲' : r.medianYoY < 0 ? '▼' : '■'} {pct(Math.abs(r.medianYoY)).replace('+', '')}<small className="k"> {vsWord}</small></>}</span>
+                  <span className="c-yoy">{r.medianYoY == null ? <span className="muted">–</span> : <>{r.medianYoY > 0.05 ? 'up ' : r.medianYoY < -0.05 ? 'down ' : 'flat '}{Math.abs(r.medianYoY) > 0.05 && pct(Math.abs(r.medianYoY)).replace('+', '')}<small className="k"> {vsWord}</small></>}</span>
                   {!noCounts && <span className="c-n">{num(r.n)}<small className="k"> sold</small><small className="muted"> {r.salesChange == null ? '' : `(${pct(r.salesChange, 0)})`}</small></span>}
                   {!noCounts && <span className="c-pace">{r.pace === 'up' ? <i className="pace up">Selling more</i> : r.pace === 'down' ? <i className="pace down">Selling less</i> : <span className="muted">{r.pace === 'flat' ? 'Steady' : '–'}</span>}</span>}
                   <span className="c-latest"><small className="k">Latest </small>{P.dated && r.latestSale ? dateLabel(r.latestSale) : shortDate(r.latestSale)}</span>

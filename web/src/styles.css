@@ -3,45 +3,47 @@
    defined once per theme here; components below use only the tokens.
    Status "good" is a lime green, kept apart in hue from the mint data/brand green so pass chips and
    check lights never read as data marks (and vice versa). */
+/* Realist (Calm): a warm, light, home-search look. Light is the default; data-theme="dark" swaps in a warm charcoal
+   set with the same calm teal accent. Every colour is a token, defined once per theme here. */
 :root {
-  color-scheme: dark;
-  --radius: 14px;
-  --bg: #121416; --surface: #1a1d20; --surface-2: #202428; --text: #e8eaec; --text-2: #b0b6bc; --muted: #858d96;
-  --line: #2a2f34; --line-strong: #3d444b; --brand: #43c58a; --brand-soft: #183428; --brand-ink: #86e0b5; --accent: #43c58a;
-  --grid: #23282c; --spark: #56606a; --series-1: #43c58a;
-  /* four home types: blue, orange, aqua, yellow (colour-blind-safe order) */
-  --type-1: #3987e5; --type-2: #d95926; --type-3: #199e70; --type-4: #c98500;
-  /* sequential (price, tiers): dark = low, bright = high */
-  --seq-1: #2d6149; --seq-2: #307b59; --seq-3: #3d9d70; --seq-4: #6cc79b; --seq-5: #c9f0dc;
-  /* diverging (change): blue = fell, neutral graphite middle, red = rose */
-  --div-1: #5598e7; --div-2: #1c5cab; --div-3: #4a5056; --div-4: #9c3d3c; --div-5: #e66767;
-  /* heat (reported incidents): kept apart from the green price ramp so the two sides of a compare differ */
-  --heat-1: #4a2a12; --heat-2: #7a4318; --heat-3: #b5621f; --heat-4: #e8893a; --heat-5: #ffc98f;
-  --good: #a3d65c; --good-ink: #b9e27f; --warn: #f2b33d; --warn-ink: #f5c060; --bad: #ef6b6b;
-  /* a visual inconsistency seen in a listing photo (the purple mark): apart from warn yellow and bad red */
-  --odd: #b48cf5;
-  --map-filter: invert(1) hue-rotate(180deg) saturate(0.2) brightness(0.82) contrast(0.92);
-  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-:root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eef2ef; --surface: #fcfdfc; --surface-2: #f2f5f3; --text: #161b19; --text-2: #47524d; --muted: #5f6b65;
-  --line: #dbe2de; --line-strong: #bcc7c1; --brand: #178757; --brand-soft: #dcefe4; --brand-ink: #0f6b46; --accent: #12784e;
-  --grid: #e5eae7; --spark: #98a69f; --series-1: #1a8a5a;
+  --radius: 16px;
+  --bg: #f8f5f0; --surface: #ffffff; --surface-2: #f3eee7; --text: #2a2622; --text-2: #574f48; --muted: #6b625a;
+  --line: #ece5db; --line-strong: #d9cfc2; --brand: #276f6d; --brand-soft: #e3f1ef; --brand-ink: #1d5f5d; --accent: #276f6d;
+  --grid: #eee8df; --spark: #b3a89c; --series-1: #276f6d;
   --type-1: #2a78d6; --type-2: #e0602b; --type-3: #14946b; --type-4: #c08400;
   /* sequential: light = low, dark = high */
-  --seq-1: #d6efe1; --seq-2: #9bd6b7; --seq-3: #55b289; --seq-4: #23825a; --seq-5: #0e5137;
-  --div-1: #1c5cab; --div-2: #86b6ef; --div-3: #c9ceca; --div-4: #f1a9a8; --div-5: #c93a39;
+  --seq-1: #d9efec; --seq-2: #a3d6d0; --seq-3: #5fb0a8; --seq-4: #2d827c; --seq-5: #155452;
+  --div-1: #1c5cab; --div-2: #86b6ef; --div-3: #d3cdc5; --div-4: #f1a9a8; --div-5: #c93a39;
   --heat-1: #fde0c2; --heat-2: #f9b678; --heat-3: #f08a3c; --heat-4: #d2601a; --heat-5: #8f3b0a;
-  --good: #5a8f16; --good-ink: #456f0f; --warn: #d79a06; --warn-ink: #7a5200; --bad: #b83232;
+  --good: #4d8a3a; --good-ink: #3c6e2c; --warn: #d79a06; --warn-ink: #7a5200; --bad: #b83232;
   --odd: #7038c0;
-  --map-filter: saturate(0.3) brightness(1.02);
+  --shadow: 0 1px 2px rgba(70, 50, 30, 0.05), 0 6px 20px rgba(70, 50, 30, 0.05);
+  --map-filter: saturate(0.35) sepia(0.08) brightness(1.02);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* numbers use the text font's figures, not a code font */
+  --mono: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1b1917; --surface: #24211f; --surface-2: #2d2926; --text: #f1ece6; --text-2: #c9c0b6; --muted: #aca298;
+  --line: #36312d; --line-strong: #4b443e; --brand: #6cb8b1; --brand-soft: #21393a; --brand-ink: #a2d8d2; --accent: #6cb8b1;
+  --grid: #2f2b28; --spark: #6d655e; --series-1: #6cb8b1;
+  --type-1: #3987e5; --type-2: #d95926; --type-3: #199e70; --type-4: #c98500;
+  /* sequential: dark = low, bright = high */
+  --seq-1: #24504d; --seq-2: #2f6d69; --seq-3: #43918b; --seq-4: #75bdb5; --seq-5: #cdeeea;
+  --div-1: #5598e7; --div-2: #1c5cab; --div-3: #4f4943; --div-4: #9c3d3c; --div-5: #e66767;
+  --heat-1: #4a2a12; --heat-2: #7a4318; --heat-3: #b5621f; --heat-4: #e8893a; --heat-5: #ffc98f;
+  --good: #9cc77a; --good-ink: #b5d99a; --warn: #f2b33d; --warn-ink: #f5c060; --bad: #ef6b6b;
+  --odd: #b48cf5;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --map-filter: invert(1) hue-rotate(180deg) saturate(0.15) brightness(0.85) contrast(0.9);
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--text); font: 400 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--text); font: 400 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration: none; }
 p a, .footer a { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }
 h1, h2, h3 { margin: 0; text-wrap: balance; }
@@ -55,7 +57,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 0; height: 100vh; }
 .brand { display: flex; align-items: center; gap: 9px; font: 700 18px var(--font); color: var(--text); padding: 0 10px 14px; }
 .brand svg { color: var(--brand); }
-.side-label { padding: 14px 10px 4px; color: var(--muted); font: 500 10.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.side-label { padding: 14px 10px 4px; color: var(--muted); font: 500 10.5px var(--mono); }
 .side a.item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; color: var(--text-2); font-weight: 500; }
 .side a.item:hover { background: var(--surface-2); }
 .side a.item.on { background: var(--brand-soft); color: var(--brand-ink); }
@@ -140,7 +142,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---- tables ---- */
 .table-scroll { overflow: auto; }
 table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-table.data th { text-align: left; font: 500 10.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding: 7px 10px; white-space: nowrap; position: sticky; top: 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+table.data th { text-align: left; font: 500 10.5px var(--mono); color: var(--muted); padding: 7px 10px; white-space: nowrap; position: sticky; top: 0; background: var(--surface); border-bottom: 1px solid var(--line); }
 table.data th.num { text-align: right; }
 table.data td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.data tbody tr:last-child td { border-bottom: 0; }
@@ -151,7 +153,7 @@ table.data tr.sel td { background: var(--brand-soft); }
 .sort { border: 0; background: none; padding: 0; font: inherit; color: inherit; display: inline-flex; gap: 4px; }
 .sort:hover { color: var(--text); }
 .sort-mark { width: 10px; display: inline-block; }
-.chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 5px; padding: 2px 8px; font: 600 11px var(--mono); letter-spacing: 0.04em; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 5px; padding: 2px 8px; font: 600 11px var(--mono); background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); white-space: nowrap; }
 .chip.pass { background: color-mix(in srgb, var(--good) 16%, var(--surface)); color: var(--good-ink); border-color: transparent; }
 .chip.warn { background: color-mix(in srgb, var(--warn) 20%, var(--surface)); color: var(--warn-ink); border-color: transparent; }
 .chip.fail { background: color-mix(in srgb, var(--bad) 16%, var(--surface)); color: var(--bad); border-color: transparent; }
@@ -173,7 +175,7 @@ table.data tr.sel td { background: var(--brand-soft); }
 
 /* ---- pipeline ---- */
 .stage { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; position: relative; }
-.stage small { display: block; color: var(--muted); font: 500 10.5px var(--mono); letter-spacing: 0.09em; text-transform: uppercase; }
+.stage small { display: block; color: var(--muted); font: 500 10.5px var(--mono); }
 .stage b { display: block; font: 600 20px var(--mono); letter-spacing: -0.02em; margin: 4px 0 2px; }
 .stage span { font-size: 12.5px; color: var(--text-2); }
 .checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 28px; }
@@ -203,50 +205,6 @@ code { font: 500 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; bac
   .side a.item, .ghost, .segmented > * { transition: background-color 0.12s, color 0.12s, border-color 0.12s; }
 }
 
-/* ---- city ticker: the markets side by side (--cities columns, set by App), and the city switcher ---- */
-.ticker { display: grid; grid-template-columns: repeat(var(--cities, 3), minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
-.ticker a { padding: 11px 16px; border-left: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; }
-.ticker a:first-child { border-left: 0; }
-.ticker .t-short { display: none; }
-/* four or more cities: names stay on one line, and the sparkline goes where the columns get narrow */
-.ticker.many small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1400px) { .ticker.many .spark { display: none; } }
-.ticker a:hover { background: var(--surface-2); }
-.ticker a.on { background: var(--surface-2); box-shadow: inset 0 2px 0 var(--brand); }
-/* line-height 1.32 = JetBrains Mono's own, fixed so the ticker keeps its height while the web font loads (no layout shift) */
-.ticker small { font: 500 10.5px/1.32 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); grid-column: 1; }
-.ticker b { font: 600 17px/1.32 var(--mono); letter-spacing: -0.02em; grid-column: 1; }
-.ticker b em { font: 500 12px var(--mono); font-style: normal; color: var(--accent); margin-left: 8px; }
-.ticker .spark { grid-column: 2; grid-row: 1 / 3; }
-/* the menu sits outside the bar's box, so the bar does not clip (its end tiles round their own corners) */
-.ticker { overflow: visible; }
-.ticker > :first-child { border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px); }
-.ticker > :last-child { border-radius: 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0; }
-/* the year of a dated city's prices, beside its change (lib/period.ts) */
-.ticker em .t-when { color: var(--muted); }
-.ticker em .t-chg + .t-when { margin-left: 7px; }
-/* the last tile: a menu of the other cities (components/CityBar.tsx); dressed like the tiles beside it */
-.ticker .t-more { position: relative; border-left: 1px solid var(--line); min-width: 0; }
-.ticker .t-more-btn { all: unset; box-sizing: border-box; width: 100%; height: 100%; cursor: pointer; padding: 11px 30px 11px 16px;
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; border-radius: inherit; color: var(--text); }
-.ticker .t-more-btn:hover { background: var(--surface-2); }
-.ticker .t-more-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.ticker .t-more.on .t-more-btn, .ticker .t-more.open .t-more-btn { background: var(--surface-2); }
-.ticker .t-more.on .t-more-btn { box-shadow: inset 0 2px 0 var(--brand); }
-.ticker .t-more-n { color: var(--text-2); }
-.ticker .t-caret { position: absolute; right: 10px; top: 50%; margin-top: -6px; color: var(--muted); transition: transform 0.15s; }
-.ticker .t-more.open .t-caret { transform: rotate(180deg); }
-.t-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 1100; min-width: 230px; display: grid; gap: 2px; padding: 5px;
-  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22); }
-.ticker .t-menu a, .main .ticker .t-menu a { border: 0; }
-.t-menu a, .main .ticker .t-menu a { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 9px 11px; border-radius: 8px; color: var(--text); }
-.t-menu a:hover, .t-menu a:focus-visible { background: var(--surface-2); outline: none; }
-.t-menu a.on, .ticker .t-menu a.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: none; }
-.t-menu-name { font: 600 13.5px var(--font); white-space: nowrap; }
-.t-menu-price { font: 600 13px var(--mono); white-space: nowrap; }
-.t-menu-price small, .main .ticker .t-menu-price small { display: inline; font: 500 11px var(--mono); letter-spacing: 0; color: var(--muted); }
-@media (max-width: 900px) { .ticker { grid-template-columns: 1fr; } .ticker a { border-left: 0; border-top: 1px solid var(--line); } .ticker a:first-child { border-top: 0; } }
-
 .leaflet-tile-pane { filter: var(--map-filter); }
 .sort { text-transform: inherit; letter-spacing: inherit; }
 .card-head .segmented { flex: none; }
@@ -258,7 +216,7 @@ code { font: 500 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; bac
 .chip em { font-style: normal; font-weight: 400; opacity: 0.85; }
 a.chip:hover { border-color: var(--line-strong); }
 .node { position: relative; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
-.node small { display: block; font: 500 10.5px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+.node small { display: block; font: 500 10.5px var(--mono); color: var(--accent); }
 .node b { display: block; font: 600 24px var(--mono); letter-spacing: -0.02em; margin: 4px 0 2px; }
 .node span { font-size: 12px; color: var(--text-2); }
 .feed { height: 372px; }
@@ -352,8 +310,8 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 
 @media (pointer: coarse) {
   /* bigger hit areas without changing the layout */
-  .segmented > * { min-height: 36px; }
-  .ghost.small { min-height: 34px; }
+  .segmented > * { min-height: 40px; }
+  .ghost.small { min-height: 40px; }
   .sort { padding-block: 10px; margin-block: -10px; }
   .lc-ext, .lc-foot a, .footer a { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
   .lc-link, .f-must, .f-how summary, .pipe-link { position: relative; }
@@ -369,11 +327,10 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
   html body .few-mark.few-mark::after { left: calc(16px - var(--tip-x, 16px)); right: auto; top: calc(100% + 8px); width: calc(100vw - 32px); max-width: 420px; box-sizing: border-box; z-index: 1200; }
   html body .odd-mark.odd-mark::after { left: calc(16px - var(--tip-x, 16px)); right: auto; top: calc(100% + 8px); width: calc(100vw - 32px); max-width: 420px; box-sizing: border-box; z-index: 1200; }
 }
-@media (min-width: 361px) and (max-width: 600px) {
-  .main .ticker small { font-size: 10.5px; letter-spacing: 0.02em; }
-}
 /* the footer's longer note keeps a readable line length beside the byline */
 .footer-note { flex: 1 1 28rem; max-width: 86ch; line-height: 1.5; }
+/* the city's data: how many sales, from when, through when (moved here from the top of each page) */
+.footer-data { flex: 1 1 100%; }
 
 /* Instant popover for grades, N/A marks and column definitions (components/InfoTip.tsx); drawn in a portal, fixed. */
 .info-trig { display: inline-flex; vertical-align: middle; cursor: help; }
@@ -398,3 +355,25 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 @media (orientation: landscape) and (max-height: 500px) {
   .main .map { max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); }
 }
+
+/* ---- Calm: softer surfaces, more air ---- */
+.card, .tile { border-color: var(--line); box-shadow: var(--shadow); padding: 18px 20px; }
+.main { gap: 20px; padding-top: 26px; }
+.page-head h1 { font-size: 26px; font-weight: 650; letter-spacing: -0.015em; }
+.side { background: var(--bg); border-right-color: transparent; }
+.side a.item { border-radius: 10px; padding: 9px 12px; }
+.side-label { font: 500 12.5px var(--font); }
+.segmented { border-radius: 20px; padding: 3px; }
+.segmented > * { border-radius: 999px; padding: 6px 14px; }
+.ghost { border-radius: 999px; }
+.chip { font-family: var(--font); border-radius: 999px; }
+.term-body, code { font-family: var(--code); }
+/* a one-line summary with a "Change" link (Find areas' goal, New listings' area ranks), and the small "?" that opens
+   an explanation (components/InfoTip.tsx) */
+.lc-goal-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); }
+.lc-goal-line b { color: var(--text); font-weight: 600; }
+.lc-goal-line .lc-link { border: 0; background: none; padding: 0; color: var(--brand-ink); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.q-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-strong);
+  font: 600 11px var(--font); color: var(--text-2); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

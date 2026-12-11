@@ -5,15 +5,16 @@ import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, yieldRange } from '../lib/rent'
 import { change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
-import { effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
+import { goalLabel, effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
 import { useGoal } from '../lib/useGoal'
 import { GoalPicker, WeightSliders } from '../components/GoalWeights'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
-import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
+import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
 import { listingsHref, useWatchlist } from '../lib/areaPick'
 import { noRanking, periods, Periods, spanNote } from '../lib/period'
 import DatedAreas from '../components/DatedAreas'
+import { RankList, YourAreas } from '../components/RankList'
 
 // The goals, factors, weights, pool and ranking are shared with New listings (lib/goal.ts), so a tier means the same
 // on both pages; the chosen goal and weights are kept in this browser (lib/useGoal.ts).
@@ -80,9 +81,13 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'rank', dir: 1 })
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
-  const [allTiers, setAllTiers] = useState(false)
+  const [allTiers, setAllTiers] = useState(false)   // the ranked list, or every area's chip grouped by tier
+
+
+  const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
+  const [tuning, setTuning] = useState(false)   // the goal, sliders and limits open on "Change"
   // the watchlist: starred areas, kept in this browser, carried to New listings (lib/areaPick.ts)
-  const [watchlist, toggleWatch, clearWatch] = useWatchlist(city.id)
+  const [watchlist, toggleWatch] = useWatchlist(city.id)
   const [watchOnly, setWatchOnly] = useState(false)
   // Partial incident coverage (Alameda County: only some towns publish incidents). An area with no incident data is
   // never scored at the middle on incidents: either every area is ranked with incidents left out (incident weights not
@@ -174,7 +179,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const watched = (a: Area) => watchlist.includes(a.key)
   const starButton = (a: Area, className = 'f-star') => {
     const on = watched(a)
-    return <button className={`${className} ${on ? 'on' : ''}`} aria-pressed={on} aria-label={on ? `Remove ${a.name} from watchlist` : `Add ${a.name} to watchlist`} title={on ? 'Watching' : 'Watch'}
+    return <button className={`${className} ${on ? 'on' : ''}`} aria-pressed={on} aria-label={on ? `Remove ${a.name} from your areas` : `Save ${a.name} to your areas`} title={on ? 'Saved: its listings are in New listings' : 'Save: follow its listings'}
       onClick={(e) => { e.stopPropagation(); toggleWatch(a.key) }}>{on ? '★' : '☆'}</button>
   }
   const tierBadge = (t: Tier, size = '') => <span className={`f-tier ${size}`} style={tierStyle(t, ramp)} aria-label={`${t} tier`}>{t}</span>
@@ -196,9 +201,23 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const detailOf = (a: Area, f: Factor) => f === 'yield' && a.rent != null ? [...rentLines(a, city.context), yieldRange(a)].filter(Boolean).join(' · ')
     : f === 'growth5' && change5Range(a) ? `Range ${change5Range(a)}` : f === 'growth1' && range1(a) ? `Range ${range1(a)}` : null
 
+  // the goal's main figure in words, for the ranked list ("14.4% rental yield")
+  const top = [...active].filter((f) => f.id !== 'price').sort((a, b) => ew[b.id] - ew[a.id])[0]
+  const figure = (a: Area) => { const v = top && value(a, top.id); return v ? `${v} ${top.label.toLowerCase()}` : null }
+  // a tap on a row or chip: select it, and on a phone bring its card into view (the map and keyboard select only)
+  const openArea = (key: string) => { setPicked(key); revealOnPhone(detailRef.current) }
+
   return (
     <div className="finder">
-      <section className="card f-controls">
+      <section className={`card f-controls calm ${tuning ? 'open' : ''}`}>
+        <div className="lc-goal-line">
+          <span>Areas ranked for <b>{goalLabel(goal.preset, presets).toLowerCase()}</b>{budget && <> · up to ${Number(budget).toLocaleString('en-US')}</>}</span>
+          <InfoTip tip={howFor(P).join(' ')} label="How ranking works"><span className="q-mark" aria-hidden="true">?</span></InfoTip>
+          <span className="muted" aria-hidden="true">·</span>
+          <button className="lc-link" aria-expanded={tuning} onClick={() => setTuning(!tuning)}>{tuning ? 'Done' : 'Change'}</button>
+          {hidden.length > 0 && <span className="f-hidden muted" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
+        </div>
+        {tuning && <>
         <div className="f-row">
           <GoalPicker goal={{ ...goal, choose: (id) => { goal.choose(id); setMust([]) } }} presets={presets} />
           <div className="f-inputs">
@@ -219,19 +238,23 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
         </div>}
         <div className="f-how">
           <details><summary>How scoring works</summary><span className="f-how-body">{howFor(P).map((l) => <span key={l}>{l}</span>)}</span></details>
-          {hidden.length > 0 && <span className="f-hidden" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
         </div>
+        </>}
       </section>
 
-      {scored.length > 0 && (
+      <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
+      {scored.length > 0 && !allTiers && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onTiers={() => setAllTiers(true)}
+        medianWindow={`12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`}
+        figure={figure} mark={(a) => starButton(a, 'sv-star tv-star')} />}
+      {scored.length > 0 && allTiers && (
         <section className="card f-tierlist">
           <header className="card-head">
-            <div><h3>By tier{amongTowns && <span className="f-among"> {amongTowns}</span>}</h3><p>{TIER_LINE}</p>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
+            <div><h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={TIER_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
               {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}</div>
-            {watchlist.length === 0 && <span className="f-watch-hint">☆ Watch areas to see their listings</span>}
-            {scored.length > 60 && <button className="ghost small" aria-expanded={allTiers} onClick={() => setAllTiers(!allTiers)}>{allTiers ? 'Show less' : 'Show all'}</button>}
+            <button className="ghost small" onClick={() => setAllTiers(false)}>Back to list</button>
+            <p className="tv-hint">Star an area to follow its homes for sale.</p>
           </header>
-          <div className={`f-tiers ${scored.length > 60 && !allTiers ? 'capped' : ''}`}>
+          <div className="f-tiers">
             {TIERS.map((t) => {
               const list = scored.filter((s) => s.tier === t)
               return (
@@ -240,11 +263,12 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                   <div className="f-chips">
                     {list.length === 0 && <span className="muted">none</span>}
                     {list.map((s) => (
-                      <span key={s.area.key} className={`f-chip-pair ${watched(s.area) ? 'watched' : ''}`}>
-                        {starButton(s.area, 'f-chip-star')}
-                        <button className={`f-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} onClick={() => { setPicked(s.area.key); requestAnimationFrame(() => detailRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })) }} title={`#${s.rank} · score ${s.score}`}>
+                      <span key={s.area.key} className={`sv-pair ${watched(s.area) ? 'saved' : ''} ${s.area.key === sel?.area.key ? 'sel' : ''}`}>
+                        <button className={`f-chip sv-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} aria-current={s.area.key === sel?.area.key ? 'true' : undefined}
+                          onClick={() => openArea(s.area.key)} title={`#${s.rank} · score ${s.score}`}>
                           {s.area.name}
                         </button>
+                        {starButton(s.area, 'sv-star')}
                       </span>
                     ))}
                   </div>
@@ -259,12 +283,12 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
         <section className="card">
           {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} height={window.innerWidth < 600 ? 300 : 420}
               selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
-              onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) { setPicked(a.key); revealOnPhone(detailRef.current) } }} />
+              onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
             : <div className="map loading" style={{ height: window.innerWidth < 600 ? 300 : 420 }}>Loading the map…</div>}
           <div className="map-legend">
             {TIERS.map((t) => <span key={t}><i className="key-box" style={{ background: ramp[TIER_SEQ[t]].bg }} />{t} tier</span>)}
             <span><i className="key-box f-key-out" />Left out</span>
-            {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Watchlist</span>}
+            {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
           </div>
         </section>
 
@@ -305,22 +329,25 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
             </div>
             {sel.area.listings && <ListingLine l={sel.area.listings} />}
             <div className="f-detail-actions">
-              <WatchButton on={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)} />
+              <button className={`ghost small sv-save ${watched(sel.area) ? 'on' : ''}`} aria-pressed={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)}>{watched(sel.area) ? 'Saved ✓' : 'Save area'}</button>
               <a className="ghost small f-more" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed View</a>
             </div>
           </> : <p className="muted">No area selected.</p>}
         </section>
       </div>
 
-      <section className="card f-rank">
-        <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} on watchlist` : `${scored.length} areas ranked`}</h3></div>
-          {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Watchlist ({watchlist.length})</button>}
+      <div className="tv-ondemand">
+        <button className="ghost" aria-expanded={tableOpen} onClick={() => setTableOpen(!tableOpen)}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>
+      </div>
+      {tableOpen && <section className="card f-rank">
+        <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} of your areas` : `${scored.length} areas ranked`}</h3></div>
+          {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Your areas ({watchlist.length})</button>}
         </header>
         {scored.length === 0 ? <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p> : (
           <div className="table-scroll f-table">
             <table className="data compact">
               <thead><tr>
-                <th className="f-star-h" title="Watchlist" aria-label="Watchlist">★</th>
+                <th className="f-star-h" title="Your areas" aria-label="Save">★</th>
                 <SortHead id="rank" label="#" sort={sort} onSort={onSort} />
                 <SortHead id="name" label={city.areaNoun} sort={sort} onSort={onSort} />
                 <SortHead id="score" label="Tier · score" sort={sort} onSort={onSort} />
@@ -332,7 +359,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                 {listed.map((s) => {
                   const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(' · ')
                   return (
-                    <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => { setPicked(s.area.key); revealOnPhone(detailRef.current) }}>
+                    <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => openArea(s.area.key)}>
                       <td className="f-star-c">{starButton(s.area)}</td>
                       <td className="rank">{s.rank}</td>
                       <td className="f-name" title={`${s.area.name}${sub ? ` · ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
@@ -352,13 +379,9 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
             </table>
           </div>
         )}
-      </section>
+      </section>}
 
-      {watchlist.length > 0 && <div className="f-pickbar" role="region" aria-label="Watchlist">
-        <b>★ {watchlist.length} on watchlist</b>
-        <button className="f-clear" onClick={() => { clearWatch(); setWatchOnly(false) }}>Clear</button>
-        <a className="ghost small f-go" href={listingsHref(city.id, [], { watch: true })}>See listings →</a>
-      </div>}
+
     </div>
   )
 }

@@ -5,7 +5,7 @@ import { useRoute, useTheme } from './lib/hooks'
 import { dateLabel, monthLabel, timeAgo } from './lib/format'
 import { site } from './site'
 import RollNote from './components/RollNote'
-import CityBar from './components/CityBar'
+import CityPicker from './components/CityPicker'
 
 // Each page is its own chunk, fetched when it is first opened (DuckDB-WASM only ever loads from inside Explore).
 const PAGES = {
@@ -91,21 +91,21 @@ export default function App() {
   const last = status?.last
   const warnings = last?.checks.filter((c) => c.status === 'warn').length ?? 0
   const noun = city?.areaNoun.toLowerCase() ?? 'area'
-  const title = { market: 'housing market', drivers: 'price drivers', areas: `by ${noun}`, sold: `sold prices by ${noun}`, explore: 'sales explorer', listings: 'new listings', compare: 'reported incidents', find: 'area finder' }[page] ?? ''
+  const title = { market: 'Housing market', drivers: 'Price drivers', areas: `By ${noun}`, sold: `Sold prices by ${noun}`, explore: 'Sales explorer', listings: 'New listings', compare: 'Crime', find: 'Area finder' }[page] ?? ''
   const href = (id: string) => (id === 'pipeline' ? '#/engine' : id === 'about' || id === 'methods' ? `#/${id}` : `#/${city?.id ?? ''}/${id}`)
   const item = ([id, label]: string[]) => <Item key={id} id={id} label={label} href={href(id)} on={page === id} />
   const inMore = !MAIN.some(([id]) => id === page)
 
   return (
     <div className="shell">
-      <aside className={`side ${menu ? 'menu-open' : ''}`}>
+      <aside className={`side ${menu ? 'menu-open' : ''} ${inMore ? 'in-more' : ''}`}>
         <div className="side-top">
           <a className="brand" href="#/">
             <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path d="M3 15.500L16 4l13 11.500" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /><path d="M7 28v-8h4v8zM14 28V15h4v13zM21 28V18h4v10z" fill="currentColor" /></svg>
-            REALIST
+            Realist
           </a>
           <button className={`menu-btn ${inMore ? 'on' : ''}`} aria-expanded={menu} aria-controls="side-more" onClick={() => setMenu(!menu)}>
-            {inMore ? LABEL[page] : 'More'}
+            <span className="mb-phone">{inMore ? LABEL[page] : 'More'}</span><span className="mb-desk">More</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d={menu ? 'M6 6l12 12M18 6L6 18' : 'M4 7h16M4 12h16M4 17h16'} /></svg>
           </button>
         </div>
@@ -152,21 +152,13 @@ export default function App() {
         <Suspense fallback={index && <div className="loading">Loading market data…</div>}>
         {index && !global && city && (
           <>
-            <CityBar cities={cities} city={city} page={page} />
             <div className="page-head">
               <div>
-                {/* New listings puts its result count beside the heading, outside the h1 so the count arriving later does
-                    not repaint the heading (the row takes the h1's type so the two sit on one line as before). */}
-                {page === 'listings' ? <div className="title-row"><h1>{city.name} {title}</h1></div> : <h1>{city.name} {title}</h1>}
-                {page === 'compare' ? <p className="muted">Police-recorded incidents</p>
-                  : page !== 'listings' && <p className="muted">
-                  {city.recordedFrom
-                    /* Alameda County: recorded prices from recordedFrom, estimated before it; the county's list runs months behind */
-                    ? <>{city.rows.toLocaleString('en-US')} home sales since {city.firstSale.slice(0, 4)} · ≈ tax-roll estimates before {monthLabel(city.recordedFrom.slice(0, 7))} · through {monthLabel(city.through)} · newest sale {dateLabel(city.latestSale)}, {monthsAgo(city.latestSale)} months ago</>
-                    : city.priceSource
-                    ? <>{city.rows.toLocaleString('en-US')} sales seen in tax records since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}{city.provisionalYear ? ` · ${city.provisionalYear} still provisional` : ''}</>
-                    : <>{city.rows.toLocaleString('en-US')} recorded home sales since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}</>}
-                </p>}
+                {/* the heading is the city picker: the city's name large, with a menu; the page name beside it. New
+                    listings' count lands in .title-row (pages/NewListings.tsx) */}
+                <div className="title-row"><h1><CityPicker cities={cities} city={city} page={page} /> <span className="page-name">{title}</span></h1></div>
+                {/* Alameda County: the caution beside its prices, as San Francisco's below (the counts are in the footer) */}
+                {city.recordedFrom && page !== 'listings' && page !== 'compare' && <p className="muted roll-note">≈ Prices before {monthLabel(city.recordedFrom.slice(0, 7))} are tax-roll estimates</p>}
                 {/* San Francisco: the caution once per page, in a few words (engine/cities.py price_note in full) */}
                 {city.priceSource && page !== 'listings' && page !== 'compare' && <p className="muted roll-note">≈ <RollNote city={city} /></p>}
               </div>
@@ -191,6 +183,14 @@ export default function App() {
             <b>Public records and listings, analysed. Not an appraisal or financial advice — check the facts before you buy.</b>{' '}
             Corrections or removals: <a href={`mailto:${site.email}`}>{site.email}</a>
           </span>
+          {/* where the city's figures come from and how recent they are: kept here, not at the top of each page */}
+          {index && !global && city && <span className="footer-data">
+            {city.recordedFrom
+              ? <>{city.rows.toLocaleString('en-US')} home sales since {city.firstSale.slice(0, 4)} · ≈ tax-roll estimates before {monthLabel(city.recordedFrom.slice(0, 7))} · newest sale {dateLabel(city.latestSale)}, {monthsAgo(city.latestSale)} months ago</>
+              : city.priceSource
+              ? <>{city.rows.toLocaleString('en-US')} sales seen in {city.name} tax records since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}{city.provisionalYear ? ` · ${city.provisionalYear} still provisional` : ''}</>
+              : <>{city.rows.toLocaleString('en-US')} recorded {city.name} home sales since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}</>}
+          </span>}
           <span>Built by <a href={site.authorUrl} target="_blank" rel="noopener noreferrer">{site.author}</a></span>
         </footer>
       </main>

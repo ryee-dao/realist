@@ -9,12 +9,12 @@
     <!-- fonts are self-hosted (src/fonts.css); most pages open on a map, so start the tile connection early -->
     <link rel="preconnect" href="https://tile.openstreetmap.org" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <meta name="theme-color" content="#121416" />
+    <meta name="theme-color" content="#f8f5f0" />
     <title>Realist | Home sale analytics from public records</title>
-    <!-- theme before first paint (?theme=, else the saved choice, else dark); blocking on purpose -->
+    <!-- theme before first paint (?theme=, else the saved choice, else light); blocking on purpose -->
     <script src="./theme.js"></script>
     <!-- page colour before the stylesheet and React load, so there is no flash -->
-    <style>html { background: #121416; color-scheme: dark; } html[data-theme="light"] { background: #eef2ef; color-scheme: light; }</style>
+    <style>html { background: #f8f5f0; color-scheme: light; } html[data-theme="dark"] { background: #1b1917; color-scheme: dark; }</style>
   </head>
   <body>
     <div id="root"></div>

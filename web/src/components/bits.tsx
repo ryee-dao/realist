@@ -28,13 +28,10 @@ export function Delta({ value, suffix, points, short }: {
   short?: boolean    // show a dash rather than words when there is no comparison
 }) {
   if (value == null) return <span className="delta muted">{short ? '–' : 'no comparison yet'}</span>
-  const arrow = value > 0.05 ? '▲' : value < -0.05 ? '▼' : '■'
-  const text = points ? `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)} pt` : pct(value)
-  return (
-    <span className="delta">
-      <span className="arrow" aria-hidden="true">{arrow}</span> {text}{suffix ? ` ${suffix}` : ''}
-    </span>
-  )
+  // plain words, not ticker arrows: "up 4.3%", "down 1.2 points", "about flat"
+  const word = value > 0.05 ? 'up' : value < -0.05 ? 'down' : 'about flat'
+  const text = word === 'about flat' ? '' : points ? ` ${Math.abs(value).toFixed(1)} points` : ` ${pct(Math.abs(value)).replace('+', '')}`
+  return <span className="delta">{word}{text}{suffix ? ` ${suffix}` : ''}</span>
 }
 
 export function StatTile({ label, value, children, hero }: { label: ReactNode; value: string; children?: ReactNode; hero?: boolean }) {

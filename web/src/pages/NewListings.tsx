@@ -53,7 +53,7 @@ const loadMap = () => import('../components/ListingsMap')
 const ListingsMap = lazy(loadMap)
 if (!window.matchMedia(PHONE).matches) loadMap().catch(() => {})
 
-const ageClass = (days: number): 0 | 1 | 2 => (days < 30 ? 0 : days < 90 ? 1 : 2)
+const ageClass =(days: number): 0 | 1 | 2 => (days < 30 ? 0 : days < 90 ? 1 : 2)
 const hasSignal = (c: Card, ...names: string[]) => names.some((n) => c.signals?.includes(n))
 
 export default function NewListings({ city }: { city: City }) {
@@ -203,6 +203,22 @@ export default function NewListings({ city }: { city: City }) {
   const priced = tested || data.cards.some((c) => c.estimate)
   const cardProps = { city, tiers, tierTip, naTip, ramp, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced }
   const sorts = tested ? [...SORTS, BELOW_SORT] : SORTS
+  // the active filters as removable chips: [key, label, clear]
+  const areaName = (k: string) => areasDoc?.areas.find((a) => a.key === k)?.name ?? data.cards.find((c) => c.area?.key === k)?.area?.name ?? k.split('|')[0]
+  const COND: Record<string, string> = { defects: 'Findings in photos', asis: 'As-is or needs work', renovated: 'Renovated or new', none: 'Photos not analysed' }
+  const EST: Record<string, string> = { in: 'Inside usual range', under: 'Below usual range', over: 'Above usual range' }
+  const k$ = (v: string) => `$${Math.round(+v / 1000).toLocaleString('en-US')}k`
+  const chips: [string, string, () => void][] = [
+    ...(f.min || f.max ? [['price', f.min && f.max ? `${k$(f.min)}–${k$(f.max)}` : f.min ? `From ${k$(f.min)}` : `Up to ${k$(f.max)}`, () => set({ min: '', max: '' })] as [string, string, () => void]] : []),
+    ...(f.beds ? [['beds', `${f.beds}+ beds`, () => set({ beds: '' })] as [string, string, () => void]] : []),
+    ...(f.baths ? [['baths', `${f.baths}+ baths`, () => set({ baths: '' })] as [string, string, () => void]] : []),
+    ...(f.tier && tierOn ? [['tier', `Area rank ${f.tier}${f.tier === 'S' ? '' : ' or better'}`, () => set({ tier: '' })] as [string, string, () => void]] : []),
+    ...(f.cond ? [['cond', COND[f.cond] ?? f.cond, () => set({ cond: '' })] as [string, string, () => void]] : []),
+    ...(f.est ? [['est', EST[f.est] ?? f.est, () => set({ est: '' })] as [string, string, () => void]] : []),
+    ...(watchOn ? [['watch', 'My watchlist', () => set({ watch: '' })] as [string, string, () => void]] : []),
+    ...(allChips || areaKeys.length <= CHIPS_SHOWN + 1 ? areaKeys : areaKeys.slice(0, CHIPS_SHOWN)).map((k) => [`a:${k}`, areaName(k), () => setAreas(areaKeys.filter((x) => x !== k))] as [string, string, () => void]),
+    ...(areaKeys.length > CHIPS_SHOWN + 1 && !allChips ? [['more', `+${areaKeys.length - CHIPS_SHOWN} more`, () => setAllChips(true)] as [string, string, () => void]] : []),
+  ]
   const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k] && (k !== 'tier' || tierOn)).length + (watchOn ? 1 : 0)
 
   return <div className="lc">
@@ -214,14 +230,15 @@ export default function NewListings({ city }: { city: City }) {
         <div className="segmented lc-toggle" role="group" aria-label="View">
           {(['list', 'map'] as const).map((v) => <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'list' ? 'List' : 'Map'}</button>)}
         </div>
-        {(activeCount > 0 || hiddenCount > 0) && <span className="lc-small muted lc-clear">
-          {activeCount > 0 && <button className="lc-link" onClick={() => setF({ ...DEFAULTS, sort: f.sort })}>Clear filters</button>}
-          {activeCount > 0 && hiddenCount > 0 && ' · '}
-          {hiddenCount > 0 && <>Hidden ({hiddenCount}) · <button className="lc-link" onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'hide' : 'show'}</button></>}
-        </span>}
-        <label className="lc-f lc-sort"><span>Sort</span>
-          <select value={f.sort} onChange={(e) => set({ sort: e.target.value })}>{sorts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label className="lc-f lc-sort"><span className="sr-only">Sort</span>
+          <select value={f.sort} aria-label="Sort" onChange={(e) => set({ sort: e.target.value })}>{sorts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       </div>
+      {/* the filters in force, each removable; the controls themselves stay behind "Filters" */}
+      {(chips.length > 0 || hiddenCount > 0) && <div className="lc-active">
+        {chips.map(([k, label, clear]) => <button key={k} className="f-chip on lc-achip" aria-label={`Remove ${label}`} onClick={clear}>{label}<span aria-hidden="true">×</span></button>)}
+        {chips.length > 1 && <button className="lc-link" onClick={() => setF({ ...DEFAULTS, sort: f.sort })}>Clear all</button>}
+        {hiddenCount > 0 && <span className="lc-small muted">{hiddenCount} hidden · <button className="lc-link" onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'hide' : 'show'}</button></span>}
+      </div>}
       <div className={`lc-filters ${drawer ? 'open' : ''}`}>
         <label className="lc-f"><span>Price</span>
           <span className="lc-range">
@@ -233,7 +250,7 @@ export default function NewListings({ city }: { city: City }) {
           <select value={f.beds} onChange={(e) => set({ beds: e.target.value })}><option value="">Any</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
         <label className="lc-f"><span>Baths</span>
           <select value={f.baths} onChange={(e) => set({ baths: e.target.value })}><option value="">Any</option>{[1, 2, 3].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
-        {tierOn && <label className="lc-f"><span>Area tier</span>
+        {tierOn && <label className="lc-f"><span>Area rank</span>
           <select value={f.tier} onChange={(e) => set({ tier: e.target.value })}><option value="">Any</option>
             {TIERS.slice(0, 4).map((t, i) => <option key={t} value={t}>{i ? `${t} or better` : 'S only'}</option>)}</select></label>}
         <label className="lc-f"><span>Condition</span>
@@ -245,19 +262,12 @@ export default function NewListings({ city }: { city: City }) {
           <select value={f.est} onChange={(e) => set({ est: e.target.value })}><option value="">Any</option>
             <option value="in">Inside</option><option value="under">Below</option>
             <option value="over">Above</option></select></label>}
-      </div>
-      <div className="lc-areas" aria-label={`${city.areaNoun}s`}>
-        {(watchlist.length > 0 || watchOn) && <button className={`f-chip lc-watch ${watchOn ? 'on' : ''}`} aria-pressed={watchOn} onClick={() => set({ watch: watchOn ? '' : '1' })}>
-          ★ My watchlist ({watchlist.length})</button>}
-        {(allChips || areaKeys.length <= CHIPS_SHOWN + 1 ? areaKeys : areaKeys.slice(0, CHIPS_SHOWN)).map((k) => {
-          const name = areasDoc?.areas.find((a) => a.key === k)?.name ?? data.cards.find((c) => c.area?.key === k)?.area?.name ?? k.split('|')[0]
-          return <button key={k} className="f-chip on lc-achip" title="Remove" aria-label={`Remove ${name}`} onClick={() => setAreas(areaKeys.filter((x) => x !== k))}>{name}<span aria-hidden="true">×</span></button>
-        })}
-        {areaKeys.length > CHIPS_SHOWN + 1 && <button className="f-chip lc-more-chip" aria-expanded={allChips} onClick={() => setAllChips(!allChips)}>
-          {allChips ? 'Less' : `+${areaKeys.length - CHIPS_SHOWN}`}</button>}
-        <AreaAdd noun={city.areaNoun} chosen={areaKeys} onAdd={(k) => setAreas([...areaKeys, k])}
-          options={(areasDoc?.areas ?? []).map((a) => ({ key: a.key, name: a.name, n: perArea.get(a.key) ?? 0 }))} />
-        {areaKeys.length > 0 && <button className="lc-link" onClick={() => setAreas([])}>Clear</button>}
+        <div className="lc-areas" aria-label={`${city.areaNoun}s`}>
+          <AreaAdd noun={city.areaNoun} chosen={areaKeys} onAdd={(k) => setAreas([...areaKeys, k])}
+            options={(areasDoc?.areas ?? []).map((a) => ({ key: a.key, name: a.name, n: perArea.get(a.key) ?? 0 }))} />
+          {(watchlist.length > 0 || watchOn) && <button className={`f-chip lc-watch ${watchOn ? 'on' : ''}`} aria-pressed={watchOn} onClick={() => set({ watch: watchOn ? '' : '1' })}>
+            ★ My watchlist ({watchlist.length})</button>}
+        </div>
       </div>
       {tierOn && areasDoc && <ListingGoal t={goalTiers} cityName={city.name} />}
     </section>

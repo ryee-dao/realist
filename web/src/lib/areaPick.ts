@@ -24,10 +24,13 @@ export function listingsHref(cityId: string, keys: string[], opts: { watch?: boo
   return `#/${cityId}/listings${q ? `?${q}` : ''}`
 }
 
-// ---- the watchlist: starred areas per city, kept in this browser ----
+// ---- the watchlist ("Your areas"): starred areas per city, kept in this browser ----
+/** The list with `key` added at the end, or taken out if it was there. */
+export const toggled = (list: string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key])
 const WATCH_KEY = (city: string) => `realist-watchlist:${city}`
 const WATCH_EVENT = 'realist-watchlist'
-function readWatch(city: string): string[] {
+/** The saved areas for a city; anything malformed in storage reads as none. */
+export function readWatch(city: string): string[] {
   try { const v = JSON.parse(localStorage.getItem(WATCH_KEY(city)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [] } catch { return [] }
 }
 export function useWatchlist(cityId: string): [string[], (key: string) => void, () => void] {
@@ -44,6 +47,6 @@ export function useWatchlist(cityId: string): [string[], (key: string) => void, 
     try { localStorage.setItem(WATCH_KEY(cityId), JSON.stringify(next)) } catch { /* private window: kept for this visit only */ }
     window.dispatchEvent(new Event(WATCH_EVENT))
   }
-  const toggle = (key: string) => save(list.includes(key) ? list.filter((k) => k !== key) : [...list, key])
+  const toggle = (key: string) => save(toggled(list, key))
   return [list, toggle, () => save([])]
 }

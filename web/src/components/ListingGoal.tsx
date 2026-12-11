@@ -8,6 +8,7 @@ import { Tier } from '../lib/grades'
 import { periods } from '../lib/period'
 import { GoalState, useGoal } from '../lib/useGoal'
 import { GoalPicker, WeightSliders } from './GoalWeights'
+import { InfoTip } from './InfoTip'
 
 export interface ListingTiers {
   goal: GoalState; scope: Scope; factors: FactorDef[]; tiers: Map<string, Tier>; tierTip: (t: Tier) => string; label: string
@@ -38,19 +39,20 @@ export function useListingTiers(city: City, areas: Area[] | undefined, through: 
   return { goal, scope, factors, tiers, label, naTip, tierTip: (t) => goalTierTip(t, label, city.name) }
 }
 
-const PHONE = '(max-width: 760px)'
 
 /** The goal buttons, open by default with their sliders; on a phone the sliders fold behind "Weights" so the cards
  *  stay near the top. */
 export function ListingGoal({ t, cityName }: { t: ListingTiers; cityName: string }) {
-  const [open, setOpen] = useState(() => !window.matchMedia(PHONE).matches)
-  return <div className="lc-goal" aria-label="Area tier goal">
-    <div className="lc-goal-row">
-      <span className="lc-goal-k">Area tiers for</span>
-      <GoalPicker goal={t.goal} presets={t.scope.presets} />
-      <button className={`ghost small lc-goal-btn ${open ? 'on' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>Weights {open ? '▴' : '▾'}</button>
+  // one line until asked: the goal in words and "Change"; the goal buttons, sliders and note open beneath it
+  const [open, setOpen] = useState(false)
+  return <div className={`lc-goal ${open ? 'open' : ''}`} aria-label="Area rank goal">
+    <div className="lc-goal-line">
+      <span>Areas ranked for <b>{t.label.toLowerCase()}</b></span>
+      <InfoTip tip={`Areas in ${cityName} ranked on a few measures for your goal: S top 10%, A 20%, B 30%, C 25%, D 15%. The rank is not a rating of the area. Same choice as Find areas.`} label="About area ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip>
+      <span className="muted" aria-hidden="true">·</span>
+      <button className="lc-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : 'Change'}</button>
     </div>
+    {open && <div className="lc-goal-row"><GoalPicker goal={t.goal} presets={t.scope.presets} /></div>}
     {open && <WeightSliders factors={t.factors} goal={t.goal} className="lc-goal-w" />}
-    {open && <p className="lc-goal-note">Tiers rank {cityName} areas on these measures for your goal: S top 10%, A 20%, B 30%, C 25%, D 15%. The rank is not a rating of the area. Same choice as Find areas.</p>}
   </div>
 }
