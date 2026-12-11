@@ -1,497 +1,497 @@
 {
  "city": "philadelphia",
  "kind": "read",
- "readAt": "2026-12-11T02:44:21+00:00",
- "runId": "20261211T024415Z",
+ "readAt": "2026-12-11T10:15:30+00:00",
+ "runId": "20261211T101516Z",
  "samples": [
   {
-   "readAt": "2026-12-11T02:44:18+00:00",
+   "readAt": "2026-12-11T10:15:20+00:00",
    "records": [
     {
-     "address": "1838 Mountain St",
-     "date": "2026-09-02",
-     "kind": "Single family",
-     "price": 361000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3431 Amber St",
-     "date": "2026-08-30",
+     "address": "3117 N 17th St",
+     "date": "2026-11-16",
      "kind": "Single Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "4642 N Penn St",
-     "date": "2026-08-29",
-     "kind": "Multi-family",
-     "price": 175000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3451 Braddock St",
-     "date": "2026-08-28",
+     "address": "2625-27 Pratt St",
+     "date": "2026-11-13",
      "kind": "Single family",
-     "price": 38000,
+     "price": 430000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "2101-17 Chestnut St Unit 1107 #1107",
-     "date": "2026-08-26",
+     "address": "2154 N 21st St",
+     "date": "2026-11-06",
+     "kind": "Vacant Land - Residential",
+     "price": 22500,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "5417 Pentridge St",
+     "date": "2026-10-30",
+     "kind": "Single family",
+     "price": 225000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "359R W Johnson St",
+     "date": "2026-10-29",
      "kind": "No property record",
-     "price": 115000,
+     "price": 1,
      "reason": "no matching property record",
      "verdict": "reject"
     },
     {
-     "address": "5349 Delancey St",
-     "date": "2026-08-26",
-     "kind": "Single family",
-     "price": 235000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "5253 N American St",
-     "date": "2026-08-10",
-     "kind": "Single family",
-     "price": 40000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "501 S 57th St",
-     "date": "2026-08-10",
-     "kind": "Multi Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "4513 Frankford Ave",
-     "date": "2026-08-07",
-     "kind": "Mixed Use",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1748 W Allegheny Ave",
-     "date": "2026-08-07",
+     "address": "2809 Salmon St",
+     "date": "2026-10-28",
      "kind": "Single family",
      "price": 50000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "165 W Indiana Ave",
-     "date": "2026-08-07",
-     "kind": "No property record",
-     "price": 38000,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "6034 Lawndale St",
-     "date": "2026-08-07",
-     "kind": "No property record",
-     "price": 1,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "2619 S 12th St",
-     "date": "2026-08-06",
+     "address": "2635 E Huntingdon St",
+     "date": "2026-10-27",
      "kind": "Single Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "5000 Rosehill St",
-     "date": "2026-08-06",
-     "kind": "Single Family",
+     "address": "4042 Powelton Ave",
+     "date": "2026-10-26",
+     "kind": "Multi Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "31-35 W Girard Ave",
-     "date": "2026-08-05",
-     "kind": "Commercial",
+     "address": "1738 E Washington Ln",
+     "date": "2026-10-26",
+     "kind": "Single Family",
      "price": 10,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "528 Avon St",
+     "date": "2026-10-26",
+     "kind": "Multi Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "902 S Cecil St",
+     "date": "2026-10-25",
+     "kind": "Single family",
+     "price": 85000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "53 N 59th St",
+     "date": "2026-10-24",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1303 Parrish St",
+     "date": "2026-10-23",
+     "kind": "Single family",
+     "price": 130000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2308 S 9th St",
+     "date": "2026-10-23",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "502 Mountain St",
+     "date": "2026-10-23",
+     "kind": "Single family",
+     "price": 228000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3042 Ruth St",
+     "date": "2026-10-23",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "591 1/2 Alcott St",
+     "date": "2026-10-23",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1743 S Cleveland St",
+     "date": "2026-10-23",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2107 Bryn Mawr Ave",
+     "date": "2026-10-23",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "3758 Genesee Dr",
+     "date": "2026-10-23",
+     "kind": "Single family",
+     "price": 300000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3602 Genesee Pl",
+     "date": "2026-10-23",
+     "kind": "Single family",
+     "price": 338000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "7300 Ridge Ave",
+     "date": "2026-10-23",
+     "kind": "Mixed Use",
+     "price": 1,
      "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "1221-27 N Front St",
-     "date": "2026-08-05",
-     "kind": "No property record",
-     "price": 10,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "7225 Barnard Ave",
-     "date": "2026-08-05",
-     "kind": "Multi-family",
-     "price": 428500,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3325 W Harold St",
-     "date": "2026-08-05",
+     "address": "2835 Aramingo Ave",
+     "date": "2026-10-23",
      "kind": "Single Family",
      "price": 1,
-     "reason": "nominal price (under $10,000)",
+     "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "1507 Lott Ave",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1854 W Hunting Park Ave",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "433 Hellerman St",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3146 N Sheridan St",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "2318 Nicholas St",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "612 Poquessing Ave",
-     "date": "2026-08-04",
-     "kind": "No property record",
-     "price": 1,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "4552 Tudor St",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1812 Forrestal St",
-     "date": "2026-08-04",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "37 N Preston St",
-     "date": "2026-08-04",
-     "kind": "Multi-family",
-     "price": 660000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2401 Pennsylvania Ave Unit 20C43 #20C43",
-     "date": "2026-08-03",
-     "kind": "No property record",
-     "price": 1,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "1220 Titan St",
-     "date": "2026-08-03",
+     "address": "1529 Roselyn St",
+     "date": "2026-10-22",
      "kind": "Single family",
-     "price": 427500,
+     "price": 62565,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "301 Tyson Ave",
-     "date": "2026-08-03",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "4241 Aldine St",
-     "date": "2026-08-03",
-     "kind": "Multi-family",
-     "price": 335000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7120 Stenton Ave",
-     "date": "2026-08-03",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "5330 N Sydenham St",
-     "date": "2026-08-03",
+     "address": "1806 S Sartain St",
+     "date": "2026-10-22",
      "kind": "Single family",
-     "price": 230000,
+     "price": 415000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "5033 Catharine St",
-     "date": "2026-08-03",
-     "kind": "Single Family",
-     "price": 10,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "5003 Florence Ave",
-     "date": "2026-08-03",
-     "kind": "Single Family",
-     "price": 10,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "23 N Millick St",
-     "date": "2026-08-03",
+     "address": "7213 Montague St",
+     "date": "2026-10-22",
      "kind": "Single family",
-     "price": 245000,
+     "price": 230600,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "2228 Tyson Ave",
-     "date": "2026-08-03",
+     "address": "4521 Devereaux Ave",
+     "date": "2026-10-22",
      "kind": "Single Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "717 S Chris Columbus Bld Unit 1117 #1117",
-     "date": "2026-08-03",
-     "kind": "No property record",
-     "price": 10,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "5322 Poplar St",
-     "date": "2026-08-03",
+     "address": "1919 67th Ave",
+     "date": "2026-10-22",
      "kind": "Single Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "3223 Rorer St",
-     "date": "2026-08-03",
+     "address": "3341 W Penn St",
+     "date": "2026-10-22",
      "kind": "Single Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "6654 Algard St",
-     "date": "2026-08-03",
+     "address": "7206 Walker St",
+     "date": "2026-10-22",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "13027 Blakeslee Ct",
+     "date": "2026-10-22",
+     "kind": "Multi Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "3475 Helen St",
+     "date": "2026-10-22",
      "kind": "Single family",
-     "price": 101500,
+     "price": 29900,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "2409 N Myrtlewood St",
-     "date": "2026-08-03",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
+     "address": "2226 Sigel St",
+     "date": "2026-10-21",
+     "kind": "Single family",
+     "price": 160000,
+     "reason": null,
+     "verdict": "keep"
     },
     {
-     "address": "725 E Woodlawn St",
-     "date": "2026-08-01",
+     "address": "2720 Mercer St",
+     "date": "2026-10-21",
+     "kind": "Single family",
+     "price": 200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "183 Lynnebrook Ln",
+     "date": "2026-10-21",
      "kind": "Vacant Land",
      "price": 1,
-     "reason": "nominal price (under $10,000)",
+     "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "7511 Brous Ave",
-     "date": "2026-07-31",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "125 W Sylvania St",
-     "date": "2026-07-31",
-     "kind": "Single Family",
-     "price": 1,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "2338 Montrose St",
-     "date": "2026-07-31",
+     "address": "181 Lynnebrook Ln",
+     "date": "2026-10-21",
      "kind": "Vacant Land",
-     "price": 1300000,
-     "reason": "not a residential home type",
+     "price": 1,
+     "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "1316 N Franklin St Unit 3 #3",
-     "date": "2026-07-31",
-     "kind": "No property record",
-     "price": 367500,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "3825 Elsinore St",
-     "date": "2026-07-31",
+     "address": "123 Osborn St",
+     "date": "2026-10-21",
      "kind": "Single family",
-     "price": 119000,
+     "price": 339000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "205 Mifflin St",
-     "date": "2026-07-31",
+     "address": "842 N 28th St",
+     "date": "2026-10-21",
      "kind": "Single family",
-     "price": 388000,
+     "price": 499000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "6137 Bingham St",
-     "date": "2026-07-31",
+     "address": "2947 Hale St",
+     "date": "2026-10-21",
      "kind": "Single family",
-     "price": 120000,
+     "price": 147000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "332 W Queen Ln",
-     "date": "2026-07-31",
+     "address": "5542 Pemberton St",
+     "date": "2026-10-21",
      "kind": "Single family",
-     "price": 399900,
+     "price": 235000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "6530 Kindred St",
-     "date": "2026-07-31",
-     "kind": "Single family",
-     "price": 265000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1714 Waterloo St",
-     "date": "2026-07-31",
+     "address": "2829 N Swanson St",
+     "date": "2026-10-21",
      "kind": "Single Family",
      "price": 1,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "1001--13 Chestnut St Unit 705E #705E",
-     "date": "2026-07-31",
-     "kind": "No property record",
-     "price": 255000,
-     "reason": "no matching property record",
+     "address": "472 Manheim St",
+     "date": "2026-10-21",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "3421 Stanwood St",
-     "date": "2026-07-31",
-     "kind": "Single family",
-     "price": 217000,
+     "address": "2638 Pratt St",
+     "date": "2026-10-21",
+     "kind": "Multi-family",
+     "price": 490000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "5551 Chancellor St",
-     "date": "2026-07-31",
-     "kind": "Single family",
-     "price": 210000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1837 73rd Ave",
-     "date": "2026-07-31",
-     "kind": "Single family",
-     "price": 250000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "6623 Guyer Ave",
-     "date": "2026-07-31",
-     "kind": "Single family",
-     "price": 107000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1820 N Front St Unit C #C",
-     "date": "2026-07-31",
-     "kind": "No property record",
-     "price": 333000,
-     "reason": "no matching property record",
-     "verdict": "reject"
-    },
-    {
-     "address": "1203 S 28th St",
-     "date": "2026-07-31",
+     "address": "2233 Knorr St",
+     "date": "2026-10-21",
      "kind": "Single family",
      "price": 100000,
      "reason": null,
      "verdict": "keep"
+    },
+    {
+     "address": "5444 Spring St",
+     "date": "2026-10-21",
+     "kind": "Single family",
+     "price": 57000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1631 Wakeling St",
+     "date": "2026-10-21",
+     "kind": "Multi-family",
+     "price": 236450,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1414 S Penn Sq Unit 27A #27A",
+     "date": "2026-10-21",
+     "kind": "No property record",
+     "price": 625000,
+     "reason": "no matching property record",
+     "verdict": "reject"
+    },
+    {
+     "address": "1414 Gilham St",
+     "date": "2026-10-21",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4328 Marple St",
+     "date": "2026-10-21",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "7302 Ridge Ave",
+     "date": "2026-10-21",
+     "kind": "Mixed Use",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4929 Fairmount Ave",
+     "date": "2026-10-21",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1901-03 E Clearfield St",
+     "date": "2026-10-21",
+     "kind": "No property record",
+     "price": 1,
+     "reason": "no matching property record",
+     "verdict": "reject"
+    },
+    {
+     "address": "106 Moredun Ave",
+     "date": "2026-10-21",
+     "kind": "Single Family",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "140 N Peach St",
+     "date": "2026-10-20",
+     "kind": "Single family",
+     "price": 40000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "7456 Rhoads St",
+     "date": "2026-10-20",
+     "kind": "Single family",
+     "price": 259900,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1525 S Juniper St",
+     "date": "2026-10-20",
+     "kind": "Single family",
+     "price": 336000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1705 S Bancroft St",
+     "date": "2026-10-20",
+     "kind": "Single family",
+     "price": 330000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "8516 Williams Ave",
+     "date": "2026-10-20",
+     "kind": "Single family",
+     "price": 272000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2856 Gaul St",
+     "date": "2026-10-20",
+     "kind": "Single family",
+     "price": 117000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4802 Ogle St",
+     "date": "2026-10-20",
+     "kind": "No property record",
+     "price": 1,
+     "reason": "no matching property record",
+     "verdict": "reject"
     }
    ],
    "source": "Deed transfers + property records"
   },
   {
-   "readAt": "2026-12-11T02:44:21+00:00",
+   "readAt": "2026-12-11T10:15:30+00:00",
    "records": [
     {
      "address": "3323 Glenview St",
@@ -608,10 +608,10 @@
     {
      "address": "3605 Biscayne Pl",
      "date": "2026-10-07",
-     "kind": "Single family",
+     "kind": "Single Family",
      "price": 208100,
-     "reason": null,
-     "verdict": "keep"
+     "reason": "sheriff's deed (forced sale)",
+     "verdict": "reject"
     },
     {
      "address": "1533 Rosalie St",
@@ -824,10 +824,10 @@
     {
      "address": "2524 W Allegheny Ave",
      "date": "2026-10-05",
-     "kind": "Single family",
+     "kind": "Single Family",
      "price": 104000,
-     "reason": null,
-     "verdict": "keep"
+     "reason": "sheriff's deed (forced sale)",
+     "verdict": "reject"
     },
     {
      "address": "461 Summit Ave",
