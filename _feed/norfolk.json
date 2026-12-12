@@ -1,504 +1,50 @@
 {
  "city": "norfolk",
  "kind": "read",
- "readAt": "2026-12-10T12:35:15+00:00",
- "runId": "20261210T121919Z",
+ "readAt": "2026-12-12T19:44:21+00:00",
+ "runId": "20261212T194036Z",
  "samples": [
   {
-   "readAt": "2026-12-10T12:35:15+00:00",
+   "readAt": "2026-12-12T19:44:21+00:00",
    "records": [
     {
-     "address": "550 Briar Hill Rd",
-     "date": "2026-12-04",
+     "address": "786 Marvin Av",
+     "date": "2026-12-11",
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "1149 Modoc Av",
-     "date": "2026-12-04",
-     "kind": "Duplex",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "1147 Modoc Av",
-     "date": "2026-12-04",
-     "kind": "Duplex",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "1125 Greenwood St",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 402000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "5325 Julianna Dr",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3713 Radford St",
-     "date": "2026-12-02",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3715 Radford St",
-     "date": "2026-12-02",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3717 Radford St",
-     "date": "2026-12-02",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3719 Radford St",
-     "date": "2026-12-02",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3714 Orange St",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 300000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "0 Mckann Av",
-     "date": "2026-12-02",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3003 Vincent Av",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 180000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "8509 Millard St",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 303000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1405 38th St",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1318 Paul St",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "517 Dixie Dr",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 470000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1709 Skyline Dr",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 385000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1311 Windsor Point Rd",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "742 Washington Park #C6",
-     "date": "2026-12-02",
-     "kind": "Condominium",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1025 George St",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 200000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1008 Magnolia Av",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3751 Nansemond Cir",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 199000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7335 Ruthven Rd",
-     "date": "2026-12-02",
-     "kind": "Single family",
-     "price": 624900,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "8340 Quincy St",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "536 Kenosha Av",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3316 Chalfin Av",
-     "date": "2026-12-02",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3312 Chalfin Av",
-     "date": "2026-12-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "4100 Harbor Walk Av",
-     "date": "2026-12-01",
-     "kind": "Residential",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "8305 North View Blvd",
-     "date": "2026-12-01",
-     "kind": "Condominium",
-     "price": 425000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "1320 Westmoreland Av",
-     "date": "2026-12-01",
-     "kind": "Duplex",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1063 Warwick Av",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 270000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1618 Springmeadow Blvd",
-     "date": "2026-12-01",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "5036 Lesselle Dr",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 150000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3621 Montgomery St",
-     "date": "2026-12-01",
-     "kind": "Single Family - Detached",
-     "price": 270000,
-     "reason": "foreclosure or court-ordered sale (deed type)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3626 Wedgefield Av",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 325000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1006 Bland St",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 365000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1336 W 39th St",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 250000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7845 Tarpon Pl",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 364999,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "6420 Partridge St",
-     "date": "2026-12-01",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "7922 Shore Dr #306",
-     "date": "2026-11-30",
-     "kind": "Condominium",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "338 W Freemason St #1",
-     "date": "2026-11-30",
-     "kind": "Condo",
-     "price": 225000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "904 Dogwood Terr",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 350000,
-     "reason": "no document number",
-     "verdict": "reject"
-    },
-    {
-     "address": "255 College Cr #56",
-     "date": "2026-11-30",
-     "kind": "Condominium",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "526 Austin St",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1300 Jenifer St",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "842 Benwood Rd",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "912 Wakefield Av",
-     "date": "2026-11-30",
-     "kind": "Single family",
-     "price": 320000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "4600 Larkin St",
-     "date": "2026-11-30",
-     "kind": "Single family",
-     "price": 290000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "6201 Sewells Point Rd",
-     "date": "2026-11-30",
-     "kind": "Commercial",
-     "price": 1361500,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "1118 Green St",
-     "date": "2026-11-30",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "1623 Coyote Av",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "2420 Juniper St",
-     "date": "2026-11-30",
-     "kind": "Single family",
-     "price": 315000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1601 Melrose Pkwy",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1349 W Princess Anne Rd",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "6140 Sewells Point Rd",
-     "date": "2026-11-30",
-     "kind": "Vacant Land",
-     "price": 0,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "734 Red Mill Rd",
-     "date": "2026-11-30",
-     "kind": "Single family",
-     "price": 406000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1624 While La",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3476 Vivian St",
-     "date": "2026-11-30",
-     "kind": "Single family",
-     "price": 151500,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "817 A Av",
-     "date": "2026-11-30",
-     "kind": "Single family",
-     "price": 177500,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2617 Woodland Av",
-     "date": "2026-11-30",
-     "kind": "Single Family - Detached",
-     "price": 269133,
-     "reason": "foreclosure or court-ordered sale (deed type)",
-     "verdict": "reject"
-    }
-   ],
-   "source": "Property assessment and sales files (current and yearly copies)"
-  },
-  {
-   "readAt": "2026-12-10T12:35:15+00:00",
-   "records": [
-    {
-     "address": "",
+     "address": "161 Brockwell Av",
      "date": "2026-12-08",
-     "kind": "",
+     "kind": "Single Family - Detached",
      "price": 0,
-     "reason": "no current parcel record to place the sale",
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4575 Bankhead Av",
+     "date": "2026-12-08",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "720 Michigan Av",
+     "date": "2026-12-08",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "6371 Dove St",
+     "date": "2026-12-08",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
@@ -510,76 +56,28 @@
      "verdict": "reject"
     },
     {
-     "address": "",
-     "date": "2026-12-08",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-08",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "2536 E Little Creek Rd",
+     "address": "246 W 31st St",
      "date": "2026-12-07",
      "kind": "Single family",
-     "price": 335000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "",
-     "date": "2026-12-07",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "517 W 29th St",
-     "date": "2026-12-07",
-     "kind": "Multi-family",
-     "price": 291850,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "",
-     "date": "2026-12-07",
-     "kind": "",
-     "price": 250000,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "2801 Sewells Point Rd",
-     "date": "2026-12-07",
-     "kind": "Single family",
-     "price": 305000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "",
-     "date": "2026-12-07",
-     "kind": "",
      "price": 395000,
-     "reason": "no current parcel record to place the sale",
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2401 Maltby Av",
+     "date": "2026-12-07",
+     "kind": "Vacant Land",
+     "price": 75000,
+     "reason": "not a residential home type",
      "verdict": "reject"
     },
     {
-     "address": "",
+     "address": "2660 Azalea Garden Rd",
      "date": "2026-12-07",
-     "kind": "",
+     "kind": "Single family",
      "price": 250000,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
+     "reason": null,
+     "verdict": "keep"
     },
     {
      "address": "602 Walker Av",
@@ -606,27 +104,67 @@
      "verdict": "keep"
     },
     {
-     "address": "3323 Montana Av",
+     "address": "0 E Virginia Beach Blvd",
+     "date": "2026-12-07",
+     "kind": "Vacant Land",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "5978 E Virginia Beach Blvd",
+     "date": "2026-12-07",
+     "kind": "Commercial",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "0 Robin Hood Rd",
      "date": "2026-12-07",
      "kind": "Non-Taxable",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "0 Robin Hood Rd",
+     "date": "2026-12-07",
+     "kind": "Vacant Land",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "3323 Montana Av",
+     "date": "2026-12-07",
+     "kind": "Single Family - Detached",
      "price": 222500,
      "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "",
+     "address": "8454 Lynn River Rd",
      "date": "2026-12-07",
-     "kind": "",
+     "kind": "Single family",
      "price": 325000,
-     "reason": "no current parcel record to place the sale",
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1811 Springfield Av",
+     "date": "2026-12-07",
+     "kind": "Non-Taxable",
+     "price": 277700,
+     "reason": "foreclosure or court-ordered sale (deed type)",
      "verdict": "reject"
     },
     {
-     "address": "",
+     "address": "2632 Wingfield Rd",
      "date": "2026-12-07",
-     "kind": "",
+     "kind": "Single Family - Detached",
      "price": 0,
-     "reason": "no current parcel record to place the sale",
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
@@ -646,27 +184,139 @@
      "verdict": "keep"
     },
     {
-     "address": "",
+     "address": "2536 E Little Creek Rd",
+     "date": "2026-12-07",
+     "kind": "Single family",
+     "price": 335000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "932 Reservoir Av",
+     "date": "2026-12-07",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "517 W 29th St",
+     "date": "2026-12-07",
+     "kind": "Multi-family",
+     "price": 291850,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2614 Keller Av",
+     "date": "2026-12-07",
+     "kind": "Single family",
+     "price": 250000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "9271 Atwood Av",
+     "date": "2026-12-07",
+     "kind": "Non-Taxable",
+     "price": 223900,
+     "reason": "foreclosure or court-ordered sale (deed type)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2801 Sewells Point Rd",
+     "date": "2026-12-07",
+     "kind": "Single family",
+     "price": 305000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "550 Briar Hill Rd",
      "date": "2026-12-04",
-     "kind": "",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "8803 Semmes Av",
+     "date": "2026-12-04",
+     "kind": "Single Family - Detached",
+     "price": 207133,
+     "reason": "foreclosure or court-ordered sale (deed type)",
+     "verdict": "reject"
+    },
+    {
+     "address": "7408 Oakmont Dr",
+     "date": "2026-12-04",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "5547 Levine Ct",
+     "date": "2026-12-04",
+     "kind": "Single family",
+     "price": 385000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "9422 Beach View St",
+     "date": "2026-12-04",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "702 Stanwix Sq",
+     "date": "2026-12-04",
+     "kind": "Single Family - Attached",
      "price": 150000,
-     "reason": "no current parcel record to place the sale",
+     "reason": "foreclosure or court-ordered sale (deed type)",
      "verdict": "reject"
     },
     {
-     "address": "",
+     "address": "509 W Little Creek Rd",
      "date": "2026-12-04",
-     "kind": "",
+     "kind": "Single family",
      "price": 185000,
-     "reason": "no current parcel record to place the sale",
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1149 Modoc Av",
+     "date": "2026-12-04",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "",
+     "address": "1147 Modoc Av",
      "date": "2026-12-04",
-     "kind": "",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "1626 Garfield Dr",
+     "date": "2026-12-04",
+     "kind": "Single family",
      "price": 203000,
-     "reason": "no current parcel record to place the sale",
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "713 W 27th St",
+     "date": "2026-12-04",
+     "kind": "Vacant Land",
+     "price": 0,
+     "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
@@ -702,12 +352,12 @@
      "verdict": "keep"
     },
     {
-     "address": "",
+     "address": "1004 Colonial Av",
      "date": "2026-12-04",
-     "kind": "",
+     "kind": "Single family",
      "price": 600000,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
+     "reason": null,
+     "verdict": "keep"
     },
     {
      "address": "1312 Pamela Pl",
@@ -726,122 +376,10 @@
      "verdict": "keep"
     },
     {
-     "address": "",
+     "address": "100 E Ocean View Av #210",
      "date": "2026-12-04",
-     "kind": "",
+     "kind": "Condo",
      "price": 310000,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-04",
-     "kind": "",
-     "price": 207133,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "7408 Oakmont Dr",
-     "date": "2026-12-04",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "5547 Levine Ct",
-     "date": "2026-12-04",
-     "kind": "Single family",
-     "price": 385000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "9422 Beach View St",
-     "date": "2026-12-04",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "503 Dune St",
-     "date": "2026-12-03",
-     "kind": "Single family",
-     "price": 500000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "747 E 28th St",
-     "date": "2026-12-03",
-     "kind": "Single Family - Detached",
-     "price": 78000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "9243 Atwood Av",
-     "date": "2026-12-03",
-     "kind": "Multi-family",
-     "price": 315000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "",
-     "date": "2026-12-03",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "966 W Ocean View Av",
-     "date": "2026-12-03",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-03",
-     "kind": "",
-     "price": 436000,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "530 Pennsylvania Av",
-     "date": "2026-12-03",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-03",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-03",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "7812 Restmere Rd",
-     "date": "2026-12-03",
-     "kind": "Single family",
-     "price": 280000,
      "reason": null,
      "verdict": "keep"
     },
@@ -862,6 +400,100 @@
      "verdict": "reject"
     },
     {
+     "address": "9200 Grove Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "503 Dune St",
+     "date": "2026-12-03",
+     "kind": "Single family",
+     "price": 500000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "745 E 28th St",
+     "date": "2026-12-03",
+     "kind": "Vacant Land",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "747 E 28th St",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 78000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "9243 Atwood Av",
+     "date": "2026-12-03",
+     "kind": "Multi-family",
+     "price": 315000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "123 Honaker Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "966 W Ocean View Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "5480 Bayberry Dr",
+     "date": "2026-12-03",
+     "kind": "Single family",
+     "price": 436000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "530 Pennsylvania Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1558 Shelton Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "7812 Restmere Rd",
+     "date": "2026-12-03",
+     "kind": "Single family",
+     "price": 280000,
+     "reason": null,
+     "verdict": "keep"
+    }
+   ],
+   "source": "Property assessment and sales files (current and yearly copies)"
+  },
+  {
+   "readAt": "2026-12-12T19:44:21+00:00",
+   "records": [
+    {
      "address": "9422 Beach View St",
      "date": "2026-12-03",
      "kind": "Single family",
@@ -870,108 +502,476 @@
      "verdict": "keep"
     },
     {
-     "address": "",
-     "date": "2026-12-02",
-     "kind": "",
+     "address": "1558 Shelton Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
      "price": 0,
-     "reason": "no current parcel record to place the sale",
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "2420 Kennon Av",
+     "address": "1093 Norview Av",
      "date": "2026-12-01",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "1601 Melrose Pkwy",
+     "date": "2026-11-16",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "8225 Edwin Dr",
+     "date": "2026-11-13",
      "kind": "Single family",
-     "price": 395000,
+     "price": 120000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "635 Virginia Av",
-     "date": "2026-12-01",
+     "address": "907 Sherman La",
+     "date": "2026-11-12",
      "kind": "Single family",
-     "price": 475000,
+     "price": 81750,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "7371 Kirby Cres",
-     "date": "2026-12-01",
-     "kind": "Single family",
-     "price": 390000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "",
-     "date": "2026-12-01",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-01",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-01",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-01",
-     "kind": "",
-     "price": 580000,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "2688 Azalea Garden Rd #C",
-     "date": "2026-12-01",
+     "address": "1518 Chela Av #D2",
+     "date": "2026-11-09",
      "kind": "Condo",
-     "price": 355000,
+     "price": 163000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "",
-     "date": "2026-12-01",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "",
-     "date": "2026-12-01",
-     "kind": "",
-     "price": 0,
-     "reason": "no current parcel record to place the sale",
-     "verdict": "reject"
-    },
-    {
-     "address": "6405 Fenton Cir",
-     "date": "2026-12-01",
+     "address": "752 C Av",
+     "date": "2026-10-30",
      "kind": "Single family",
-     "price": 380000,
+     "price": 93000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "808 E 28th St",
+     "date": "2026-10-29",
+     "kind": "Single family",
+     "price": 200000,
      "reason": null,
      "verdict": "keep"
     },
     {
      "address": "",
-     "date": "2026-12-01",
+     "date": "2026-10-28",
      "kind": "",
-     "price": 0,
+     "price": 249000,
      "reason": "no current parcel record to place the sale",
      "verdict": "reject"
+    },
+    {
+     "address": "1601 Melrose Pkwy",
+     "date": "2026-10-26",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4731 Elmhurst Av",
+     "date": "2026-10-23",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "7436 Adele Dr",
+     "date": "2026-10-21",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "3038 Vimy Ridge Av",
+     "date": "2026-10-20",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "6942 Pallister Rd",
+     "date": "2026-10-16",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1105 Bedford Av",
+     "date": "2026-10-15",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "347 Pefley Dr",
+     "date": "2026-10-14",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "3745 Wedgefield Av",
+     "date": "2026-10-09",
+     "kind": "Single family",
+     "price": 230000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2100 Dean Dr",
+     "date": "2026-10-09",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "804 Forbes St",
+     "date": "2026-10-09",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1363 Tallwood St",
+     "date": "2026-10-09",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2400 Shafer St",
+     "date": "2026-10-07",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "909 Fauquier St",
+     "date": "2026-10-07",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1644 Columbia Av",
+     "date": "2026-10-06",
+     "kind": "Single family",
+     "price": 440000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1819 Lightwood La",
+     "date": "2026-10-06",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "4201 Gosnold Av",
+     "date": "2026-10-05",
+     "kind": "Single Family - Detached",
+     "price": 137000,
+     "reason": "not an ordinary sale (gift, quitclaim, correction or other deed type)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2718 Mckann Av",
+     "date": "2026-10-05",
+     "kind": "Single family",
+     "price": 170000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1502 Eleanor Ct",
+     "date": "2026-10-05",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "861 Mayfield Av",
+     "date": "2026-10-02",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "800 Mayfield Av",
+     "date": "2026-10-02",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "9535 15th Bay St",
+     "date": "2026-10-02",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "874 Rugby St",
+     "date": "2026-10-02",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "909 Fauquier St",
+     "date": "2026-10-02",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2804 Westminster Av",
+     "date": "2026-10-01",
+     "kind": "Single Family - Detached",
+     "price": 150000,
+     "reason": "foreclosure or court-ordered sale (deed type)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1820 Norview Av",
+     "date": "2026-10-01",
+     "kind": "Single family",
+     "price": 67000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "215 Brooke Av #802",
+     "date": "2026-09-30",
+     "kind": "Condo",
+     "price": 785000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3502 Norway Pl",
+     "date": "2026-09-29",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "5315 Argall Av",
+     "date": "2026-09-29",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "9565 24th Bay St",
+     "date": "2026-09-29",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "5206 Texas Av",
+     "date": "2026-09-28",
+     "kind": "Single Family - Detached",
+     "price": 305000,
+     "reason": "foreclosure or court-ordered sale (deed type)",
+     "verdict": "reject"
+    },
+    {
+     "address": "8156 Debbie Cir",
+     "date": "2026-09-28",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1126 E Balview Av",
+     "date": "2026-09-28",
+     "kind": "Single Family - Detached",
+     "price": 189300,
+     "reason": "foreclosure or court-ordered sale (deed type)",
+     "verdict": "reject"
+    },
+    {
+     "address": "152 Brockwell Av",
+     "date": "2026-09-25",
+     "kind": "Single family",
+     "price": 525000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1049 Rainey Dr",
+     "date": "2026-09-25",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "959 Harrington Av",
+     "date": "2026-09-24",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "248 W Government Av",
+     "date": "2026-09-24",
+     "kind": "Residential Outbuilding",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "244 W Government Av",
+     "date": "2026-09-24",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "360 Staten St",
+     "date": "2026-09-21",
+     "kind": "Triplex",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "907 Sherman La",
+     "date": "2026-09-21",
+     "kind": "Single Family - Attached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1904 Mcdowell Rd",
+     "date": "2026-09-19",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "915 Westover Av",
+     "date": "2026-09-18",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1904 Mcdowell Rd",
+     "date": "2026-09-18",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "8304 Mona Av",
+     "date": "2026-09-17",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "942 Anna St",
+     "date": "2026-09-16",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "6027 Benton St",
+     "date": "2026-09-16",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "",
+     "date": "2026-09-16",
+     "kind": "",
+     "price": 659900,
+     "reason": "no current parcel record to place the sale",
+     "verdict": "reject"
+    },
+    {
+     "address": "9565 Capitol Av",
+     "date": "2026-09-16",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1807 Broadfield Rd",
+     "date": "2026-09-15",
+     "kind": "Single family",
+     "price": 286000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1114 Colonial Av",
+     "date": "2026-09-15",
+     "kind": "Single family",
+     "price": 590000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5396 E Princess Anne Rd",
+     "date": "2026-09-11",
+     "kind": "Single family",
+     "price": 205000,
+     "reason": null,
+     "verdict": "keep"
     }
    ],
    "source": "Recorded transfers missing from the yearly files (assessor's table)"
