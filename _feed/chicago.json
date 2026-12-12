@@ -1,489 +1,489 @@
 {
  "city": "chicago",
  "kind": "read",
- "readAt": "2026-12-01T20:10:21+00:00",
- "runId": "20261201T200251Z",
+ "readAt": "2026-12-12T02:32:33+00:00",
+ "runId": "20261212T022959Z",
  "samples": [
   {
-   "readAt": "2026-12-01T20:10:21+00:00",
+   "readAt": "2026-12-12T02:32:33+00:00",
    "records": [
     {
-     "address": "1700 E 56th St 606",
-     "date": "2026-10-30",
+     "address": "920 S Claremont Ave 1",
+     "date": "2026-11-30",
      "kind": "Condo",
-     "price": 135000,
+     "price": 20100,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "4700 N Kenmore Ave P1",
-     "date": "2026-10-30",
-     "kind": "Class 299",
-     "price": 550000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "4700 N Kenmore Ave 2A",
-     "date": "2026-10-30",
-     "kind": "Class 299",
-     "price": 550000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "2311 W Wabansia Ave 1",
-     "date": "2026-10-29",
+     "address": "2322 S Canal St 407",
+     "date": "2026-11-25",
      "kind": "Condo",
-     "price": 900000,
+     "price": 324900,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "1159 N Long Ave",
-     "date": "2026-10-29",
-     "kind": "Single family",
-     "price": 75000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "Parcel 14303020298002",
-     "date": "2026-10-29",
-     "kind": "Class 397",
-     "price": 18862456,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "Parcel 14303020298001",
-     "date": "2026-10-29",
-     "kind": "Class EX",
-     "price": 18862456,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "Parcel 14303020280000",
-     "date": "2026-10-29",
-     "kind": "Class EX",
-     "price": 18862456,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "Parcel 14303020298002",
-     "date": "2026-10-29",
-     "kind": "Class 397",
-     "price": 100,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "Parcel 14303020298001",
-     "date": "2026-10-29",
-     "kind": "Class EX",
-     "price": 100,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "Parcel 14303020280000",
-     "date": "2026-10-29",
-     "kind": "Class EX",
-     "price": 100,
-     "reason": "non-market deed type (quit claim etc.)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3328 N Plainfield Ave",
-     "date": "2026-10-29",
-     "kind": "Single family",
-     "price": 603000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "631 E 89th St",
-     "date": "2026-10-28",
-     "kind": "Single family",
-     "price": 38000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "8826 S Yates Ave",
-     "date": "2026-10-28",
-     "kind": "Single family",
-     "price": 169000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3627 S Damen Ave",
-     "date": "2026-10-28",
-     "kind": "Single family",
-     "price": 242000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "4915 N Lincoln Ave P-3",
-     "date": "2026-10-28",
-     "kind": "Class 299",
-     "price": 539900,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "4915 N Lincoln Ave 2",
-     "date": "2026-10-28",
-     "kind": "Class 299",
-     "price": 539900,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "3811 S Maplewood Ave E",
-     "date": "2026-10-28",
-     "kind": "Single family",
-     "price": 410000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "Parcel 16012150350000",
-     "date": "2026-10-28",
-     "kind": "Class 212",
-     "price": 650000,
+     "address": "Parcel 20113170090000",
+     "date": "2026-11-25",
+     "kind": "Class 213",
+     "price": 66500,
      "reason": "not a residential home type",
      "verdict": "reject"
     },
     {
-     "address": "6618 N Ashland Ave (A)-3",
-     "date": "2026-10-28",
-     "kind": "Condo",
-     "price": 265500,
+     "address": "2236 W Augusta Blvd",
+     "date": "2026-11-25",
+     "kind": "Multi-family",
+     "price": 1440000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "433 W Briar Pl 1B",
-     "date": "2026-10-28",
-     "kind": "Condo",
-     "price": 401000,
+     "address": "1958 W Morse Ave A",
+     "date": "2026-11-24",
+     "kind": "Single family",
+     "price": 330000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "211 N Harbor Dr Ll4-613D",
-     "date": "2026-10-28",
-     "kind": "Class 299",
-     "price": 1060000,
+     "address": "3002 W 43rd St",
+     "date": "2026-11-24",
+     "kind": "Multi-family",
+     "price": 450000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6454 N Nashville Ave",
+     "date": "2026-11-24",
+     "kind": "Single family",
+     "price": 385000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6530 W Irving Park Rd 501",
+     "date": "2026-11-24",
+     "kind": "Condo",
+     "price": 235000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4101 N Leamington Ave",
+     "date": "2026-11-24",
+     "kind": "Multi-family",
+     "price": 587000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6560 W Belmont Ave 206 D",
+     "date": "2026-11-24",
+     "kind": "Condo",
+     "price": 255000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "Parcel 16161150110000",
+     "date": "2026-11-24",
+     "kind": "Class 203",
+     "price": 200,
      "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "211 N Harbor Dr 2509",
-     "date": "2026-10-28",
-     "kind": "Class 299",
-     "price": 1060000,
+     "address": "Parcel 16131150100000",
+     "date": "2026-11-24",
+     "kind": "Class EX",
+     "price": 200,
      "reason": "deed covers several properties",
      "verdict": "reject"
     },
     {
-     "address": "2204 W 37th St",
-     "date": "2026-10-28",
-     "kind": "Multi-family",
-     "price": 460000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "10425 S Hale Ave 1-C",
-     "date": "2026-10-28",
-     "kind": "Condo",
-     "price": 160000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7011 S Aberdeen St",
-     "date": "2026-10-28",
+     "address": "1842 N Paulina St",
+     "date": "2026-11-24",
      "kind": "Single family",
-     "price": 269900,
+     "price": 2540000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "3524 N Olcott Ave",
-     "date": "2026-10-28",
-     "kind": "Single family",
-     "price": 233000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7227 S Rhodes Ave 1",
-     "date": "2026-10-28",
-     "kind": "Multi-family",
-     "price": 325000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2444 N Western Ave",
-     "date": "2026-10-27",
-     "kind": "Single family",
-     "price": 444000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "Parcel 20351090080000",
-     "date": "2026-10-27",
-     "kind": "Class 315",
-     "price": 805000,
+     "address": "Parcel 17102070370000",
+     "date": "2026-11-24",
+     "kind": "Class 529",
+     "price": 57490,
      "reason": "not a residential home type",
      "verdict": "reject"
     },
     {
-     "address": "6355 N Ridge Ave",
-     "date": "2026-10-27",
-     "kind": "Condo",
-     "price": 139000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2701 N Magnolia Ave",
-     "date": "2026-10-27",
-     "kind": "Multi-family",
-     "price": 2710000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "4953 S Michigan Ave 7",
-     "date": "2026-10-27",
-     "kind": "Condo",
-     "price": 225000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7351 N Ridge Blvd 14",
-     "date": "2026-10-27",
-     "kind": "Condo",
-     "price": 199000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1435 N Keeler Ave",
-     "date": "2026-10-27",
-     "kind": "Multi-family",
-     "price": 284000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "4338 S Mozart St",
-     "date": "2026-10-27",
-     "kind": "Single family",
-     "price": 273200,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "4015 N Ridgeway Ave 1",
-     "date": "2026-10-27",
-     "kind": "Multi-family",
-     "price": 782350,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2033 W Cortland St",
-     "date": "2026-10-27",
-     "kind": "Single family",
-     "price": 1700000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1725 N Troy St",
-     "date": "2026-10-26",
-     "kind": "Single family",
-     "price": 1390000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "8721 S Merrill Ave",
-     "date": "2026-10-26",
-     "kind": "Single family",
-     "price": 215000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7608 S Bishop St",
-     "date": "2026-10-26",
-     "kind": "Single family",
-     "price": 125000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3818 S Paulina St",
-     "date": "2026-10-26",
-     "kind": "Single family",
-     "price": 700000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "974 W 35th Pl P-50",
-     "date": "2026-10-26",
-     "kind": "Class 299",
-     "price": 250000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "974 W 35th Pl 508",
-     "date": "2026-10-26",
-     "kind": "Class 299",
-     "price": 250000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "238 W 31st St 2E",
-     "date": "2026-10-26",
-     "kind": "Condo",
-     "price": 170000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "8350 W Addison St 202",
-     "date": "2026-10-26",
+     "address": "2222 W Rosemont Ave 2",
+     "date": "2026-11-23",
      "kind": "Condo",
      "price": 195000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "Parcel 17102070360000",
-     "date": "2026-10-26",
-     "kind": "Class 529",
-     "price": 68391,
-     "reason": "not a residential home type",
-     "verdict": "reject"
-    },
-    {
-     "address": "360 W Illinois St 8A",
-     "date": "2026-10-26",
-     "kind": "Condo",
-     "price": 830000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "Parcel 17102070380000",
-     "date": "2026-10-26",
-     "kind": "Class 529",
-     "price": 185000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "Parcel 17102070390000",
-     "date": "2026-10-26",
-     "kind": "Class 529",
-     "price": 185000,
-     "reason": "deed covers several properties",
-     "verdict": "reject"
-    },
-    {
-     "address": "6831 N Seeley Ave 3K",
-     "date": "2026-10-26",
-     "kind": "Condo",
-     "price": 92000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1957 W Morse Ave Hse",
-     "date": "2026-10-26",
-     "kind": "Single family",
-     "price": 850000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3754 W Sunnyside Ave",
-     "date": "2026-10-26",
-     "kind": "Single family",
-     "price": 1305365,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "5201 S Cornell Ave 16E",
-     "date": "2026-10-26",
-     "kind": "Condo",
-     "price": 374500,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "3620 N Pine Grove Ave 207",
-     "date": "2026-10-26",
-     "kind": "Condo",
-     "price": 154000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "155 N La Crosse Ave",
-     "date": "2026-10-26",
+     "address": "7414 S Chappel Ave 3",
+     "date": "2026-11-23",
      "kind": "Multi-family",
-     "price": 710000,
+     "price": 572000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "7141 N Kedzie Ave 511",
-     "date": "2026-10-26",
+     "address": "4800 S Chicago Beach Dr",
+     "date": "2026-11-23",
      "kind": "Condo",
      "price": 215000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "401 E Ontario St 2707",
-     "date": "2026-10-26",
+     "address": "2405 W Iowa St 402",
+     "date": "2026-11-23",
      "kind": "Condo",
-     "price": 335000,
+     "price": 795000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "360 E Randolph St 2502",
-     "date": "2026-10-26",
-     "kind": "Condo",
-     "price": 475000,
+     "address": "3755 N Odell Ave",
+     "date": "2026-11-23",
+     "kind": "Single family",
+     "price": 750000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "1812 S Clark St",
-     "date": "2026-10-26",
+     "address": "4524 W Lawrence Ave",
+     "date": "2026-11-23",
+     "kind": "Multi-family",
+     "price": 660000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6559 W George St 403",
+     "date": "2026-11-23",
      "kind": "Condo",
-     "price": 358500,
+     "price": 240000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3935 W Gladys Ave",
+     "date": "2026-11-23",
+     "kind": "Multi-family",
+     "price": 110000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1069 W 14th Pl Gu-62",
+     "date": "2026-11-23",
+     "kind": "Class 299",
+     "price": 532000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "1069 W 14th Pl 232",
+     "date": "2026-11-23",
+     "kind": "Class 299",
+     "price": 532000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "1849 W 34th Pl",
+     "date": "2026-11-23",
+     "kind": "Single family",
+     "price": 200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1464 S Michigan Ave P-126",
+     "date": "2026-11-23",
+     "kind": "Class 299",
+     "price": 465000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "1464 S Michigan Ave 2209",
+     "date": "2026-11-23",
+     "kind": "Class 299",
+     "price": 465000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "6800 N California Ave 4I",
+     "date": "2026-11-23",
+     "kind": "Condo",
+     "price": 260000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "757 N Orleans St 1901",
+     "date": "2026-11-23",
+     "kind": "Condo",
+     "price": 223000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "512 N Mcclurg Ct 807",
+     "date": "2026-11-23",
+     "kind": "Condo",
+     "price": 525000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "Parcel 17102070370000",
+     "date": "2026-11-23",
+     "kind": "Class 529",
+     "price": 74009,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17102070340000",
+     "date": "2026-11-23",
+     "kind": "Class 529",
+     "price": 58990,
+     "reason": "duplicate of a sale within a year",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17102070380000",
+     "date": "2026-11-23",
+     "kind": "Class 529",
+     "price": 52195,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17102070390000",
+     "date": "2026-11-23",
+     "kind": "Class 529",
+     "price": 16900,
+     "reason": "duplicate of a sale within a year",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17102070360000",
+     "date": "2026-11-23",
+     "kind": "Class 529",
+     "price": 58990,
+     "reason": "duplicate of a sale within a year",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 14301150070000",
+     "date": "2026-11-23",
+     "kind": "Class 297",
+     "price": 1714004,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 14301150060000",
+     "date": "2026-11-23",
+     "kind": "Class 297",
+     "price": 1714004,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 14301150020000",
+     "date": "2026-11-23",
+     "kind": "Class 297",
+     "price": 1714004,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "828 W Grace St P113",
+     "date": "2026-11-23",
+     "kind": "Class 299",
+     "price": 362500,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "828 W Grace St 405",
+     "date": "2026-11-23",
+     "kind": "Class 299",
+     "price": 362500,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "401 E Ontario St 2210",
+     "date": "2026-11-23",
+     "kind": "Condo",
+     "price": 342500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "Parcel 17102070350000",
+     "date": "2026-11-23",
+     "kind": "Class 529",
+     "price": 80980,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "3822 N Hoyne Ave",
+     "date": "2026-11-23",
+     "kind": "Multi-family",
+     "price": 2775000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "6911 S Claremont Ave",
+     "date": "2026-11-21",
+     "kind": "Class 205",
+     "price": 62170,
+     "reason": "non-market deed type (quit claim etc.)",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 11314200190000",
+     "date": "2026-11-20",
+     "kind": "Class 212",
+     "price": 500000,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17054050070000",
+     "date": "2026-11-20",
+     "kind": "Class 100",
+     "price": 2675000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17054050060000",
+     "date": "2026-11-20",
+     "kind": "Class 100",
+     "price": 2675000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17054050040000",
+     "date": "2026-11-20",
+     "kind": "Class EX",
+     "price": 2675000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "Parcel 17054050050000",
+     "date": "2026-11-20",
+     "kind": "Class 517",
+     "price": 2675000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "940 W Glenlake Ave 34D",
+     "date": "2026-11-20",
+     "kind": "Condo",
+     "price": 521500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4202 N Wolcott Ave 3",
+     "date": "2026-11-20",
+     "kind": "Condo",
+     "price": 450000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4920 N Marine Dr S208",
+     "date": "2026-11-20",
+     "kind": "Condo",
+     "price": 157500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "7533 S St Louis Ave",
+     "date": "2026-11-20",
+     "kind": "Single family",
+     "price": 298000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "10750 S Union Ave",
+     "date": "2026-11-20",
+     "kind": "Single family",
+     "price": 255000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3747 N Newland Ave",
+     "date": "2026-11-20",
+     "kind": "Single family",
+     "price": 470000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2828 N Dawson Ave 1N",
+     "date": "2026-11-20",
+     "kind": "Condo",
+     "price": 700000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4014 N Leclaire Ave",
+     "date": "2026-11-20",
+     "kind": "Multi-family",
+     "price": 751000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "Parcel 13202010210000",
+     "date": "2026-11-20",
+     "kind": "Class 201",
+     "price": 725000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "5834 W Dakin St",
+     "date": "2026-11-20",
+     "kind": "Class 211",
+     "price": 725000,
+     "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "5944 S King Dr 1E",
+     "date": "2026-11-20",
+     "kind": "Condo",
+     "price": 180000,
      "reason": null,
      "verdict": "keep"
     }
