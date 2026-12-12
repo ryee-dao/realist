@@ -21,12 +21,14 @@ the same rule; and in a place with no sold reader (where a sold run would read f
 nothing at all while a station is fresh (live_listings.SALE_FALLBACK_HELD), and reads for sale as before when none is.
 
 The standby rule (`skipped`). Each GitHub harvest first runs `absorb`, then leaves alone, per place, the sites a station
-says it reads there (its drop's site list), as long as that station delivered within STALE_HOURS (10: it runs every
-RUN_EVERY_HOURS, 8, and a run takes about an hour). A site the station does not read (not assigned to it, or not
-readable with its transport: without the browser a station reads only the plain-HTTP sites) is read by GitHub as
-usual. When the station is stale (off, or its drop cannot be opened) GitHub reads every site again on its normal
-schedule. Per-site staleness by "last good read" is not used: each run reads one site per place (the rotation), so a
-healthy site is read only every few runs. A site in STANDBY_NEVER is never read by GitHub (it refuses GitHub's address:
+says it reads there (its drop's site list), as long as that station delivered within STALE_HOURS (8.5: it runs every
+RUN_EVERY_HOURS, 8, so one missed run is enough for GitHub to step in). A site the station does not read (not
+assigned to it, or not readable with its transport: without the browser a station reads only the plain-HTTP sites) is
+read by GitHub as usual. When the station is stale (off, or its drop cannot be opened) GitHub reads every site again
+on its normal schedule; and while it stays stale, the schedule watchdog (.github/scripts/watchdog.py) starts a GitHub
+harvest whenever none ran for RUN_EVERY_HOURS, so the cloud keeps reading every ~8 hours, not only at its cron slots.
+Per-site staleness by "last good read" is not used: each run reads one site per place (the rotation), so a healthy
+site is read only every few runs. A site in STANDBY_NEVER is never read by GitHub (it refuses GitHub's address:
 reading it there would only earn a refusal that then rests it at home too).
 
 Refusals and stations (the ethics line). A refusal is recorded by the station that met it and rests the site there
@@ -59,7 +61,13 @@ wins), its cool-downs and its per-site records (for the source status and the re
 stations it took in. A part that cannot be opened means the station is not taken in this run: GitHub reads its sites.
 
 Overlap. A site is read by GitHub and by its station in the same period only while a station that was stale comes
-back: its first delivery and GitHub's next run (at most one GitHub run). Each reads at its normal pace.
+back: its first delivery and GitHub's next run (at most one GitHub run). Each reads at its normal pace. To keep that
+small, GitHub's drop also carries, per place, when GitHub last read each of the station's sites, for reads in the last
+OTHER_READ_HOURS (`export`); the station leaves alone, per place, a site GitHub read that recently and after its own
+last read there (note_recent, RECENT, `skipped`). GitHub needs no such rule: a station's reads are always older than
+STALE_HOURS when GitHub reads its sites. What remains: a GitHub run that starts while a late station run is still
+reading (the station's delivery comes at the end of its run), and a GitHub read not yet exported (the Data pipeline
+exports after each harvest).
 
 The GitHub token: pushes use the machine's own git credential helper. This module never reads, prints, logs or stores a
 token. The station key (REALIST_STATION_KEY, see read_key) comes from the environment or a station-key file (owner-readable
@@ -96,9 +104,11 @@ STATIONS = (HOSTED, PRIMARY_STATION)
 ASSIGNMENTS = {}
 # Sites GitHub never reads, not even as the standby: they refuse its runners' addresses.
 STANDBY_NEVER = {"movoto": "answers 403 to GitHub's runners in all three of its places"}
-STALE_HOURS = 10        # a station whose last delivery is older than this is off: GitHub reads its sites again
+STALE_HOURS = 8.5       # a station whose last delivery is older than this is off: GitHub reads its sites again
+                        # (one missed run is enough: the station delivers every RUN_EVERY_HOURS, a run takes ~15 min)
 CLOCK_SKEW_HOURS = 1    # a delivery dated further ahead than this is not believed (a wrong clock would else keep it fresh)
 RUN_EVERY_HOURS = 8     # the job's own schedule: three for-sale runs a day, like the hosted harvest
+OTHER_READ_HOURS = 4    # a station coming back leaves alone, per place, a site GitHub read this recently (note_recent)
 # The station's backfill budget: the hosted harvest's own (listings.yml BACKFILL; a test keeps the two equal).
 # Philadelphia first. How hard each site is leaned on is BACKFILL_PACE in live_listings, per site (platform) and
 # place: at a station's address a site starts on its slowest row and earns its way up (live_listings.PACE_START_SLOW).
@@ -109,6 +119,7 @@ FOLDER = "stations"     # on the data branch
 HEARTBEAT, DROP = "heartbeat.json", "drop.tgz.gpg"   # DROP: GitHub's exported cool-downs (and a station's older format)
 UNIT = re.compile(r"[0-9a-f]{20}\.gpg")              # one sealed part of a station's results
 ABSORBED = "stations-absorbed.json"
+RECENT = "stations-recent.json"   # in a station's output: GitHub's recent reads of its sites (note_recent)
 HEARTBEAT_FIELDS = ("station", "schema", "deliveredAt", "places", "snapshots", "rests")
 SNAPSHOT_NAMES = ("new-listings.json", "new-sold-listings.json")
 RESTS = "rests.json"    # the state part: cool-downs, backfill pace, per-site records, the sites read per place
@@ -183,6 +194,35 @@ def fresh(delivered_at, now):
         return False
 
 
+def _when(text):
+    try:
+        at = datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def last_read(record):
+    """The latest read of a site in a place by a harvest-state record: its in-depth read or its light read."""
+    times = [t for t in (_when(record.get("lastAttemptAt")), _when(record.get("lightAt"))) if t]
+    return max(times) if times else None
+
+
+def read_lately(at, now):
+    """True when a read at `at` (a datetime) is under OTHER_READ_HOURS old (and not dated in the future)."""
+    return at is not None and now - timedelta(hours=OTHER_READ_HOURS) < at <= now + timedelta(hours=CLOCK_SKEW_HOURS)
+
+
+def recent_reads(output, now):
+    """{(place, site)} GitHub read lately, after this station's own last read there (RECENT, from note_recent)."""
+    out = set()
+    for item in feed.read_snapshot(Path(output) / RECENT).get("reads") or []:
+        if (isinstance(item, list) and len(item) == 3 and item[0] in feed.CITIES and item[1] in feed.PROVIDERS
+                and read_lately(_when(item[2]), now)):
+            out.add((item[0], item[1]))
+    return out
+
+
 def read_absorbed(output):
     return feed.read_snapshot(Path(output) / ABSORBED).get("stations") or {}
 
@@ -200,12 +240,14 @@ def skipped(station, output, now, transport=None):
     """What `station` must not read this run, for live_listings.STATION_SKIP: site keys (everywhere) and (place,
     site) pairs. A local station leaves out every site it does not read with its transport. GitHub leaves out
     STANDBY_NEVER and, per place, the sites each station its last absorb took in reads there, while that station's
-    last delivery is under STALE_HOURS old (a site resting there after a refusal included)."""
+    last delivery is under STALE_HOURS old (a site resting there after a refusal included). A local station also
+    leaves out, per place, a site GitHub read in the last OTHER_READ_HOURS after the station's own last read there
+    (recent_reads: GitHub stood in while the station was away)."""
     if station not in STATIONS:
         raise ValueError(f"unknown station {station!r}; known: {', '.join(STATIONS)}")
     if station != HOSTED:
         mine = readable(station, transport or feed.transport_name())
-        return {k for k in feed.PROVIDERS if k not in mine}
+        return {k for k in feed.PROVIDERS if k not in mine} | recent_reads(output, now)
     out = {k for k in STANDBY_NEVER if station_of(k) != HOSTED}
     for name, record in taken_fresh(output, now).items():
         sites = record.get("sites")
@@ -674,24 +716,54 @@ def apply_records(output, station, mine, raw, now=None):
     return n
 
 
+def note_recent(output, mine, raw, now):
+    """From GitHub's drop (`reads`): the places and sites among `mine` GitHub read in the last OTHER_READ_HOURS and
+    after this station's own last read there (its own reads, copied into GitHub's record by absorb, carry the same
+    time, so they never count). Written to <output>/RECENT for `skipped`, replacing the last run's. Returns the
+    number of (place, site) pairs."""
+    doc = _doc(raw)
+    reads = doc.get("reads") if isinstance(doc.get("reads"), dict) else {}
+    out = []
+    for city, sites in sorted(reads.items()):
+        if city not in feed.CITIES or not isinstance(sites, dict):
+            continue
+        publishers = feed.read_snapshot(Path(output) / city / "harvest-state.json").get("publishers") or {}
+        for key, text in sorted(sites.items()):
+            at = _when(text) if isinstance(text, str) else None
+            if key not in mine or not read_lately(at, now):
+                continue
+            ours = last_read(publishers.get(key) if isinstance(publishers.get(key), dict) else {})
+            if ours is None or at > ours:
+                out.append([city, key, at.isoformat()])
+    feed.write_snapshot(Path(output) / RECENT, {"at": now.isoformat(), "reads": out})
+    return len(out)
+
+
 def export_rests(output, folder, key, now=None):
     """The Data pipeline (GitHub): its own active cool-downs (search, sold, backfill) of the sites another station
     reads, sealed into <folder>/DROP for that station (and for GitHub's next harvest: the pipeline's sold reading is
-    not kept in the listings cache). Rewritten only when the content changes. Returns True when the file changed."""
+    not kept in the listings cache). Also, per place, the last for-sale read of each such site in the last
+    OTHER_READ_HOURS (`reads`, for note_recent; a station's own reads copied in by absorb are among them and are told
+    apart there). Rewritten only when the content changes. Returns True when the file changed."""
     now, output, folder = now or now_utc(), Path(output), Path(folder)
     others = {k for k in feed.PROVIDERS if station_of(k) != HOSTED}
-    rests, paces = {}, {}
+    rests, paces, reads = {}, {}, {}
     for city in feed.CITIES:
         state = feed.read_snapshot(output / city / "harvest-state.json")
         for slot, record in (state.get("publishers") or {}).items():
             if slot.split(":")[0] in others and isinstance(record, dict) and _active(record.get("coolUntil"), now):
                 rests.setdefault(city, {})[slot] = {"coolUntil": record["coolUntil"],
                                                     "blocks": int(record.get("blocks") or 0)}
+            if slot in others and isinstance(record, dict) and read_lately(last_read(record), now):   # for sale only
+                reads.setdefault(city, {})[slot] = last_read(record).isoformat()
         for name, record in ((state.get("backfill") or {}).get("pace") or {}).items():
             if (isinstance(record, dict) and _active(record.get("restUntil"), now)
                     and any(feed.pace_key(k) == name for k in others)):
                 paces.setdefault(city, {})[name] = {k: record.get(k) for k in ("restUntil", "strikes", "lastRefusalAt")}
-    files = {RESTS: json.dumps({"station": HOSTED, "rests": rests, "pace": paces}, sort_keys=True).encode()}
+    doc = {"station": HOSTED, "rests": rests, "pace": paces}
+    if reads:
+        doc["reads"] = reads
+    files = {RESTS: json.dumps(doc, sort_keys=True).encode()}
     path = folder / DROP
     if path.is_file():
         try:
@@ -807,6 +879,7 @@ class Job:
         """GitHub's own cool-downs (stations/github, from the Data pipeline) into this station's record, slot for
         slot, so a site GitHub's address was refused by (standing in, its sold reading, its backfill) rests here too."""
         path = self.worktree / FOLDER / HOSTED / DROP
+        (self.output / RECENT).unlink(missing_ok=True)   # the last run's list never carries over
         if not path.is_file():
             return 0
         try:
@@ -817,7 +890,9 @@ class Job:
         mine = set(sites_of(self.station))
         n = apply_rests(self.output, HOSTED, mine, files.get(RESTS), now) + apply_pace(self.output, mine,
                                                                                        files.get(RESTS), now)
-        self.log(f"GitHub's cool-downs taken in: {n} changed")
+        recent = note_recent(self.output, mine, files.get(RESTS), now)
+        self.log(f"GitHub's cool-downs taken in: {n} changed; {recent} site-places GitHub read in the last "
+                 f"{OTHER_READ_HOURS} h left alone this run")
         return n
 
     # -- one harvest

@@ -106,6 +106,10 @@ class TableTests(unittest.TestCase):
     def test_the_window_fits_the_schedule(self):
         self.assertGreater(station.STALE_HOURS, station.RUN_EVERY_HOURS)
         self.assertLessEqual(station.STALE_HOURS, station.RUN_EVERY_HOURS + 2)
+        # one missed home run is enough: a delivery 9 h old (the next run was due at 8 h) is stale, 8 h 15 min is not
+        self.assertFalse(station.fresh((NOW - timedelta(hours=9)).isoformat(), NOW))
+        self.assertTrue(station.fresh((NOW - timedelta(hours=8, minutes=15)).isoformat(), NOW))
+        self.assertLess(station.OTHER_READ_HOURS, station.RUN_EVERY_HOURS)
 
     def test_a_delivery_dated_in_the_future_is_not_fresh(self):
         # a station whose clock runs ahead (or a hand-edited heartbeat) must not keep GitHub off its sites for good
@@ -562,6 +566,33 @@ class ExportTests(unittest.TestCase):
         self.assertTrue(feed.pace_resting(state["backfill"]["pace"], "everyhome", NOW))
         # the station's search reading keeps its own slot (as within one station); its backfill of trulia rests
         self.assertIn("trulia", feed.rotation("chicago", state["publishers"], NOW))
+
+    def test_a_station_coming_back_leaves_alone_what_github_read_lately(self):
+        hour = timedelta(hours=1)
+        mine = (NOW - 30 * timedelta(minutes=1)).isoformat()   # home's own light read, copied into GitHub's record
+        put(self.gh, "nyc/harvest-state.json", {"publishers": {
+            "weichert": {"lastAttemptAt": (NOW - hour).isoformat()},                 # GitHub stood in an hour ago
+            "urban": {"lightAt": mine},
+            "atproperties": {"lastAttemptAt": (NOW - 6 * hour).isoformat()},        # too long ago to matter
+            "trulia:sold": {"lastAttemptAt": (NOW - hour).isoformat()}}})           # sold reading: never counted
+        station.export_rests(self.gh, self.folder, KEY, NOW)
+        doc = json.loads(station.unpack(station.unseal((self.folder / station.DROP).read_bytes(), KEY))[station.RESTS])
+        self.assertEqual(sorted(doc["reads"]["nyc"]), ["urban", "weichert"])
+        self.assertEqual(station.check_folder(self.folder, "github"), [])
+        (self.base / "repo").mkdir()
+        job = station.Job("home", self.base / "work", self.base / "repo", transport="patchright",
+                          log_to=open(os.devnull, "w"))
+        self.addCleanup(job.log_to.close)
+        job.worktree = self.base / "data"
+        put(job.output, "nyc/harvest-state.json", {"publishers": {
+            "weichert": {"lastAttemptAt": (NOW - 9 * hour).isoformat()}, "urban": {"lightAt": mine}}})
+        job.take_in_hosted(KEY, NOW)
+        self.assertEqual(station.skipped("home", job.output, NOW, "patchright"), {("nyc", "weichert")})
+        self.assertEqual(station.skipped("home", job.output, NOW + 3 * hour, "patchright"), set())  # 4 h after
+        (self.folder / station.DROP).unlink()   # no drop next time: the last run's list does not carry over
+        job.take_in_hosted(KEY, NOW)
+        self.assertFalse((job.output / station.RECENT).exists())
+        self.assertEqual(station.skipped("home", job.output, NOW, "patchright"), set())
 
     def test_github_takes_its_own_exported_rests_back(self):
         station.export_rests(self.gh, self.folder, KEY, NOW)

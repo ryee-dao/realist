@@ -1,4 +1,7 @@
 name: Harvest live listings
+# A for-sale run the schedule watchdog started because the home station went quiet says so in its title
+# (.github/scripts/watchdog.py counts it as a for-sale read whatever the hour).
+run-name: ${{ inputs.mode == 'for_sale' && 'Harvest live listings (for sale)' || 'Harvest live listings' }}
 
 # Three light runs a day. Each run reads one publisher per city (the one tried longest ago), so eligible publishers
 # take turns across runs. Times are 07:23 (for sale), 11:23 (sold) and 19:23 (for sale) US Eastern (EST). Rentals are
@@ -8,6 +11,12 @@ on:
   schedule:
     - cron: "23 0,12,16 * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "auto follows the schedule (sold in the 16:00 UTC hour); for_sale always reads homes for sale"
+        type: choice
+        options: [auto, for_sale]
+        default: auto
 
 permissions:
   contents: read      # no job here pushes; the cache is written with the runner's own cache token
@@ -72,11 +81,13 @@ jobs:
       # Harvest stations (engine/station.py): the owner's machine (`home`) is the primary reader of every for-sale site
       # and delivers its results, encrypted with REALIST_CACHE_KEY, to stations/home/ on the data branch; this
       # workflow is the standby. Every part not taken in before is opened: newer snapshots, backfill pages, cool-downs
-      # and per-site records (cool-downs even from a stale drop). While home delivered within STALE_HOURS (10) this run
+      # and per-site records (cool-downs even from a stale drop). While home delivered within STALE_HOURS (8.5) this run
       # leaves alone, per place, the sites home reads there (resting ones too: no stepping in after a refusal); when
       # home is stale, or its drop cannot be opened, this run reads every site as before, except Movoto
-      # (STANDBY_NEVER: it refuses GitHub's runners). GitHub's own cool-downs reach home through stations/github/
-      # (the Data pipeline). A failure here only means no station is taken in, so nothing is skipped.
+      # (STANDBY_NEVER: it refuses GitHub's runners). While home stays stale the schedule watchdog starts this
+      # workflow (mode for_sale) whenever none ran for 8 hours. GitHub's own cool-downs and its recent reads reach
+      # home through stations/github/ (the Data pipeline). A failure here only means no station is taken in, so
+      # nothing is skipped.
       - name: Take in the other stations' results
         continue-on-error: true
         env:
@@ -137,7 +148,8 @@ jobs:
           REALIST_LISTING_HEADLESS: "0"
           WATCH_ARGS: ${{ steps.watchvault.outcome == 'success' && '--watch harvested-listings/watch' || '' }}
           BACKFILL: philadelphia=60,chicago=15,nyc=15,san-francisco=10,alameda=10,norfolk=10
-        run: xvfb-run -a python -m engine.live_listings --mode auto --output harvested-listings --backfill "$BACKFILL" --station github $WATCH_ARGS
+          MODE: ${{ inputs.mode || 'auto' }}
+        run: xvfb-run -a python -m engine.live_listings --mode "$MODE" --output harvested-listings --backfill "$BACKFILL" --station github $WATCH_ARGS
       - name: Summarize the hosted scout
         if: always()
         run: |
