@@ -169,6 +169,7 @@ def site_counts(publishers):
 
 
 def build(city, listings, state, tags_doc, now):
+    from .listing_cards import non_home    # listing_cards imports this module: imported here to avoid the cycle
     rows = [r for r in listings.get("rows") or [] if isinstance(r, dict) and r.get("url")]
     read_at = _when(listings.get("asOf")) or now
     off = {u: d for u, d in (listings.get("offMarket") or {}).items() if isinstance(u, str) and isinstance(d, str)}
@@ -184,7 +185,7 @@ def build(city, listings, state, tags_doc, now):
     for r in records:
         tags[r["tag"]] = tags.get(r["tag"], 0) + 1
     doc = {"city": city, "kind": "listings", "generatedAt": now.isoformat(timespec="seconds"), "readAt": listings.get("asOf"),
-           "homes": len(rows), "seenThisWeek": listings.get("seenThisWeek"), "unseenDays": UNSEEN_DAYS,
+           "homes": sum(not non_home(r) for r in rows), "seenThisWeek": listings.get("seenThisWeek"), "unseenDays": UNSEEN_DAYS,
            "sites": site_counts(publishers), "offMarket": {"count": len(off), "shown": tags.get("off", 0)},
            "counts": tags, "records": records}
     if skipped:

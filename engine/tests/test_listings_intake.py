@@ -86,6 +86,15 @@ class ListingsIntakeTest(unittest.TestCase):
             self.assertFalse({"publishers", "links"} & set(r))
             self.assertIn(r["verdict"], ("keep", "drop"))
 
+    def test_homes_leave_out_what_is_not_a_home(self):
+        listings = json.loads(json.dumps(LISTINGS))
+        listings["rows"].append(home("https://www.movoto.com/e/", "5 Lot Rd", "2026-11-23", 90000, "2026-11-24T10:00:00+00:00",
+                                     "2026-11-24T10:00:00+00:00", [source("movoto", "Movoto", "https://www.movoto.com/e/",
+                                     "2026-11-24T10:00:00+00:00", 90000)], type="Vacant Land"))
+        doc = li.build("philadelphia", listings, STATE, TAGS, NOW)
+        self.assertEqual(doc["homes"], 4)
+        self.assertEqual(doc["homes"], sum(not lc.non_home(r) for r in listings["rows"]))
+
     def test_limit(self):
         rows = [home(f"https://www.movoto.com/{i}/", f"{i} Long St", "2026-11-20", 100000 + i, f"2026-11-{10 + i % 10:02d}T00:00:00+00:00",
                      "2026-11-24T00:00:00+00:00", [source("movoto", "Movoto", f"https://www.movoto.com/{i}/", "2026-11-24T00:00:00+00:00", 100000 + i)])
