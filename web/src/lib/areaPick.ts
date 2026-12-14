@@ -50,3 +50,8 @@ export function useWatchlist(cityId: string): [string[], (key: string) => void, 
   const toggle = (key: string) => save(toggled(list, key))
   return [list, toggle, () => save([])]
 }
+
+/** The area menu's order (components/AreaPicker.tsx): by name, as the browser's locale sorts text. */
+export const byAreaName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+/** The area menu's first entry: where the Neighborhoods page opens when no area is named. */
+export const firstByName = <T extends { name: string }>(areas: T[]): T | null => areas.reduce<T | null>((best, a) => (!best || byAreaName(a, best) < 0 ? a : best), null)

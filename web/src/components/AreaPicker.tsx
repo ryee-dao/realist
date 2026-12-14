@@ -1,4 +1,5 @@
 import { FocusEvent, KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { byAreaName } from '../lib/areaPick'
 
 /** The Neighborhoods heading's area: its name, large, with a menu of the city's areas in alphabetical order and a search
  *  box over them (the city picker's pattern, components/CityPicker.tsx, with New listings' area search). Typing filters;
@@ -24,7 +25,7 @@ export default function AreaPicker({ areas, current, noun, onPick }: {
   useEffect(() => setOpen(false), [current?.key])
   const needle = q.trim().toLowerCase()
   const list = areas.filter((a) => !needle || `${a.name} ${a.group ?? ''}`.toLowerCase().includes(needle))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort(byAreaName)
   const show = () => { setQ(''); setOpen(true); requestAnimationFrame(() => input.current?.focus()) }
   const pick = (key: string) => { setOpen(false); onPick(key); button.current?.focus() }
   const focusItem = (i: number) => {

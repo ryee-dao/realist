@@ -302,7 +302,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 
 ### Detail card
 - [x] Opens on `?area=<key>` in the hash (an area name also works); selecting an area rewrites `?area=` without a new history entry; changing the hash re-reads it; an opening link on a phone scrolls to the card once (Areas.tsx:48-71, 130-136)
-- [x] Opens on the busiest area when none chosen (Areas.tsx:138)
+- [x] Opens on the area menu's first entry (alphabetical, the menu's own sort, lib/areaPick.ts firstByName) when none is named; a named area (?area=, the watch list, Detailed view from Find areas) opens that area (Areas.tsx) (Round 3: was the busiest area)
 - [x] "Pick an area" summary (areas tracked, highest median, lowest median, city median) after Close (Areas.tsx:167-177, 236-239) (Round 2a: its text now says "Pick one above or select a circle on the map"; it also carries the table button. Close still returns to the busiest area, so this summary shows only when the city has no areas)
 - [x] Heading "<area> · <group>", ZIP codes, "N% <type> homes", "Where its homes are: ..." split for combined areas (Areas.tsx:371-373) (Task 4: name is the page heading with the flag mark; group, ZIPs and home type on the line under it, joined by commas) (Round 2a: the name is a picker like the city picker: button with the open area's name, a search box and the city's areas A to Z; typing filters, arrows move, Enter picks, Escape closes; "Pick a <noun>" with no area open; components/AreaPicker.tsx)
 - [x] "☆ Watch / ★ Watching" button (shared watchlist) and "Close" button (Areas.tsx:374, components/bits.tsx:100)

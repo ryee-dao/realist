@@ -13,7 +13,7 @@ import MapView, { classOf, MapPoint, quintiles, SCALE } from '../components/MapV
 import LineChart from '../charts/LineChart'
 import Sparkline from '../charts/Sparkline'
 import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
-import { useWatchlist } from '../lib/areaPick'
+import { firstByName, useWatchlist } from '../lib/areaPick'
 import { periods, spanNote } from '../lib/period'
 import { InfoTip } from '../components/InfoTip'
 import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, CHEAP_NOTE, FLAT_LINE, growthSure, growth1Sure, gradedYield, gradeHollow, hollowWhy, incidentChange, incidentMuted, incidentsWord, percentiles, PROPERTY_DEF, propertyHead, SPREAD_FLOOR_SD, whyThin, noIncidentData, NO_OPEN_DATA, yieldNotes } from '../lib/grades'
@@ -143,7 +143,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
     if (window.innerWidth < 900) document.querySelector('.a-detail')?.scrollIntoView({ block: 'start' })
   }, [linked, tableOn])
 
-  const sel = linked ?? areas[0] ?? null   // open on the busiest area
+  const sel = linked ?? firstByName(areas)   // open on the area menu's first entry
   const onSort = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === 'name' ? 1 : -1 }))
   const noun = city.areaNoun.toLowerCase()
   const tableBtn = <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${areas.length} ${noun}s in a table`}</button>

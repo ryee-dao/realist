@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 const store = new Map()
 globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }
-const { areasFromParam, areasParam, listingsHref, readWatch, toggled } = await import('./areaPick.ts')
+const { areasFromParam, areasParam, byAreaName, firstByName, listingsHref, readWatch, toggled } = await import('./areaPick.ts')
 
 // 1. starring adds at the end; starring again removes; order of the rest is kept
 assert.deepEqual(toggled([], 'Olney|'), ['Olney|'])
@@ -27,5 +27,12 @@ assert.equal(listingsHref('philadelphia', []), '#/philadelphia/listings')
 const keys = ['Richmond|', 'Fishtown - Lower Kensington|', 'A,B|']
 assert.deepEqual(areasFromParam(areasParam(keys)), keys)
 assert.equal(listingsHref('nyc', ['Astoria|Queens'], { watch: true }), '#/nyc/listings?areas=Astoria%7CQueens&watch=1')
+
+// the area menu's order (components/AreaPicker.tsx) and the Neighborhoods page's opening area, the menu's first entry
+const towns = [{ name: 'Olney' }, { name: 'academy Gardens' }, { name: 'Bella Vista' }, { name: 'Ward 10' }, { name: 'Ward 2' }]
+assert.deepEqual([...towns].sort(byAreaName).map((a) => a.name), ['academy Gardens', 'Bella Vista', 'Olney', 'Ward 10', 'Ward 2'])
+assert.equal(firstByName(towns)?.name, 'academy Gardens')
+assert.equal(firstByName([]), null)
+assert.equal(towns[0].name, 'Olney')   // the list itself is left in its order
 
 console.log('saved-areas tests passed')
