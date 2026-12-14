@@ -73,14 +73,17 @@ def card(i, lat=LAT, lon=LON, day=1):
 
 
 class FakeClient:
-    """Answers every query with a Carto-shaped list of squares; counts the calls."""
-    def __init__(self, answer=None, error=None):
-        self.calls, self.answer, self.error = 0, answer, error
+    """Answers every query with a Carto-shaped list of squares (or the given pages in turn); counts the calls."""
+    def __init__(self, answer=None, error=None, pages=None):
+        self.calls, self.answer, self.error, self.pages, self.params = 0, answer, error, pages, []
 
     def get_json(self, url, params, headers=None):
         self.calls += 1
+        self.params.append(params)
         if self.error:
             raise self.error
+        if self.pages is not None:
+            return self.pages[self.calls - 1]
         if self.answer is not None:
             return self.answer
         rings = [square(0, 0, 8), square(30, 0, 8), square(0, 40, 8)]
@@ -122,6 +125,17 @@ class TestParse(unittest.TestCase):
                 for ring in rings:
                     self.assertGreaterEqual(len(ring), 3)
                     self.assertTrue(all(-180 <= x <= 180 and -90 <= y <= 90 for x, y in ring))
+
+    def test_arcgis_pages_advance_by_features_returned(self):
+        def page(squares, more):
+            return {"features": [{"geometry": {"rings": [list(reversed(r)) + [list(reversed(r))[0]]]}} for r in squares],
+                    "exceededTransferLimit": more}
+        first = [square(i * 20, 0, 8) for i in range(3)]       # a server that caps a page at 3, not 2,000
+        second = [square(i * 20, 40, 8) for i in range(2)]
+        client = FakeClient(pages=[page(first, True), page(second, False)])
+        rings = ld.SOURCES["nyc"].fetch(client, LAT, LON, ld.FETCH_M)
+        self.assertEqual([p["resultOffset"] for p in client.params], [0, 3])
+        self.assertEqual(len(rings), 5)
 
     def test_parse_rejects_html(self):
         html = (FIXTURES / "error.html").read_text()
@@ -302,17 +316,17 @@ class TestRefresh(Pipeline):
     def cache(self):
         return json.loads(ld.cache_path(self.store, "philadelphia").read_text())["lots"]
 
-    def test_cache_pruned_after_30_days(self):
+    def test_cache_holds_current_cards_only(self):
         self.cards([card(1), card(2), card(3)])
         self.run_city(FakeClient(), "2026-11-01")
         self.cards([card(2), card(3)])
-        self.run_city(FakeClient(), "2026-11-20")               # 1 last seen 2026-11-01
+        self.run_city(FakeClient(), "2026-11-02")               # 1 gone from the cards: gone from the cache the same run
+        self.assertEqual(sorted(self.cache()), ["2 TEST ST 19100", "3 TEST ST 19100"])
         self.cards([card(3)])
-        self.run_city(FakeClient(), "2026-12-05")               # 2 last seen 2026-11-20
+        self.run_city(FakeClient(), "2026-11-03")
         cache = self.cache()
-        self.assertEqual(sorted(cache), ["2 TEST ST 19100", "3 TEST ST 19100"])
-        self.assertEqual(cache["3 TEST ST 19100"]["at"], "2026-12-05")
-        self.assertEqual(cache["2 TEST ST 19100"]["at"], "2026-11-20")
+        self.assertEqual(sorted(cache), ["3 TEST ST 19100"])
+        self.assertNotIn("at", cache["3 TEST ST 19100"])          # no "last seen" stamp: nothing outlives its card
 
     def test_page_file_size_cap(self):
         self.cards([card(i, day=i) for i in range(1, 6)])
@@ -363,6 +377,22 @@ class TestRefresh(Pipeline):
         ld.refresh(self.root, ["philadelphia"], str(self.store), client=FakeClient(), log=self.logs.append,
                    pause=pauses.append)
         self.assertEqual(pauses, [ld.PAUSE_S, ld.PAUSE_S])
+
+    def test_client_paced_one_request_a_second(self):
+        self.cards([card(1)])
+        made = []
+
+        class Recorder(FakeClient):
+            def __init__(self, **kw):
+                made.append(kw)
+                super().__init__()
+        real = ld.Client
+        ld.Client = Recorder
+        try:
+            ld.refresh(self.root, ["philadelphia"], str(self.store), log=self.logs.append, pause=lambda s: None)
+        finally:
+            ld.Client = real
+        self.assertEqual(made[0]["min_interval"], ld.PAUSE_S)   # extra ArcGIS pages too, not only one per listing
 
     def test_cli_exit_0_when_source_fails(self):
         self.cards([card(1)])
