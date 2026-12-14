@@ -1245,6 +1245,41 @@ class FactTests(unittest.TestCase):
             self.assertNotIn("headline", json.loads((root / "philadelphia" / "listing-cards.json").read_text())["cards"][0])
 
 
+class NonHomeTests(unittest.TestCase):
+    """Commercial property, land, boat slips, parking or garage spaces and storage get no card (NON_HOME_TYPES), by the
+    publisher's type, matched case-insensitively; every home type, "Other" and a row with no type keep theirs."""
+    OUT = ("Commercial", "COMMERCIAL", "Lots and Land", "Lots & Land", "lots-and-land", "Land", "Vacant Land", "Lot",
+           "Lots", "Boatslips", "Boat Slip", "boat slips", "Boatslip", "Parking", "Parking Space", "parking spaces",
+           "Garage Space", "Garage Spaces", "Storage", "  storage  ")
+    IN = ("Single Family", "Residential - Single Family", "Condo", "Condominium", "Co-Op", "Stock Cooperative",
+          "Multi Family", "Multiple Unit (2-4)", "Townhouse", "Townhouse (2-Story)", "Interior Row/Townhouse",
+          "Manufactured Home", "Manufactured In Park", "Other", "", None)
+
+    def test_types(self):
+        for kind in self.OUT:
+            self.assertTrue(lc.non_home({"type": kind}), kind)
+        for kind in self.IN:
+            self.assertFalse(lc.non_home({"type": kind}), kind)
+        self.assertFalse(lc.non_home({}))
+
+    def test_build_leaves_them_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kinds = self.IN + ("Commercial", "Lots and Land", "Boatslips", "parking space", "Storage")
+            rows = [row(f"https://x/{i}", f"{i + 1} Main Street, Philadelphia, PA 19125", "2026-11-20", 250000,
+                        **({"type": k} if k is not None else {})) for i, k in enumerate(kinds)]
+            write(root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": rows})
+            # a non-home's stored tags past the snapshot do not bring it back as a card of its own
+            write(root, "philadelphia/listing-tags.json", {"listings": [
+                {"url": rows[-1]["url"], "urls": [rows[-1]["url"]], "inSnapshot": False, "address": rows[-1]["address"],
+                 "date": "2026-11-20", "price": 175, "source": "Weichert", "signals": {}}]})
+            doc = lc.build(root, "philadelphia", now=NOW)
+        kept = sorted(c["facts"].get("type") or "" for c in doc["cards"])
+        self.assertEqual(kept, sorted(k or "" for k in self.IN))
+        self.assertEqual(doc["summary"]["cards"], len(self.IN))
+        self.assertEqual(set(doc["_details"]), {c["detail"] for c in doc["cards"]})
+
+
 class HeadlineTests(unittest.TestCase):
     """The written headline (listing_summary's headline pass): on the card only while SHOW_HEADLINE is on, under the
     same window and takedowns as the facts, never naming the street, the area or the city."""

@@ -88,6 +88,17 @@ OUTLINE_LOCATED = ("san-francisco",)
 PARTS_SHOWN = 8               # model contributions kept per card; the rest are summed into "Other features"
 CONDO_TYPES = {"Condo", "Co-op"}   # the house model is fitted without them; condos have their own rule (condos.py)
 CONDO = "Condo"
+# Publisher types that are not homes: such a listing gets no card. Matched whole on the type lowercased, "&" read as
+# "and", punctuation as spaces (non_home). Some sources already skip these when they read a page; this catches the
+# rest, from any source. Not here, on purpose (the owner has not decided): mobile homes ("Manufactured In Park"),
+# "Other", and listings with no type; they keep their cards.
+NON_HOME_TYPES = frozenset({
+    "commercial",
+    "land", "lots and land", "lot and land", "vacant land", "lot", "lots",
+    "boat slip", "boat slips", "boatslip", "boatslips",
+    "parking", "parking space", "parking spaces", "garage space", "garage spaces",
+    "storage",
+})
 ATYPICAL_RATIO = 2.0          # asking over this multiple of the estimate: the home is not what the estimate describes
 MIN_SHOWN = 100_000           # under this estimate the model misses more: the estimate is rough
 NEEDED = ("Floor area", "Age at sale")   # without these the model's "not recorded" terms swing the estimate wildly
@@ -244,6 +255,12 @@ def fallback_position(row, sale, ctx):
     if pos:
         return pos[0], pos[1], "parcel"
     return None, None, None
+
+
+def non_home(row):
+    """True when the publisher's type names something other than a home (NON_HOME_TYPES)."""
+    kind = re.sub(r"[^a-z0-9]+", " ", str(row.get("type") or "").lower().replace("&", " and ")).strip()
+    return kind in NON_HOME_TYPES
 
 
 def _round_to(v, step):
@@ -1885,6 +1902,8 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
         if t.get("inSnapshot") is False and not set([t.get("url")] + list(t.get("urls") or [])) & seen:
             rows.append({"url": t["url"], "address": t.get("address"), "date": t.get("date"), "price": t.get("price"),
                          "source": t.get("source"), "inSnapshot": False})
+    # not homes (NON_HOME_TYPES): left out here, after `seen` is taken, so their stored tags cannot bring them back
+    rows = [r for r in rows if not non_home(r)]
     if parcels is not None and (parcels.cfg or {}).get("by_address"):
         asked = []    # no recorded sale to price from (condos only with the condo data), or no pin from the
         for r in rows:  # publisher or a recorded sale
