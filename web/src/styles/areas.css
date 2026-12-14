@@ -93,7 +93,6 @@
 .fs-ring { flex: none; width: 68px; height: 68px; }
 .fs-ring-track { fill: none; stroke: var(--fs-track); stroke-width: 7; }
 .fs-ring-fill { fill: none; stroke: var(--price-3); stroke-width: 7; }
-.fs-foot { margin-top: 8px; }
 @media (min-width: 640px) {
   .fs-figs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
   .fs-fig { padding: 4px 18px; }

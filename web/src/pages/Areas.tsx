@@ -484,7 +484,6 @@ function ForSaleCard({ l }: { l: Listings }) {
             {cutNote && <span className="fs-note">{cutNote}</span>}</div>
         </div>}
       </div>
-      <p className="footnote fs-foot">From Zillow's listing figures by ZIP code.</p>
     </section>
   )
 }
