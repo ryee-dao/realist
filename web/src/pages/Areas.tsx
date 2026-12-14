@@ -446,7 +446,7 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
       </div>
       <div className="a-stats" role="list">
         {list.map((r, i) => {
-          const head = i === 0 ? 'Prices and sales' : i === PLAIN_ROWS.filter((id) => list.some((x) => x.id === id)).length ? 'Growth, yield and incidents' : null
+          const head = i === 0 ? 'Prices and sales' : i === PLAIN_ROWS.filter((id) => list.some((x) => x.id === id)).length ? 'Growth, yield, and incidents' : null
           const row = renderRow(r)
           return head ? <Fragment key={r.id}><div className="a-group" role="presentation">{head}</div>{row}</Fragment> : row
         })}
