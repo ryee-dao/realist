@@ -68,7 +68,7 @@ const SEED = seed()
  *  left and right, measured, so the city is fitted between them; null where they stack under the map. */
 function sheetPad(stage: HTMLElement | null): { left: number; right: number } | null {
   const map = stage?.querySelector('.f-mapbox')?.getBoundingClientRect()
-  const side = stage?.querySelector('.f-side')?.getBoundingClientRect()
+  const side = stage?.querySelector('.f-sidecol')?.getBoundingClientRect()
   const detail = stage?.querySelector('.f-detail')?.getBoundingClientRect()
   if (!map || !side || !detail || side.top >= map.bottom) return null
   return { left: Math.round(side.right - map.left) + 16, right: Math.round(map.right - detail.left) + 16 }
@@ -227,6 +227,9 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   // a tap on a row or chip: select it, and on a phone bring its card into view (the map and keyboard select only)
   const openArea = (key: string) => { setPicked(key); revealOnPhone(detailRef.current) }
   const goalWords = goalLabel(goal.preset, presets).toLowerCase()
+  // the goal's "?" help: how ranking works, the median price's window and what a star does (once said under the list)
+  const medianWindow = `12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`
+  const helpTip = [...howFor(P), `Median prices cover the ${medianWindow}.`, 'Star an area to follow its homes for sale.'].join(' ')
   const fifthsShown = scored.length >= FIFTH_MIN_POOL
   // the page's one sentence under the heading: what is ranked, and from what (the footer's sales count)
   const noun = city.areaNoun.toLowerCase()
@@ -251,11 +254,12 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
             : <div className="map f-map loading">Loading the map…</div>}
         </div>
 
-        <section className="f-sheet f-side">
-          <div className={`f-controls ${tuning ? 'open' : ''}`}>
-            <div className="lc-goal-line">
-              <span>Ranked for <b>{goalWords}</b>{budget && <>, up to ${Number(budget).toLocaleString('en-US')}</>}</span>
-              <InfoTip tip={howFor(P).join(' ')} label="How ranking works"><span className="q-mark" aria-hidden="true">?</span></InfoTip>
+        {/* the goal in its own small sheet, the ranked list in the sheet under it */}
+        <div className="f-sidecol">
+          <section className={`f-sheet f-goalsheet f-controls ${tuning ? 'open' : ''}`} aria-label="Your goal">
+            <div className="lc-goal-line f-goalline">
+              <span className="f-goalname">Ranked for <b>{goalWords}</b>{budget && <>, up to ${Number(budget).toLocaleString('en-US')}</>}
+                <InfoTip tip={helpTip} label="How ranking works" className="f-goal-q"><span className="q-mark" aria-hidden="true">?</span></InfoTip></span>
               <button className="lc-link" aria-expanded={tuning} onClick={() => setTuning(!tuning)}>{tuning ? 'Done' : 'Change'}</button>
               {hidden.length > 0 && <span className="f-hidden muted" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
             </div>
@@ -280,48 +284,49 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                 <details><summary>How scoring works</summary><span className="f-how-body">{howFor(P).map((l) => <span key={l}>{l}</span>)}</span></details>
               </div>
             </>}
-          </div>
+          </section>
 
-          {scored.length > 0 && !byFifth && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onFifths={fifthsShown ? () => setByFifth(true) : undefined}
-            medianWindow={`12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`}
-            figure={figure} figureLabel={figureLabel} mark={(a) => starButton(a, 'sv-star tv-star')} />}
-          {scored.length > 0 && byFifth && (
-            <div className="f-fifthlist">
-              <header className="f-fifthlist-head">
-                <h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={FIFTH_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>
-                <button className="ghost small" onClick={() => setByFifth(false)}>Back to list</button>
-                {P.dated && <p>On {P.tag12} prices, the newest published</p>}
-                {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}
-                <p>Star an area to follow its homes for sale.</p>
-              </header>
-              <div className="f-fifths">
-                {/* under FIFTH_MIN_POOL ranked areas, one group in rank order: a fifth of so few would not read true */}
-                {(fifthsShown ? FIFTHS : [null]).map((t) => {
-                  const list = t == null ? scored : scored.filter((s) => s.fifth === t)
-                  return (
-                    <div className={`f-fifth-row ${t == null ? 'all' : ''}`} key={t ?? 'all'}>
-                      {t != null && <Fifths fifth={t} n={scored.length} />}
-                      <div className="f-chips">
-                        {list.length === 0 && <span className="muted">none</span>}
-                        {list.map((s) => (
-                          <span key={s.area.key} className={`sv-pair ${watched(s.area) ? 'saved' : ''} ${s.area.key === sel?.area.key ? 'sel' : ''}`}>
-                            <button className={`f-chip sv-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} aria-current={s.area.key === sel?.area.key ? 'true' : undefined}
-                              onClick={() => openArea(s.area.key)} title={`${s.rank} of ${scored.length}, score ${s.score}`}>
-                              {s.area.name}
-                            </button>
-                            {starButton(s.area, 'sv-star')}
-                          </span>
-                        ))}
+          <section className="f-sheet f-side">
+            {scored.length > 0 && !byFifth && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onFifths={fifthsShown ? () => setByFifth(true) : undefined}
+              medianWindow={medianWindow}
+              figure={figure} figureLabel={figureLabel} mark={(a) => starButton(a, 'sv-star tv-star')} />}
+            {scored.length > 0 && byFifth && (
+              <div className="f-fifthlist">
+                <header className="f-fifthlist-head">
+                  <h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={FIFTH_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>
+                  <button className="ghost small" onClick={() => setByFifth(false)}>Back to list</button>
+                  {P.dated && <p>On {P.tag12} prices, the newest published</p>}
+                  {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}
+                </header>
+                <div className="f-fifths">
+                  {/* under FIFTH_MIN_POOL ranked areas, one group in rank order: a fifth of so few would not read true */}
+                  {(fifthsShown ? FIFTHS : [null]).map((t) => {
+                    const list = t == null ? scored : scored.filter((s) => s.fifth === t)
+                    return (
+                      <div className={`f-fifth-row ${t == null ? 'all' : ''}`} key={t ?? 'all'}>
+                        {t != null && <Fifths fifth={t} n={scored.length} />}
+                        <div className="f-chips">
+                          {list.length === 0 && <span className="muted">none</span>}
+                          {list.map((s) => (
+                            <span key={s.area.key} className={`sv-pair ${watched(s.area) ? 'saved' : ''} ${s.area.key === sel?.area.key ? 'sel' : ''}`}>
+                              <button className={`f-chip sv-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} aria-current={s.area.key === sel?.area.key ? 'true' : undefined}
+                                onClick={() => openArea(s.area.key)} title={`${s.rank} of ${scored.length}, score ${s.score}`}>
+                                {s.area.name}
+                              </button>
+                              {starButton(s.area, 'sv-star')}
+                            </span>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          )}
-          {scored.length === 0 && <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p>}
-          {scored.length > 0 && <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>}
-        </section>
+            )}
+            {scored.length === 0 && <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p>}
+            {scored.length > 0 && <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>}
+          </section>
+        </div>
 
         <div className="f-sheet f-legend map-legend">
           <b>Rank for {goalWords}</b>

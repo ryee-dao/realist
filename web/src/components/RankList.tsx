@@ -16,7 +16,7 @@ const FADE = 40
  *  list ("Rental yield"); `onFifths` is left out where the pool is too small for fifths. */
 export function RankList({ rows, selKey, select, open, mark, figure, figureLabel, onFifths, medianWindow }: {
   rows: Row[]; selKey: string | undefined
-  medianWindow: string             // the median's window in words: "12 months to Jul 2026"
+  medianWindow: string             // the median's window in words: "12 months to Jul 2026" (said in the goal's help; here on hover)
   select: (key: string) => void   // choose without moving the page (map, keyboard)
   open: (key: string) => void     // a tap or click on a row
   mark: (a: Area) => ReactNode; figure: (a: Area) => string | null; figureLabel: string | null; onFifths?: () => void
@@ -37,9 +37,8 @@ export function RankList({ rows, selKey, select, open, mark, figure, figureLabel
   }
   const words = figureLabel?.toLowerCase()
   return <div className="tv-top">
-    <header className="tv-head"><h3>Best matches for your goal</h3><span className="muted tv-count">{rows.length} areas</span>
-      {onFifths && <button className="tv-switch" onClick={onFifths}>View by fifth</button>}
-      <p className="tv-hint">Median sale prices over the {medianWindow}. Star an area to follow its homes for sale.</p></header>
+    <header className="tv-head"><h3>Best matches for your goal</h3>
+      {onFifths && <button className="tv-switch" onClick={onFifths}>View by fifth</button>}</header>
     <div className={`tv-scroll ${atEnd ? 'end' : ''}`}>
       <ol className="tv-toplist" ref={box} tabIndex={0} aria-label={`${rows.length} areas, best match first`} onKeyDown={onKey}
         onScroll={(e) => { const el = e.currentTarget; setAtEnd(el.scrollTop + el.clientHeight >= el.scrollHeight - 4) }}>
