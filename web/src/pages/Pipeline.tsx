@@ -291,7 +291,7 @@ function SourcesTable({ rows }: { rows: { city?: string; s: Run['cities'][string
             return (
               <tr key={(city ?? '') + s.name}>
                 {city !== undefined && <td>{city}</td>}
-                <td><b>{s.name}</b><small><code>{s.dataset}</code></small></td>
+                <td className="src-name"><b>{s.name}</b><small><code>{s.dataset}</code></small></td>
                 <td className={`num ${last ? 'muted' : ''}`} title={was}>{num(last ? last.fetched : s.fetched)}</td><td className={`num ${last ? 'muted' : ''}`} title={was}>{num(last ? last.kept : s.kept)}</td><td className="num">{s.context ? '–' : num(s.new)}</td><td className="num">{num(s.requests)}</td>
                 <td><span className={`chip ${st === 'pulled' ? 'pass' : st === 'failed' ? 'warn' : ''}`} title={s.skipped ?? undefined}>{st === 'pulled' ? '✓ Pulled' : st === 'failed' ? '! Failed' : last ? `Unchanged, pull of ${day(last.date)}` : 'Unchanged'}</span></td>
               </tr>

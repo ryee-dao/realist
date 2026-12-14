@@ -116,6 +116,9 @@
 .pipe-src td.muted { color: var(--muted); }
 .pipe-src td small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .pipe-src td small code { font-size: 10.5px; padding: 0 4px; }
+/* a long source name or dataset wraps inside its cell rather than running past a phone's edge */
+.pipe-src td.src-name { white-space: normal; min-width: 200px; }
+.pipe-src td small code { overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
   .city-panel-grid { grid-template-columns: 1fr; }

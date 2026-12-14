@@ -6,7 +6,7 @@ import { dataPath, safeUrl } from '../lib/safeUrl'
 import { clearCount, isPhotoLabelNote, ODD_MSG, photoLabelNote } from '../lib/findings'
 import { placeTip } from './bits'
 import { cardTags, DescTag, LISTING_SAYS } from './listingTags'
-import { recordLine } from '../lib/recordLine'
+import { recordLine, sqftDiffers } from '../lib/recordLine'
 import type { Reason } from '../lib/reasons'
 
 
@@ -172,7 +172,8 @@ export function checks(c: Card): Check[] {
 export type AskPos = 'under' | 'in' | 'over' | 'far'
 export const askPos = (e: Estimate): AskPos | null =>
   !e.position ? null : e.position === 'over' && (e.vsPct ?? 0) > 30 ? 'far' : e.position
-export const POS_WORDS: Record<'in' | 'under' | 'over', string> = { in: 'inside the likely range', under: 'under the likely range', over: 'over the likely range' }
+/** "far" (asking over 30% above the estimate) is said in words too, not by the dot's colour alone. */
+export const POS_WORDS: Record<AskPos, string> = { in: 'inside the likely range', under: 'under the likely range', over: 'over the likely range', far: 'far over the likely range' }
 
 /** The usual range as a bar, the asking price as a marker on it. A marker off the bar is outside the range; the
  *  marker's shape and place say so. A rough estimate's band is drawn hollow. */
@@ -213,7 +214,7 @@ const recordFact = (f: Facts, k: 'beds' | 'baths' | 'sqft' | 'type') =>
 /** The city record's value for a fact the listing states differently ("3"), else null. */
 export function recordDiffers(c: Card, k: 'beds' | 'baths' | 'sqft' | 'type'): string | null {
   const cmp = c.estimate?.compare   // the same comparison the row's city-record line reads (lib/recordLine.ts)
-  return cmp?.differ.includes(k) ? recordFact(cmp.record, k) : null
+  return cmp && (cmp.differ.includes(k) || (k === 'sqft' && sqftDiffers(cmp))) ? recordFact(cmp.record, k) : null
 }
 /** The city record's bath count is lower only because it leaves out half baths: not a mismatch. */
 const HALF_BATH = 'City records often leave out half baths'
@@ -231,7 +232,7 @@ export function RecordLine({ c }: { c: Card }) {
   if (r.state === 'unchecked') return <div className="lc-recline muted">Not checked against the city record</div>
   if (r.state === 'match') return <div className="lc-recline muted">Matches the city record</div>
   return <div className="lc-recline">City record: {r.parts.map((p, i) => <span key={i}>{i ? ', ' : ''}
-    {p.kind === 'differ' ? <b className="lc-rec-differ">{p.text}</b>
+    {p.kind === 'differ' ? <b className="lc-rec-differ">{p.text}<span className="sr-only"> differs</span></b>
       : p.kind === 'half' ? <InfoTip tip={HALF_BATH} className="lc-rec-half">{p.text}</InfoTip>
       : p.kind === 'none' ? <span className="muted">{p.text}</span> : <span className="lc-rec-same">{p.text}</span>}</span>)}</div>
 }

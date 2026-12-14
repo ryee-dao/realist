@@ -2,14 +2,14 @@
 // engine/listing_summary.py), else a plain one built only from facts the row already shows, so it claims nothing more.
 import type { Card } from '../components/listingParts'
 
-/** "3-bed row house", "1,368 sq ft single family", "Condo"; "Home for sale" when the listing gives none of these.
- *  The home type is the one the facts line shows (`homeType` before `type`), adjectives made nouns ("single-family
- *  home"); a bed count of 0 is not read as a claim. */
 /** Home types that are adjectives in the listing data, worded as a noun so the headline is not a fragment. */
 const NOUN: Record<string, string> = {
   'single family': 'single-family home', 'multi-family': 'multi-family home', commercial: 'commercial property',
   'manufactured mobile': 'manufactured mobile home', 'manufactured in park': 'manufactured home in a park',
 }
+/** "3-bed row house", "1,368 sq ft single family", "Condo"; "Home for sale" when the listing gives none of these.
+ *  The home type is the one the facts line shows (`homeType` before `type`), adjectives made nouns ("single-family
+ *  home"); a bed count of 0 is not read as a claim. */
 export function plainHeadline(c: Pick<Card, 'facts'>): string {
   const f = c.facts
   const given = f.homeType ?? f.type ?? null

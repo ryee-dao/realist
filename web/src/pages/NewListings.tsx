@@ -21,7 +21,6 @@ import { safeUrl } from '../lib/safeUrl'
 import { areasFromParam, areasParam, useWatchlist } from '../lib/areaPick'
 import { cityToday, daysBetween, DEFAULTS, Filters, hashFor, listedAgo, pinLabel, readFilters, writeFilters } from '../lib/listingFilters'
 
-// ---- area fifths: Find areas' own for the visitor's goal and weights (components/ListingGoal.tsx, lib/goal.ts) ----
 const PER_PAGE = 10
 const STALE_DAYS = 14   // a home no publisher's read has listed for this long may have sold
 // ---- browser storage (never required: a private window just forgets) ----
@@ -286,7 +285,7 @@ export default function NewListings({ city }: { city: City }) {
         <div className="lg-head lg-grid" aria-hidden="true"><span className="g-lot">Lot</span><span className="g-ask">Asking</span>
           <span className="g-home">Home</span><span className="g-area">{areaHead}</span>
           <span className="g-est">{priced ? 'Asking against estimate' : 'Listed'}</span></div>
-        {cards.map((c) => <LedgerRow key={c.id} c={c} lot={lots?.lots[c.id]} on={c.id === active} onHover={setHover} {...cardProps} />)}
+        {cards.map((c) => <LedgerRow key={c.id} c={c} lot={lots?.lots[c.id]} lotBox={lots?.box} on={c.id === active} onHover={setHover} {...cardProps} />)}
         {!cards.length && <p className="muted lg-empty">No homes match.</p>}
         {pages > 1 && <Pager page={page} pages={pages} go={goPage} />}
       </div>
@@ -344,15 +343,15 @@ function Pager({ page, pages, go }: { page: number; pages: number; go: (p: numbe
 // ---- one row of the ledger ----
 interface RowProps {
   onOpen: (id: string) => void
-  c: Card; lot: Lot | undefined; on: boolean; onHover: (id: string | null) => void
+  c: Card; lot: Lot | undefined; lotBox: [number, number] | undefined; on: boolean; onHover: (id: string | null) => void
   city: City; fifths: Map<string, Fifth>; rankN: number; fifthTip: (f: Fifth) => string; naTip: (key: string) => string | null; daysSince: (d: string | null) => number
   hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean; priced: boolean; compared: boolean
 }
 
 /** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
- *  its fifth, asking against the estimate, then "Summary" (opens in place) and "Hide". A click elsewhere on the row
- *  opens the detail panel. */
-function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
+ *  its fifth, asking against the estimate, then "Summary" (opens in place), the listing links and "Hide". A click
+ *  elsewhere on the row opens the detail panel. */
+function LedgerRow({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
   const [open, setOpen] = useState(false)
   const moreId = useId()
   const t = c.area ? fifths.get(c.area.key) : undefined
@@ -362,14 +361,14 @@ function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, 
   const pos = e ? askPos(e) : null
   // the fifth (or N/A where the area is not ranked) is a tip beside the link, never inside it
   const na = c.area && !t ? naTip(c.area.key) : null
-  // what opens under the row: the summary, photo findings, the condo basis and the links. With none of the first
-  // three there is nothing to open, and the links sit in the row itself
+  // what opens under the row: the summary, photo findings and the condo basis. With none of them there is nothing to
+  // open. The listing links always sit in the row itself
   const more = !!c.summary || photoCity || e?.kind === 'condo'
   return <article className={`lg-row ${on ? 'on' : ''} ${isHidden ? 'is-hidden' : ''}`} data-id={c.id}
     onMouseEnter={() => onHover(c.id)} onMouseLeave={() => onHover(null)}
     onClick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, input, select, .info-trig, .lg-more')) onOpen(c.id) }}>
     <div className="lg-grid">
-      <div className="g-lot"><LotDrawing lot={lot} /></div>
+      <div className="g-lot"><LotDrawing lot={lot} box={lotBox} /></div>
       <div className="g-ask">
         <div className="lg-price"><span className="lg-k">Asking </span>{c.price ? money(c.price) : <span className="lg-none">not given</span>}</div>
         <LastSoldBadge c={c} cityId={city.id} />
@@ -389,13 +388,13 @@ function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, 
       <div className="g-est">
         {e && <RangeBar e={e} price={c.price!} />}
         {(priced || e) && <div className="lg-est-line"><EstimateHead c={c} />
-          {e?.low && e.high && e.position && <span className={`lg-pos pos-${pos}`}><i aria-hidden="true" />{POS_WORDS[e.position]}</span>}</div>}
+          {e?.low && e.high && pos && <span className={`lg-pos pos-${pos}`}><i aria-hidden="true" />{POS_WORDS[pos]}</span>}</div>}
         <span className="muted lc-small lc-listed" title={c.date ? `Listed ${shortDate(c.date)}` : undefined}>{c.date ? `Listed ${listedAgo(daysSince(c.date))}` : 'List date not given'}</span>
       </div>
       <div className="g-act">
-        {more ? <button type="button" className="lg-more-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
-          Summary<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>
-          : <ListingLinks c={c} className="lg-links" />}
+        {more && <button type="button" className="lg-more-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
+          Summary<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>}
+        <ListingLinks c={c} className="lg-links" bare />
         <button className="lc-link lg-hide" onClick={() => toggleHide(c.id)}>{isHidden ? 'Unhide' : 'Hide'}</button>
       </div>
     </div>
@@ -405,7 +404,6 @@ function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, 
       {photoCity && <div className={`lc-summary ${c.photo && clearCount(c.photo) ? '' : 'none'}`}><span className="lc-summary-k">Photo findings</span>
         {c.photo ? <Photos c={c} /> : <ReasonLine r={photoReason(c.photoNone)} />}</div>}
       {e?.kind === 'condo' && <p className="muted lc-small">{CONDO_BASIS}</p>}
-      <ListingLinks c={c} className="lg-links" />
     </div>}
   </article>
 }

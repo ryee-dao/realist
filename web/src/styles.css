@@ -20,7 +20,8 @@
   --map-filter: saturate(0.3) brightness(1.02);
   --font: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-head: "Barlow Semi Condensed", "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
-  /* figures: the heading face, with tabular figures (set on body) so columns of numbers line up */
+  /* figures: the heading face, with tabular figures (set on body) so columns of numbers line up. Not monospace
+     despite the name (kept to spare ~20 rules a rename); --code is the monospace face */
   --mono: "Barlow Semi Condensed", "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }

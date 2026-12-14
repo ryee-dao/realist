@@ -1,15 +1,20 @@
 // The city-record line under a listing's facts (New listings rows): how the listing's beds, baths, floor area and type
 // compare with the city record the estimate is built from (`estimate.compare`, engine/listing_cards.py), so a reader
 // never has to ask whether a figure matched or was missed. The comparison is the engine's; this only words it.
-import type { Card } from '../components/listingParts'
+import type { Card, Compare } from '../components/listingParts'
 
-/** 'differ': the engine marks the field as different; 'half': the listing's bath count has a half and the record holds
+/** 'differ': the engine marks the field as different (floor area: any two stated areas that are not equal); 'half': the listing's bath count has a half and the record holds
  *  its whole part (2.5 listed, 2 recorded), not a mismatch; 'none': fields the record lacks; 'record': a figure the
  *  record holds that the listing does not state (printed plain, so the line never reads as a match); 'same': the
- *  engine finds them agreeing (a record capped at "3+", floor area under its mismatch rule: the record's own figure). */
+ *  engine finds them agreeing (a record capped at "3+"). */
 export type RecordPart = { text: string; kind: 'same' | 'differ' | 'half' | 'none' | 'record' }
 /** 'unchecked': no comparison on the card (no estimate), so nothing is claimed about the record. */
 export type RecordLine = { state: 'unchecked' } | { state: 'match' } | { state: 'list'; parts: RecordPart[] }
+
+/** Both state a floor area and the two are not equal. Wider than the engine's `differ` ("sqft" only past its 25% rule,
+ *  which decides when the estimate is rough): a reader is told of any difference. */
+export const sqftDiffers = (cmp: Compare): boolean =>
+  !!cmp.listing.sqft && !!cmp.record.sqft && Number(cmp.listing.sqft) !== Number(cmp.record.sqft)
 
 const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
 
@@ -19,7 +24,8 @@ export function recordLine(c: Pick<Card, 'facts' | 'estimate'>): RecordLine {
   const r = cmp.record, l = cmp.listing
   const parts: RecordPart[] = []
   const missing: string[] = []
-  const kind = (k: 'beds' | 'baths' | 'sqft'): RecordPart['kind'] => (cmp.differ.includes(k) ? 'differ' : l[k] == null ? 'record' : 'same')
+  const kind = (k: 'beds' | 'baths' | 'sqft'): RecordPart['kind'] =>
+    (cmp.differ.includes(k) || (k === 'sqft' && sqftDiffers(cmp)) ? 'differ' : l[k] == null ? 'record' : 'same')
   if (r.beds != null) parts.push({ text: `${r.beds} bd`, kind: kind('beds') })
   else missing.push('beds')
   if (r.baths != null) {
@@ -31,8 +37,7 @@ export function recordLine(c: Pick<Card, 'facts' | 'estimate'>): RecordLine {
   else if (l.sqft) missing.push('floor area')
   if (cmp.differ.includes('type') && r.type) parts.push({ text: String(r.type).toLowerCase(), kind: 'differ' })
   if (missing.length) parts.push({ text: `${and(missing)} not recorded`, kind: 'none' })
-  const sameSize = !r.sqft || !l.sqft || Number(r.sqft) === Number(l.sqft)
-  return parts.every((p) => p.kind === 'same') && sameSize ? { state: 'match' } : { state: 'list', parts }
+  return parts.every((p) => p.kind === 'same') ? { state: 'match' } : { state: 'list', parts }
 }
 
 /** Whether the city's listings are compared with a city record at all (Philadelphia today). Where none is, the page
