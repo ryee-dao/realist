@@ -1351,6 +1351,20 @@ class HeadlineTests(unittest.TestCase):
         self.assertIsNone(lc.card_headline({**card, "date": "2026-10-01"}, rowk, ctx))   # past the window
         self.assertIsNone(lc.card_headline(card, {**rowk, "description": self.TEXT + " New."}, ctx))   # text changed
 
+    def test_a_composed_headline_may_be_longer(self):
+        card = {"id": "K", "url": "https://m.test/a", "source": "Movoto", "date": "2026-11-20", "links": [],
+                "address": "1641 Conlyn St, Philadelphia, PA 19141"}
+        rowk = {"key": "K", "url": "https://m.test/a", "description": self.TEXT}
+        from engine import listing_summary as ls
+        long = "No interior access allowed at this time, sold as-is"
+        rec = {"hash": ls.text_hash(self.TEXT), "facts": [{"text": "Sold as-is", "kind": "issue"}], "headline": long}
+        ctx = {"today": "2026-11-26", "removals": set(), "city": "philadelphia", "summaries": {"K": rec}}
+        self.assertIsNone(lc.card_headline(card, rowk, ctx))             # a model headline: at most 6 words, 48 chars
+        rec["headlineBy"] = "facts"
+        self.assertEqual(lc.card_headline(card, rowk, ctx), long)         # composed from facts: up to 10 words, 72
+        rec["headline"] = long + ", three units, garage and a deck"
+        self.assertIsNone(lc.card_headline(card, rowk, ctx))
+
 
 class ClearFindingTests(unittest.TestCase):
     """A low-confidence finding (lowConfidence, or confidence under LOW_CONFIDENCE) stays in the files with its flag but

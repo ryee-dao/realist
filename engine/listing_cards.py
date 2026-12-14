@@ -1632,8 +1632,8 @@ def card_headline(card, row, ctx):
     if not summaries or not text_published(card, ctx):
         return None
     h = listing_summary.headline_for(summaries, row)
-    if (h and len(h) <= listing_summary.HEADLINE_CHARS and len(h.split()) <= listing_summary.HEADLINE_WORDS
-            and not names_place(h, card, ctx)):
+    words, chars = listing_summary.headline_limits(summaries, row)   # a headline composed from facts may be longer
+    if h and len(h) <= chars and len(h.split()) <= words and not names_place(h, card, ctx):
         return h
     return None
 

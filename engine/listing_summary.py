@@ -31,8 +31,11 @@ says one). One re-ask with the reason; one that still fails is dropped. The card
 listing_cards.SHOW_HEADLINE is on. The cap goes to HEADLINE_FIRST places first (``--headline-places`` and
 ``--headline-max`` set the places, their order and the cap for one run). In HEADLINE_REQUIRED places (Philadelphia,
 Norfolk) an empty answer is asked again too, and a listing still without a headline gets one composed in code from its
-own checked facts (``compose_headline``, stored with ``"headlineBy": "facts"``), else its reason (``headlineNone``,
-HEADLINE_NONE), so it is not tried again until its facts change. Each place's line counts headlines asked, written by
+own checked facts (``compose_headline``, stored with ``"headlineBy": "facts"``; up to COMPOSED_WORDS words and
+COMPOSED_CHARS characters when nothing passes at the model's limits), else its reason (``headlineNone``,
+HEADLINE_NONE), so it is not tried again until its facts change. A listing there whose description names a problem
+its facts do not state (PROBLEM_REASONS) first has its facts asked once more in the facts pass (``problem_pending``,
+``"problemReask": true`` on the new record); if they still do not state it, it keeps no headline and its reason. Each place's line counts headlines asked, written by
 the model, composed and none by reason; for those places also where every listing of the last HEADLINE_DAYS stands
 (``--dry-run`` gives the same counts without writing).
 
@@ -1168,6 +1171,9 @@ HEADLINE_VERSION = "fact-headline-v5"   # v2: deal-first lead, stress-test rule 
                                         # v4: structural wording beside done work skips the listing
                                         # v5: HOA as a small part, no trivial or part-for-whole lead, second terms said
 HEADLINE_WORDS, HEADLINE_CHARS = 6, 48
+# A headline composed from facts (HEADLINE_REQUIRED places) may run longer when nothing passes at the limits above, so
+# a must-state fact is said whole ("No interior access allowed at this time"); the model's limit stays as above.
+COMPOSED_WORDS, COMPOSED_CHARS = 10, 72
 HEADLINE_MAX = 100               # listings a run, all places together (about 5 calls; the job runs about hourly)
 HEADLINE_DAYS = 30               # listing_cards.DESCRIPTION_DAYS: an older listing's headline could never be shown
 # On since 2026-12-14 by the owner's decision, after the v5 stress test (150 written: 141 right, 7 misleading, 2 wrong).
@@ -1188,7 +1194,8 @@ HEADLINE_NONE = ("no description",       # no description, or one too short to a
                  "no facts",             # asked, and no fact passed the checks
                  "no fact fits",         # neither the model's headline nor a composed one passes the checks
                  "problem not in facts",  # the description holds a problem or sale term no sendable fact states:
-                                          # any headline would read clean (``headline_pending`` leaves these out)
+                                          # any headline would read clean (``headline_pending`` leaves these out);
+                                          # stored only after one facts re-ask (``problem_pending``) left it so
                  "unclear facts")        # structural wording beside done work (``_structural_unclear``)
 # The terms that mark a problem or a restrictive sale term (MUST_TERMS by name, plus occupancy by tenants, squatters
 # or a lease, which the safety net's "occupied" leaves ambiguous: owner-occupied stays neutral). A home whose facts
@@ -1432,9 +1439,10 @@ def _required(must):
     return condition or severe or tuple(must)
 
 
-def check_headline_detail(headline, facts, home, must=()):
+def check_headline_detail(headline, facts, home, must=(), words=HEADLINE_WORDS, chars=HEADLINE_CHARS):
     """(headline, None, []) when a written headline passes, else (None, reason, the words that failed it). One phrase
-    (no full stop or punctuation at the end), at most HEADLINE_WORDS words and HEADLINE_CHARS characters, every number
+    (no full stop or punctuation at the end), at most ``words`` and ``chars`` (HEADLINE_WORDS, HEADLINE_CHARS; a
+    composed one COMPOSED_WORDS, COMPOSED_CHARS), every number
     and claim word in ``facts``, none of the card summary's filters (``_text_filters``: places, opinion, people,
     advice, contact) and no jargon. Each phrase between commas and joining words sits word for word inside one fact
     (or is the home word or the home's own type), leaving off none of the fact's negations or limits
@@ -1447,7 +1455,7 @@ def check_headline_detail(headline, facts, home, must=()):
     s = s[0].upper() + s[1:]
     if re.search(r"[.!?;…](?:\s|$)|…|[,:;\-–—]$", s):
         return None, "a sentence", []
-    if len(s) > HEADLINE_CHARS or len(s.split()) > HEADLINE_WORDS:
+    if len(s) > chars or len(s.split()) > words:
         return None, "too long", []
     fact_text = " ".join(f["text"] for f in used)
     have = _numbers(fact_text) | _spelled(fact_text) | _spelled(home_word(home))
@@ -1540,17 +1548,23 @@ _MARK = re.compile(r"\s*[,;]\s+")             # a comma or semicolon between wor
 _JOIN = re.compile(r"\s+(?:with|and)\s+")
 
 
-def _fits(text):
-    return len(text) <= HEADLINE_CHARS and len(text.split()) <= HEADLINE_WORDS
+def _fits(text, words=HEADLINE_WORDS, chars=HEADLINE_CHARS):
+    return len(text) <= chars and len(text.split()) <= words
 
 
-def _cuts(text):
+def headline_limits(results, home):
+    """(words, characters) a stored headline of ``home`` may have: COMPOSED_* for one composed from facts."""
+    r = _current(results, home) or {}
+    return (COMPOSED_WORDS, COMPOSED_CHARS) if r.get("headlineBy") == "facts" else (HEADLINE_WORDS, HEADLINE_CHARS)
+
+
+def _cuts(text, joins=True):
     """``text``, then its starts up to each clause boundary, longest first: its one comma or semicolon (none in a list:
     a fact with two, or with "and"/"or" after it, as "Roof, windows, water heaters updated"), and "with" or "and" with
-    no comma or semicolon before it, so a cut never leaves part of a list ("Roof, windows")."""
+    no comma or semicolon before it (with ``joins``), so a cut never leaves part of a list ("Roof, windows")."""
     marks = list(_MARK.finditer(text))
     at = [marks[0].start()] if len(marks) == 1 and not re.search(r"\s(?:and|or)\s", text[marks[0].end():]) else []
-    at += [m.start() for m in _JOIN.finditer(text) if not _MARK.search(text[:m.start()])]
+    at += [m.start() for m in _JOIN.finditer(text) if joins and not _MARK.search(text[:m.start()])]
     out = [text]
     for i in sorted(at, reverse=True):
         start = text[:i].strip()
@@ -1565,33 +1579,20 @@ def _second(text):
     return text if first[1:2].isupper() else text[0].lower() + text[1:]
 
 
-def compose_headline(facts, home, must=()):
-    """A headline composed in code from ``facts`` alone (no model), or None: the last step in HEADLINE_REQUIRED places.
-    Fact texts are taken verbatim (``_headline_facts``: KINDS order, at most REWRITE_FACTS, none naming a place),
-    ranked: those stating a term the headline must say (``_required``), then the other ``must`` terms, then KINDS order
-    (problems, updates, terms, location, features); a trivial fact (pets, furniture, what a fee includes) or an HOA
-    fact never leads. The lead goes alone or with one more fact after ", " (two parts tried first; never a fact that
-    repeats the lead, ``_overlap``). A lead too long for
-    HEADLINE_WORDS/HEADLINE_CHARS is cut at a clause boundary (``_cuts``: comma, semicolon, "with", "and", never inside
-    a list), the longest start first; a second part likewise. Only an HOA fact may then follow the home word ("Condo, HOA $250 a month"). Every
-    candidate must pass ``check_headline_detail`` like the model's (numbers, words, places, opinion, people, contact,
-    negations, limits, the must-not-miss terms); the first that passes is returned."""
-    used = _headline_facts(facts, home)
-    required = _required(must)
-    low = lambda t: bool(_TRIVIAL_LEAD.search(_norm(t)) or _HOA.search(_norm(t)))
-    ordered = [f["text"] for i, f in sorted(enumerate(used), key=lambda x: (
-        low(x[1]["text"]), not any(_states(n, x[1]["text"]) for n in required),
-        not any(_states(n, x[1]["text"]) for n in must), x[0]))]
+def _compose(ordered, low, facts, home, must, words, chars):
+    """``compose_headline``'s search within one pair of limits."""
+    fits = lambda t: _fits(t, words, chars)
 
     def passes(s):
-        return _fits(s) and check_headline_detail(s, facts, home, must)[0]
+        return fits(s) and check_headline_detail(s, facts, home, must, words, chars)[0]
 
     for lead in (t for t in ordered if not low(t)):
-        for start in ([lead] if _fits(lead) else _cuts(lead)[1:]):
-            if not _fits(start):
+        for start in _cuts(lead):            # whole first; cut where whole does not fit or does not pass
+            if not fits(start):
                 continue
             for other in (t for t in ordered if t != lead and not _overlap(t, lead)):
-                for part in _cuts(other):
+                # in the longer form a second part is cut only at its comma or semicolon
+                for part in _cuts(other, joins=words == HEADLINE_WORDS):
                     got = passes(start + ", " + _second(part))
                     if got:
                         return got
@@ -1601,6 +1602,33 @@ def compose_headline(facts, home, must=()):
     word = home_word(home)
     for other in (t for t in ordered if _HOA.search(_norm(t))):
         got = passes(word[0].upper() + word[1:] + ", " + _second(other))
+        if got:
+            return got
+    return None
+
+
+def compose_headline(facts, home, must=()):
+    """A headline composed in code from ``facts`` alone (no model), or None: the last step in HEADLINE_REQUIRED places.
+    Fact texts are taken verbatim but for a semicolon written as a comma (``_headline_facts``: KINDS order, at most REWRITE_FACTS, none naming a place),
+    ranked: those stating a term the headline must say (``_required``), then the other ``must`` terms, then KINDS order
+    (problems, updates, terms, location, features); a trivial fact (pets, furniture, what a fee includes) or an HOA
+    fact never leads. The lead goes alone or with one more fact after ", " (two parts tried first; never a fact that
+    repeats the lead, ``_overlap``). A lead too long for
+    HEADLINE_WORDS/HEADLINE_CHARS is cut at a clause boundary (``_cuts``: comma, semicolon, "with", "and", never inside
+    a list), the longest start first; a second part likewise. Only an HOA fact may then follow the home word ("Condo, HOA $250 a month"). Every
+    candidate must pass ``check_headline_detail`` like the model's, first within HEADLINE_WORDS/HEADLINE_CHARS and,
+    only when nothing passes there, within COMPOSED_WORDS/COMPOSED_CHARS (then a second part only whole) (numbers, words, places, opinion, people, contact,
+    negations, limits, the must-not-miss terms); the first that passes is returned."""
+    used = _headline_facts(facts, home)
+    required = _required(must)
+    low = lambda t: bool(_TRIVIAL_LEAD.search(_norm(t)) or _HOA.search(_norm(t)))
+    # a fact's semicolon becomes a comma (a headline ends no clause with one); its words stay as they are
+    ordered = [re.sub(r"\s*;\s*", ", ", f["text"]) for i, f in sorted(enumerate(used), key=lambda x: (
+        low(x[1]["text"]), not any(_states(n, x[1]["text"]) for n in required),
+        not any(_states(n, x[1]["text"]) for n in must), x[0]))]
+
+    for words, chars in ((HEADLINE_WORDS, HEADLINE_CHARS), (COMPOSED_WORDS, COMPOSED_CHARS)):
+        got = _compose(ordered, low, facts, home, must, words, chars)
         if got:
             return got
     return None
@@ -2081,6 +2109,36 @@ def _headline_recent(home, today):
     return today is None or (_posted(home) or today) >= today - timedelta(days=HEADLINE_DAYS)
 
 
+# Reasons a HEADLINE_REQUIRED listing gets its facts asked once more (``problem_pending``): its description names a
+# problem or sale term its facts do not state.
+PROBLEM_REASONS = ("problem not in facts", "unclear facts")
+
+
+def _problem_waiting(home, record, why):
+    """True while a listing with a PROBLEM_REASONS reason still waits for its one facts re-ask (``problemReask`` marks
+    a record that re-ask made; a new description makes a new record, which may be asked again once)."""
+    return (why in PROBLEM_REASONS and not record.get("problemReask") and _source_text(record, home) is not None
+            and len(_problem_text(home)) >= MIN_TEXT_CHARS)
+
+
+def _problem_text(home):
+    """The text a problem re-ask sends: the home's own-page text when the harvest has it, else its description."""
+    return own_text(home) or description_of(home)
+
+
+def problem_pending(homes, results, today=None):
+    """[(home, text)] for a HEADLINE_REQUIRED place: current records within HEADLINE_DAYS, with facts and no headline,
+    whose description names a problem the facts do not state (PROBLEM_REASONS), not yet asked again for it, newest
+    first. Only while the harvest still holds the text the record was made from (``_source_text``)."""
+    todo = []
+    for h in homes:
+        r = _current(results, h)
+        if (r and r.get("facts") and r.get("promptVersion") == PROMPT_VERSION and not r.get("headline")
+                and _headline_recent(h, today) and _problem_waiting(h, r, _headline_need(h, r)[0])):
+            todo.append((h, _problem_text(h)))
+    return _newest_first(todo)
+
+
 def headline_pending(homes, results, today=None):
     """[(home, facts, must)] for the headline pass: a current record (same description and PROMPT_VERSION) with facts
     that HEADLINE_VERSION has not tried yet, newest list date first; with ``today``, only listings within HEADLINE_DAYS
@@ -2286,6 +2344,18 @@ class CityRun:
         self.headline_on = HEADLINE_PASS if headlines is None else headlines   # off: a dry run still counts it
         # this place is in the run's headline places (``--headline-places``); a HEADLINE_REQUIRED place composes
         self.headline_place, self.required = headline_place, city in HEADLINE_REQUIRED
+        # a HEADLINE_REQUIRED place: a listing whose description names a problem its facts do not state has its facts
+        # asked once more (``problem_pending``), after the new and changed listings, within the run's facts calls
+        self.problem_keys = set()
+        if self.required and headline_place and (self.headline_on or dry_run) and not rewrite_only:
+            extra = problem_pending(homes, results, now.date())
+            if keys is not None:
+                extra = [x for x in extra if listing_key(x[0]) in keys]
+            if limit is not None:
+                extra = extra[:max(0, limit - len(todo))]
+            self.todo = todo = todo + extra
+            self.problem_keys = {listing_key(h) for h, _ in extra}
+        report["problemPlanned"], report["problemReasked"] = len(self.problem_keys), 0
         report["planned"] = len(todo)
         report["versionPlanned"] = min(len(vtodo), self.version_left["left"])
         ledger = self.cache_dir / "usage-ledger.jsonl"
@@ -2392,7 +2462,9 @@ class CityRun:
                                           "model": self.backend.model,
                                           "promptVersion": PROMPT_VERSION, "at": self.now.isoformat(timespec="seconds"),
                                           "safetyNet": {"covered": sorted(present - set(missed)), "missed": missed},
-                                          "date": home.get("date"), "url": home.get("url"), "source": home.get("source")}
+                                          "date": home.get("date"), "url": home.get("url"), "source": home.get("source"),
+                                          **({"problemReask": True} if listing_key(home) in self.problem_keys else {})}
+            report["problemReasked"] += listing_key(home) in self.problem_keys
             report["versionAsked"] += is_version
             report["summarised"] += 1
             report["empty"] += not entry["facts"]
@@ -2497,8 +2569,8 @@ class CityRun:
             if tried and (r.get("headline") or r.get("headlineNone")):
                 continue
             why, must = _headline_need(h, r)
-            if why is None and not tried:
-                continue                       # waiting for the model (the pass's cap left it for a later run)
+            if (why is None and not tried) or _problem_waiting(h, r, why):
+                continue                       # waiting for the model, or for its facts to be asked again
             text = None if why else compose_headline(r["facts"], h, must)
             r["headlineVersion"] = HEADLINE_VERSION
             if text:
@@ -2538,6 +2610,9 @@ class CityRun:
                 why = _headline_need(h, r)[0]
                 if why is None:
                     out["waiting"] += 1
+                    continue
+                if _problem_waiting(h, r, why):
+                    out["factsWaiting"] += 1
                     continue
             out["none"][why] = out["none"].get(why, 0) + 1
         return out

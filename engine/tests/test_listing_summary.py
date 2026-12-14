@@ -1641,8 +1641,28 @@ class HeadlineCompose(unittest.TestCase):
     def test_the_filters_apply(self):
         self.assertEqual(self.compose(fact_list("Stunning views from the roof deck", "Garage parking")), "Garage parking")
 
+    def test_a_composed_headline_may_run_longer_when_nothing_short_passes(self):
+        self.assertEqual((ls.COMPOSED_WORDS, ls.COMPOSED_CHARS), (10, 72))
+        facts = fact_list("No interior access allowed at this time", "Offered clean and vacant", kind="terms")
+        self.assertEqual(self.compose(facts), "No interior access allowed at this time")
+        facts = fact_list("Water damage in basement from a past leak", "Garage", kind="issue")
+        self.assertEqual(self.compose(facts), "Water damage in basement from a past leak, garage")
+
+    def test_a_semicolon_becomes_a_comma(self):
+        facts = fact_list("Foreclosure deed recorded; shorter closing possible", kind="terms")
+        self.assertEqual(self.compose(facts), "Foreclosure deed recorded, shorter closing possible")
+
+    def test_the_short_form_is_preferred(self):
+        facts = fact_list("Sold as-is", "New roof installed on the whole house 2023", kind="terms")
+        self.assertEqual(self.compose(facts), "Sold as-is")
+
+    def test_the_model_limit_is_unchanged(self):
+        facts = fact_list("No interior access allowed at this time", kind="terms")
+        self.assertEqual(ls.check_headline_detail("No interior access allowed at this time", facts, self.HOME,
+                                                  ls.headline_must(facts))[1], "too long")
+
     def test_nothing_fits_when_the_must_fact_cannot(self):
-        facts = fact_list("Extensive fire damage throughout the entire second floor rear", kind="issue") + fact_list("Garage")
+        facts = fact_list("Extensive fire damage throughout the entire second floor rear including attic spaces above", kind="issue") + fact_list("Garage")
         self.assertIsNone(self.compose(facts))
 
     def test_every_composed_headline_passes_the_pass_checks(self):
@@ -1743,7 +1763,7 @@ class RequiredPlaces(unittest.TestCase):
 
     def test_reasons_are_recorded_and_never_asked_again(self):
         rows = [self.row("philadelphia", i) for i in (1, 2, 3, 4)] + [self.row("philadelphia", 5, "Coming soon")]
-        unfit = fact_list("Extensive fire damage throughout the entire second floor rear", kind="issue") + fact_list("Garage")
+        unfit = fact_list("Extensive fire damage throughout the entire second floor rear including attic spaces above", kind="issue") + fact_list("Garage")
         self.write("philadelphia", rows, {
             rows[0]["key"]: self.record(rows[0], facts=unfit, safetyNet={"covered": [], "missed": []}),
             rows[1]["key"]: self.record(rows[1], facts=fact_list("Three units"),
@@ -1753,18 +1773,79 @@ class RequiredPlaces(unittest.TestCase):
         r = self.run_city("philadelphia", self.backend("Garage"))
         store = ls.load_store(self.cache, "philadelphia")
         self.assertEqual(store["1 PHILADELPHIA ST"]["headlineNone"], "no fact fits")
-        self.assertEqual(store["2 PHILADELPHIA ST"]["headlineNone"], "problem not in facts")
+        # its description says as-is and its facts did not: asked again, now stated, then composed
+        self.assertEqual((store["2 PHILADELPHIA ST"]["headline"], store["2 PHILADELPHIA ST"]["problemReask"]),
+                         ("Sold as-is", True))
         self.assertEqual(store["4 PHILADELPHIA ST"]["headlineBy"], "facts")
-        self.assertEqual(r["headlineNone"], {"no fact fits": 1, "problem not in facts": 1})
+        self.assertEqual(r["headlineNone"], {"no fact fits": 1})
         status = r["headlineStatus"]
-        self.assertEqual((status["recent"], status["written"], status["composed"], status["waiting"]), (5, 0, 1, 0))
-        self.assertEqual(status["none"], {"no fact fits": 1, "problem not in facts": 1, "no facts": 1,
-                                          "no description": 1})
+        self.assertEqual((status["recent"], status["written"], status["composed"], status["waiting"]), (5, 0, 2, 0))
+        self.assertEqual(status["none"], {"no fact fits": 1, "no facts": 1, "no description": 1})
         be = self.backend("Garage")
         r = self.run_city("philadelphia", be)                 # nothing left to ask, nothing changes
-        self.assertEqual(getattr(be, "headline_messages", []), [])
+        self.assertEqual((be.messages, getattr(be, "headline_messages", [])), ([], []))
         self.assertEqual((r["headlinePlanned"], r["headlineComposed"], r["headlineNone"]), (0, 0, {}))
         self.assertEqual(ls.load_store(self.cache, "philadelphia"), store)
+
+    def missed_as_is(self, city="philadelphia"):
+        rows = [self.row(city, 1)]
+        self.write(city, rows, {rows[0]["key"]: self.record(rows[0], facts=fact_list("Three units", kind="terms"),
+                                                           safetyNet={"covered": [], "missed": ["as_is"]})})
+        return rows[0]["key"]
+
+    def test_a_problem_the_facts_miss_is_asked_again_once(self):
+        key = self.missed_as_is()
+        be = self.backend("Sold as-is")
+        r = self.run_city("philadelphia", be)
+        self.assertEqual(len(be.messages), 2)        # the facts asked again, and the safety net's own re-ask
+        rec = ls.load_store(self.cache, "philadelphia")[key]
+        self.assertEqual((rec["problemReask"], rec["headline"], rec.get("headlineBy")), (True, "Sold as-is", None))
+        self.assertEqual((r["problemPlanned"], r["problemReasked"]), (1, 1))
+
+    def test_a_problem_still_not_stated_stays_without_a_headline_and_is_not_asked_again(self):
+        key = self.missed_as_is()
+        units = lambda m: {"listings": [{"id": x["id"], "facts": [item("Three units", "Three units", "terms")],
+                                         "summary": ""} for x in m["listings"]]}
+        be = FakeBackend(units)
+        r = self.run_city("philadelphia", be)
+        rec = ls.load_store(self.cache, "philadelphia")[key]
+        self.assertEqual((rec["problemReask"], rec["headlineNone"]), (True, "problem not in facts"))
+        self.assertNotIn("headline", rec)
+        self.assertEqual(getattr(be, "headline_messages", []), [])
+        self.assertEqual(r["headlineNone"], {"problem not in facts": 1})
+        be = FakeBackend(units)
+        self.run_city("philadelphia", be)
+        self.assertEqual(be.messages, [])
+        self.assertEqual(ls.load_store(self.cache, "philadelphia")[key], rec)
+
+    def test_a_problem_re_ask_waits_when_the_budget_is_spent(self):
+        key = self.missed_as_is()
+        r = self.run_city("philadelphia", self.backend("Sold as-is"), max_calls=0)
+        self.assertNotIn("headlineNone", ls.load_store(self.cache, "philadelphia")[key])
+        self.assertEqual(r["headlineStatus"]["factsWaiting"], 1)
+
+    def test_no_problem_re_ask_without_the_text_the_facts_came_from(self):
+        key = self.missed_as_is()
+        rec = ls.load_store(self.cache, "philadelphia")[key]
+        rec.update(fullText=True, fullHash=ls.text_hash("Some other own-page text, long enough to ask about here."))
+        rec["hash"] = rec["fullHash"]
+        ls.save_store(self.cache, "philadelphia", {key: rec})
+        rows = [dict(self.row("philadelphia", 1), description="", summary="A short search blurb about this home here.")]
+        (self.root / "philadelphia" / "listings.json").write_text(json.dumps({"rows": rows}))
+        be = self.backend("Sold as-is")
+        r = self.run_city("philadelphia", be)
+        self.assertEqual((be.messages, r["headlineNone"]), ([], {"problem not in facts": 1}))
+
+    def test_other_places_never_ask_facts_again_for_a_headline(self):
+        self.missed_as_is("nyc")
+        be = self.backend("Sold as-is")
+        r = self.run_city("nyc", be)
+        self.assertEqual((be.messages, r["problemPlanned"]), ([], 0))
+
+    def test_a_dry_run_counts_the_problem_re_asks(self):
+        self.missed_as_is()
+        r = self.run_city("philadelphia", None, dry_run=True)
+        self.assertEqual((r["planned"], r["problemPlanned"]), (1, 1))
 
     def test_changed_facts_clear_the_reason(self):
         rows = [self.row("philadelphia", 1)]
