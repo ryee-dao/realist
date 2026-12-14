@@ -30,7 +30,7 @@ button.sold-row:hover { background: var(--surface-2); }
 span.sold-h { cursor: default; }
 .sold-h.on { color: var(--text); }
 
-.pace { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pace { font-style: normal; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: var(--radius); white-space: nowrap; }
 .pace.up { background: var(--brand-soft); color: var(--brand-ink); }
 .pace.down { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line-strong); }
 

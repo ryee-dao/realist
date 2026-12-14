@@ -75,7 +75,7 @@ function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt
                 onPointerEnter={() => setHover(i)} onPointerDown={() => setHover(i)}>
                 <rect x={0} y={rowTop[i]} width={width} height={hOf(i)} fill="transparent" />
                 {narrow
-                  ? <text className={`eff-label${cls}`} x={indent * (r.child ? 1 : 0)} y={rowTop[i] + (r.child ? 12 : 13)}>{r.label}{r.sub && (r.label.length + r.sub.length + 3) * cw + (r.child ? indent : 0) < width && <tspan className="eff-sub"> · {r.sub}</tspan>}</text>
+                  ? <text className={`eff-label${cls}`} x={indent * (r.child ? 1 : 0)} y={rowTop[i] + (r.child ? 12 : 13)}>{r.label}{r.sub && (r.label.length + r.sub.length + 3) * cw + (r.child ? indent : 0) < width && <tspan className="eff-sub">, {r.sub}</tspan>}</text>
                   : <>
                       <text className={`eff-label${cls}`} x={labelW - 6} y={r.sub && !r.child ? y - 3 : y} dy={r.sub && !r.child ? 0 : '0.32em'} textAnchor="end">{r.label}</text>
                       {r.sub && !r.child && <text className="eff-sub" x={labelW - 6} y={y + 10} textAnchor="end">{r.sub}</text>}
@@ -108,7 +108,7 @@ function EffectChart({ rows, mode, altName, fmt = (v: number) => pct(v), axisFmt
       )}
       {hover != null && rows[hover] && (
         <div className="tooltip" style={{ left: Math.min(Math.max(0, x(rows[hover].pct) - 90), Math.max(0, width - 250)), top: barY(hover) + 12 }}>
-          <div className="tooltip-title">{rows[hover].label}{rows[hover].sub ? ` · ${rows[hover].sub}` : ''}</div>
+          <div className="tooltip-title">{rows[hover].label}{rows[hover].sub ? `, ${rows[hover].sub}` : ''}</div>
           {rows[hover].tip.map(([k, v]) => <div key={k} className="tooltip-row"><span>{k}</span><b>{v}</b></div>)}
         </div>
       )}
@@ -291,7 +291,7 @@ export default function Drivers({ city }: { city: City }) {
       </div>
 
       <div className="split">
-        <ChartCard title="How close each estimate gets" subtitle="Typical error · shorter is better"
+        <ChartCard title="How close each estimate gets" subtitle="Typical error, shorter is better"
           table={{ head: ['Estimate', 'Typical error', 'Within 10%', 'Within 20%', 'Leans high (+) / low (−)'], rows: bt.methods.map((x) => [SHORT[x.id] ?? x.name, p0(x[mode].mdape), p0(x[mode].within10), p0(x[mode].within20), pct(x[mode].bias)]) }}>
           <EffectChart rows={methodRows} mode="bar" fmt={(v) => p0(v)} axisFmt={(v) => `${v}%`} label="Typical error by estimate" />
         </ChartCard>
@@ -305,7 +305,7 @@ export default function Drivers({ city }: { city: City }) {
               {misses.map((d) => (
                 <li key={d.name}>
                   <b>{d.name}</b>
-                  <span>{d.headline && d.headline.pct != null ? `${pct(d.headline.pct)} · ${d.headline.level}` : 'location within the city'}</span>
+                  <span>{d.headline && d.headline.pct != null ? `${pct(d.headline.pct)}, ${d.headline.level}` : 'location within the city'}</span>
                   <em className="num">{d.oos?.toFixed(2)}%</em>
                 </li>
               ))}
@@ -315,7 +315,7 @@ export default function Drivers({ city }: { city: City }) {
         )}
       </div>
 
-      <ChartCard title="What moves price" subtitle="Price gap between otherwise similar homes · most telling first"
+      <ChartCard title="What moves price" subtitle="Price gap between otherwise similar homes, most telling first"
         table={{ head: ['Feature', 'Compared', 'Difference', 'Range', 'Explains', 'Known for'], rows: drivers.map((d) => [d.name, plain(d.headline?.level ?? ''), pct(d.headline?.pct), d.headline ? interval(d.headline) : '', d.oos == null ? '–' : `${d.oos.toFixed(2)}%`, `${d.coverage.toFixed(0)}%`]) }}>
         <EffectChart rows={driverRows} mode="bar" />
       </ChartCard>
@@ -335,7 +335,7 @@ export default function Drivers({ city }: { city: City }) {
 
       {city.hasPhotoEffects && <PhotoFindings city={city} />}
 
-      <ChartCard title="Error by price and home type" subtitle="Typical error, % · lower is better"
+      <ChartCard title="Error by price and home type" subtitle="Typical error in %, lower is better"
           table={{ head: ['Group', 'Sales', ...ids.map((id) => `${SHORT[id] ?? id}: leans`)], rows: breakdown.map((b) => [b.label, b.n, ...ids.map((id) => pct(pick(b, id)?.bias))]) }}>
           <Segmented label="Group by" value={split} onChange={setSplit}
             options={[{ id: 'band', label: 'Estimated price' }, { id: 'type', label: 'Home type' }]} />
@@ -355,7 +355,7 @@ export default function Drivers({ city }: { city: City }) {
               </tbody>
             </table>
           </div>
-          <p className="footnote">Bold: closest{split === 'band' && ' · by estimated price'}</p>
+          <p className="footnote">Bold: closest{split === 'band' && ', by estimated price'}</p>
       </ChartCard>
     </>
   )

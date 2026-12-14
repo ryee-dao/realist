@@ -19,6 +19,7 @@ type Row = {
   id: string          // #/methods?<id> scrolls here
   q: string           // the plain question
   v: Verdict
+  say?: string        // the chip's words where the plain verdict would overstate it (still counted under v)
   ev: string          // one evidence line
   note?: string       // a short grey caveat, only where the answer would otherwise mislead
   plain: string       // "In plain terms": no jargon, at most 45 words, same headline number as the technical box
@@ -253,8 +254,8 @@ const TOPICS: Topic[] = [
         </>,
       },
       {
-        id: 'incidents', q: 'Are incident grades steady year to year?', v: 'yes',
-        ev: '7 to 9 in 10 areas kept their violent grade the next year (Norfolk about half).',
+        id: 'incidents', q: 'Are incident grades steady year to year?', v: 'yes', say: 'Mostly',
+        ev: '7 to 9 in 10 areas kept their violent grade the next year; in Norfolk, about half.',
         note: 'Counts only incidents reported to police.',
         plain: 'We count police-recorded incidents per 1,000 residents over a year. Comparing each area’s grade in one year with the next, across the past five years, 7 to 9 in 10 kept the same violent grade; in Norfolk, about half did. Only reported incidents count. Norfolk lists incidents by block, so we place each at its block’s centre using the city’s address list; about 6% can’t be placed (9% of violent ones) and are left out. Norfolk’s 1-year change leaves out shoplifting: reports of it jumped at a few stores in 2026. Its districts are too small for a 1-year move to be marked up or down (earlier marks mostly reversed the next year), so only the figure is shown.',
         tech: <>
@@ -326,7 +327,7 @@ function Answer({ r }: { r: Row }) {
   return (
     <li id={`m-${r.id}`}>
       <h3>{r.q}</h3>
-      <span className={`chip mt-chip ${CHIP[r.v]}`}>{LABEL[r.v]}</span>
+      <span className={`chip mt-chip ${CHIP[r.v]}`}>{r.say ?? LABEL[r.v]}</span>
       <div className="mt-body">
         <p>{r.ev}</p>
         {r.note && <div className="mt-sub">{r.note}</div>}
@@ -378,7 +379,7 @@ export default function Methods() {
       <p className="mt-sub">{tally}. Open “Method” under any answer to see how it was worked out.</p>
 
       <nav className="mt-jump" aria-label="Jump to">
-        {TOPICS.map((t) => <a key={t.id} href={`#/methods?${t.id}`}>{t.title} · {t.rows.length}</a>)}
+        {TOPICS.map((t) => <a key={t.id} href={`#/methods?${t.id}`}>{t.title} <span className="muted">{t.rows.length}</span></a>)}
       </nav>
 
       {TOPICS.map((t) => (

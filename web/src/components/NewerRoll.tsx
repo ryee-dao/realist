@@ -26,8 +26,8 @@ export default function NewerRoll({ city, data, areaKey, name }: { city: City; d
     return (
       <section className="card newer-roll newer-area">
         <header className="card-head"><div><h3>Sold since {since}, price pending</h3>
-          <p>{a == null || a.few ? `Under ${data.pending.minArea} homes in ${name}` : `${num(a.pending)} homes in ${name}`}{a?.byYear && ` · ${Object.entries(a.byYear).map(([y, n]) => yearText(y, n)).join(' · ')}`}</p></div></header>
-        <p className="muted newer-foot">Sold, still waiting for a new tax value, so no price yet. Not every sale · {source}</p>
+          <p>{a == null || a.few ? `Under ${data.pending.minArea} homes in ${name}` : `${num(a.pending)} homes in ${name}`}{a?.byYear && `, ${Object.entries(a.byYear).map(([y, n]) => yearText(y, n)).join(', ')}`}</p></div></header>
+        <p className="muted newer-foot">Sold, still waiting for a new tax value, so no price yet. Not every sale. Source: {source}</p>
       </section>
     )
   }

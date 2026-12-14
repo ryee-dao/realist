@@ -27,7 +27,7 @@
 }
 .few-mark::after {
   content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: -6px; width: max-content; max-width: 220px;
-  padding: 7px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--warn); color: var(--text);
+  padding: 7px 10px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--warn); color: var(--text);
   font: 500 12px/1.4 var(--font); text-align: left; white-space: normal; display: none; z-index: 20;
 }
 .card-head h3 { position: relative; }
@@ -41,5 +41,5 @@
 .newer-area .card-head { margin-bottom: 0; }
 .newer-years { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 4px 0 2px; }
 .newer-years div { display: grid; }
-.newer-years b { font: 600 22px var(--mono); letter-spacing: -0.02em; }
+.newer-years b { font: 600 22px var(--font-head); }
 .newer-years span { font-size: 12.5px; color: var(--muted); }

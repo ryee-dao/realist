@@ -61,7 +61,7 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
           <Segmented label="City" value={cityId} onChange={setCityId}
             options={[{ id: 'all', label: 'All cities' }, ...index.cities.map((c) => ({ id: c.id, label: c.name }))]} />
           <div className="pipe-chips">
-            <span className="chip" title={dateTime(run.finished)}>Last run {timeAgo(run.finished)} · {duration(run.duration_s)}</span>
+            <span className="chip" title={dateTime(run.finished)}>Last run {timeAgo(run.finished)}, {duration(run.duration_s)}</span>
             <span className={`chip ${failed ? 'fail' : warned ? 'warn' : 'pass'}`}>
               {failed ? `✕ ${failed} failed` : warned ? `! ${warned} warning${warned > 1 ? 's' : ''}` : `✓ ${checks.length}/${checks.length} checks passed`}
             </span>
@@ -72,7 +72,7 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
       <div className="control">
         {city
           ? <LiveTerminal key={city.id} index={index} city={city.id} lag={[city]} checked={run.finished} />
-          : <LiveTerminal key="all" index={index} city={index.cities[0].id} note={`${index.cities[0].name} records · pick a city`} lag={index.cities} checked={run.finished} />}
+          : <LiveTerminal key="all" index={index} city={index.cities[0].id} note={`${index.cities[0].name} records, pick a city`} lag={index.cities} checked={run.finished} />}
         <ControlSide index={index} run={run} city={city} />
       </div>
 
@@ -93,10 +93,10 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
           <header className="card-head"><div><h3>Public records</h3><p>The datasets behind every number</p></div></header>
           <div className="verify">
             {(city ? [city] : index.cities).flatMap((c) => [
-              ...c.sources.map((s, i) => <a key={c.id + i + s.url} href={s.url} target="_blank" rel="noopener noreferrer"><b>{city ? s.name : `${c.name} · ${s.name}`}</b><span>{s.publisher}{licenceShort(s.licence)}</span></a>),
+              ...c.sources.map((s, i) => <a key={c.id + i + s.url} href={s.url} target="_blank" rel="noopener noreferrer"><b>{city ? s.name : `${c.name}, ${s.name}`}</b><span>{s.publisher}{licenceShort(s.licence)}</span></a>),
               ...(c.crimeSources?.length
-                ? c.crimeSources.map((d, i) => <a key={c.id + 'crime' + i} href={d.url} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name} · reported crime incidents`}</b><span>{d.name}{licenceShort(d.licence)}</span></a>)
-                : c.crimeLink ? [<a key={c.id + 'crime'} href={c.crimeLink} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name} · reported crime incidents`}</b><span>{c.crimeSource}</span></a>] : []),
+                ? c.crimeSources.map((d, i) => <a key={c.id + 'crime' + i} href={d.url} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name}, reported crime incidents`}</b><span>{d.name}{licenceShort(d.licence)}</span></a>)
+                : c.crimeLink ? [<a key={c.id + 'crime'} href={c.crimeLink} target="_blank" rel="noopener noreferrer"><b>{city ? 'Reported crime incidents' : `${c.name}, reported crime incidents`}</b><span>{c.crimeSource}</span></a>] : []),
             ])}
           </div>
           <p className="footnote pipe-range">{city
@@ -107,11 +107,11 @@ export default function Pipeline({ index, status }: { index: Index; status: Stat
   )
 }
 
-/** A dataset's licence, short, after its publisher: " · PDDL" for "Public domain (PDDL)", " · no licence stated". */
+/** A dataset's licence, short, after its publisher: ", PDDL" for "Public domain (PDDL)", ", no licence stated". */
 function licenceShort(l: string | undefined) {
   if (!l) return ''
-  if (/^none/i.test(l.trim())) return ' · no licence stated'
-  return ` · ${l.match(/\(([^)]+)\)/)?.[1] ?? l}`
+  if (/^none/i.test(l.trim())) return ', no licence stated'
+  return `, ${l.match(/\(([^)]+)\)/)?.[1] ?? l}`
 }
 
 /* Beside the terminal: the countdown to the next run and a light per source. */
@@ -178,7 +178,7 @@ function Ring({ share, size }: { share: number; size?: 'big' }) {
 function Freshness({ asOf }: { asOf?: string }) {
   return (
     <span className={`pipe-tag ${asOf ? '' : 'fresh'}`} title={asOf ? `Source unchanged in the last run: numbers from its pull of ${dateLabel(asOf)}` : 'Pulled in the last run'}>
-      {asOf ? `Unchanged · pull of ${day(asOf)}` : 'Fresh pull'}
+      {asOf ? `Unchanged, pull of ${day(asOf)}` : 'Fresh pull'}
     </span>
   )
 }
@@ -208,7 +208,7 @@ function CityPanel({ city, run }: { city: City; run: Run }) {
   const ok = s.passed === s.checks.length
   return (
     <section className="card city-panel">
-      <header className="card-head"><div><h3>{city.name} · last run</h3><p>{dateTime(run.finished)} · {ok ? `${s.passed}/${s.checks.length} checks passed` : `${s.passed}/${s.checks.length} checks passed, needs a look`}</p></div><Freshness asOf={s.asOf} /></header>
+      <header className="card-head"><div><h3>{city.name}, last run</h3><p>{dateTime(run.finished)}, {ok ? `${s.passed}/${s.checks.length} checks passed` : `${s.passed}/${s.checks.length} checks passed, needs a look`}</p></div><Freshness asOf={s.asOf} /></header>
       <div className="city-panel-grid">
         <div className="city-panel-left">
           <div className="ring-row">
@@ -224,7 +224,7 @@ function CityPanel({ city, run }: { city: City; run: Run }) {
           </div>
         </div>
         <div className="city-panel-right">
-          <div className="tile-label">Coverage · last 12 months</div>
+          <div className="tile-label">Coverage, last 12 months</div>
           <Meters city={city} />
         </div>
       </div>
@@ -239,7 +239,7 @@ function CityCard({ city, run, onOpen }: { city: City; run: Run; onOpen: () => v
   return (
     <section className="card board-col">
       <header className="card-head">
-        <div><h3><button className="pipe-link" onClick={onOpen}>{city.name} ›</button></h3></div>
+        <div><h3><button className="pipe-link" onClick={onOpen}>{city.name}</button></h3></div>
         <Freshness asOf={f.asOf} />
       </header>
       <div className="ring-row">
@@ -293,7 +293,7 @@ function SourcesTable({ rows }: { rows: { city?: string; s: Run['cities'][string
                 {city !== undefined && <td>{city}</td>}
                 <td><b>{s.name}</b><small><code>{s.dataset}</code></small></td>
                 <td className={`num ${last ? 'muted' : ''}`} title={was}>{num(last ? last.fetched : s.fetched)}</td><td className={`num ${last ? 'muted' : ''}`} title={was}>{num(last ? last.kept : s.kept)}</td><td className="num">{s.context ? '–' : num(s.new)}</td><td className="num">{num(s.requests)}</td>
-                <td><span className={`chip ${st === 'pulled' ? 'pass' : st === 'failed' ? 'warn' : ''}`} title={s.skipped ?? undefined}>{st === 'pulled' ? '✓ Pulled' : st === 'failed' ? '! Failed' : last ? `Unchanged · pull of ${day(last.date)}` : 'Unchanged'}</span></td>
+                <td><span className={`chip ${st === 'pulled' ? 'pass' : st === 'failed' ? 'warn' : ''}`} title={s.skipped ?? undefined}>{st === 'pulled' ? '✓ Pulled' : st === 'failed' ? '! Failed' : last ? `Unchanged, pull of ${day(last.date)}` : 'Unchanged'}</span></td>
               </tr>
             )
           })}
@@ -308,7 +308,7 @@ function CitySources({ city, run }: { city: City; run: Run }) {
   const sources = run.cities[city.id]?.sources ?? []
   return (
     <section className="card">
-      <header className="card-head"><div><h3>Sources</h3><p>Last run · grey numbers are from an unchanged source's last pull</p></div></header>
+      <header className="card-head"><div><h3>Sources</h3><p>Last run. Grey numbers are from an unchanged source's last pull.</p></div></header>
       <SourcesTable rows={sources.map((s) => ({ s }))} />
     </section>
   )
@@ -333,7 +333,7 @@ function AllGate({ index, run }: { index: Index; run: Run }) {
             <b>{city.name}</b>
             <div className="gate-checks">
               {run.checks.filter((c) => c.city === city.id).map((c) => (
-                <span key={c.name} className={`chip ${c.status}`} title={c.detail}>{mark(c)} {c.name}{evidence && <em> · {c.detail}</em>}</span>
+                <span key={c.name} className={`chip ${c.status}`} title={c.detail}>{mark(c)} {c.name}{evidence && <em>, {c.detail}</em>}</span>
               ))}
             </div>
           </div>
@@ -356,7 +356,7 @@ function SaleMonthsCard({ index, city }: { index: Index; city: City | null }) {
         .map((m) => [monthLabel(m), ...index.cities.map((c) => { const b = c.byMonth.find((x) => x.month === m); return b ? `${num(b.count)}${filling(c, m) ? ' *' : ''}` : '–' })]) }
   const latest = city ? city.latestSale : index.cities.map((c) => c.latestSale).sort().reverse()[0]
   return (
-    <ChartCard title="Sales by sale date" subtitle={`${city ? city.name : 'All cities'} · by month · latest sale ${dateLabel(latest)}`} table={table}>
+    <ChartCard title="Sales by sale date" subtitle={`${city ? city.name : 'All cities'}, by month, latest sale ${dateLabel(latest)}`} table={table}>
       <div className="legend sm-legend">
         <span><i className="key-box sm-key" />Complete</span>
         <span><i className="key-box sm-key filling" />City still publishing these months</span>

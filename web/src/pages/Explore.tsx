@@ -168,7 +168,7 @@ const ASKS: Ask[] = [
   {
     id: 'flips', q: 'Homes sold twice within 2 years: how much did the price change?', note: 'Same property, 3 to 24 months apart, often bought cheap and resold after work. Co-ops left out.',
     sql: () => `WITH s AS (
-  SELECT parcel, address, area, type, date, price,
+  SELECT parcel, address, area, type, date, price, price_source,
     lag(date) OVER w AS first_date, lag(price) OVER w AS first_price, lag(price_source) OVER w AS first_source
   FROM sales
   WHERE parcel IS NOT NULL AND type <> 'Co-op'
@@ -564,7 +564,7 @@ export default function Explore({ city }: { city: City }) {
             const on = activeAsk?.id === a.id
             return (
               <button key={a.id} className={`ex-ask ${on ? 'on' : ''}`} aria-pressed={on} disabled={!ready} onClick={() => ask(a)}>
-                <span>{a.q}</span><i aria-hidden="true">→</i>
+                <span>{a.q}</span>
               </button>
             )
           })}
@@ -631,7 +631,7 @@ export default function Explore({ city }: { city: City }) {
       </details>
 
       <p className="footnote">{city.priceSource ? '≈ Prices estimated from the tax roll (price_source); counts are sales seen in tax records'
-        : city.recordedFrom ? `Recorded sales from ${monthName(city.recordedFrom)} · ≈ earlier prices estimated from the tax roll (price_source)` : 'Recorded sales only'} · “typical” = median · not adjusted for inflation · runs on your device, nothing is sent</p>
+        : city.recordedFrom ? `Recorded sales from ${monthName(city.recordedFrom)}, ≈ earlier prices estimated from the tax roll (price_source)` : 'Recorded sales only'}. “Typical” = median, not adjusted for inflation. Runs on your device, nothing is sent.</p>
     </div>
   )
 }
@@ -702,7 +702,7 @@ function LoadBar({ load, scope, manifest, setScope, retry }: {
           <ol className="ex-steps">
             {steps.map((s, i) => <li key={s.id} className={i < at ? 'done' : i === at ? 'now' : ''}>{s.label}{i === at && share != null ? ` ${share}%` : ''}</li>)}
           </ol>
-          <span className="muted">{Math.floor(elapsed)} s{elapsed > 25 ? ' · slower than usual' : ''}</span>
+          <span className="muted">{Math.floor(elapsed)} s{elapsed > 25 ? ', slower than usual' : ''}</span>
         </div>
         {choice}
       </section>
@@ -713,7 +713,7 @@ function LoadBar({ load, scope, manifest, setScope, retry }: {
     <section className="card ex-status">
       <div className="ex-status-main">
         <b>{num(l.rows)} sales</b>
-        <span className="muted">{scope === 'parquet' ? 'full history' : `${short(info.from!)} to ${short(load.latest)}`} · ready in {secs(l.ms.engine + l.ms.download + l.ms.table)}</span>
+        <span className="muted">{scope === 'parquet' ? 'full history' : `${short(info.from!)} to ${short(load.latest)}`}, ready in {secs(l.ms.engine + l.ms.download + l.ms.table)}</span>
       </div>
       {choice}
     </section>
@@ -925,9 +925,9 @@ function SearchResults({ city, noun, nounPlural, filters, view, patchView, patch
           </header>
           <SalesList result={list} showBeds={bedShare > 0.2} showSize={sizeShare > 0} cityId={city.id} est={!!city.priceSource} />
           <div className="ex-pager">
-            <button className="ghost small" disabled={page === 0} onClick={() => setPage(page - 1)}>← Prev</button>
+            <button className="ghost small" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button>
             <span className="muted">{num(page * PAGE + 1)}–{num(Math.min(s.n, (page + 1) * PAGE))} of {num(s.n)}</span>
-            <button className="ghost small" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next →</button>
+            <button className="ghost small" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</button>
           </div>
         </div>
       )}
@@ -1015,7 +1015,7 @@ function SalesList({ result, showBeds, showSize = true, est }: { result: Result;
         {result.rows.map((r, i) => (
           <li key={i} className={`ex-srow ${cls}`}>
             <span className="ex-sdate">{fmt(r[ix.date], 'date')}</span>
-            <span className="ex-saddr"><b>{String(r[ix.address] ?? '–')}</b><em>{[r[ix.area], r[ix.type]].filter(Boolean).join(' · ')}</em></span>
+            <span className="ex-saddr"><b>{String(r[ix.address] ?? '–')}</b><em>{[r[ix.area], r[ix.type]].filter(Boolean).join(', ')}</em></span>
             {showBeds && <span className={`n ex-sbeds ${r[ix.beds] == null ? 'nil' : ''}`}>{r[ix.beds] == null ? '–' : `${r[ix.beds]} bd`}</span>}
             {showSize && <span className={`n ex-ssize ${r[ix.sqft] == null ? 'nil' : ''}`}>{r[ix.sqft] == null ? '–' : `${num(r[ix.sqft] as number)} sq ft`}</span>}
             {showSize && <span className={`n ex-sppsf ${r[ix.ppsf] == null ? 'nil' : ''}`}>{r[ix.ppsf] == null ? '–' : `${usd(r[ix.ppsf] as number)}/sq ft`}</span>}
@@ -1049,7 +1049,7 @@ function AnswerView({ answer, busy, ask, isSql, noun, back, recentOnly, recentYe
   return (
     <div className={`ex-answer ${busy ? 'is-busy' : ''}`}>
       <div className="ex-asked">
-        <button className="ghost small" onClick={back}>← Back to search</button>
+        <button className="ghost small" onClick={back}>Back to search</button>
         <div><b>{isSql ? 'Your SQL' : ask?.q}</b> {!isSql && <span className="muted">{ask?.note} Whole city; the filters do not apply here.</span>}</div>
       </div>
       {recentOnly && ask?.longer && <div className="notice ex-more">Only the last {recentYears} years are loaded. <button className="ghost small" onClick={loadFull}>Load full history</button></div>}

@@ -1,7 +1,7 @@
 /* Methods page: four topic cards of plain questions, each with a Yes / Partly / No / Too early chip, one evidence line
    and a closed "Method" drop-down (plain box over a technical box). Tokens only, so both themes follow. */
 .methods { display: flex; flex-direction: column; gap: 16px; max-width: 780px; }
-.methods h2 { font: 600 15px var(--font); color: var(--text); margin: 0; }
+.methods h2 { font: 600 15px var(--font-head); color: var(--text); margin: 0; }
 .mt-intro p { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.55; max-width: 64ch; }
 .mt-intro p + p { margin-top: 6px; }
 .mt-intro .muted { font-size: 13px; color: var(--muted); }
@@ -15,14 +15,15 @@
 .mt-key + .mt-sub { margin: -8px 0 0; }
 
 .mt-jump { display: flex; flex-wrap: wrap; gap: 8px; }
-.mt-jump a { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); text-decoration: none; }
-.mt-jump a:hover { border-color: var(--line-strong); color: var(--text); }
+.mt-jump a { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--sheet-edge); background: var(--surface); border-radius: var(--radius); padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); text-decoration: none; }
+.mt-jump a .muted { font: 500 13px var(--mono); }
+.mt-jump a:hover { border-color: var(--ink); color: var(--text); }
 
 /* topic cards */
-.mt-topic { padding: 0; overflow: hidden; border-top: 3px solid var(--brand); scroll-margin-top: 12px; }
+.mt-topic { padding: 0; overflow: hidden; scroll-margin-top: 12px; }
 .mt-topic-head { display: flex; gap: 12px; align-items: center; padding: 14px 18px 12px; border-bottom: 1px solid var(--line); }
 .mt-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); }
-.mt-topic-head h2 { font-size: 17px; }
+.mt-topic-head h2 { font-size: 18px; }
 .mt-topic-head p { margin: 1px 0 0; color: var(--text-2); font-size: 13.5px; }
 .mt-topic ul { list-style: none; margin: 0; padding: 0 18px 2px; }
 .mt-topic li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 14px; padding: 14px 0; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
@@ -35,16 +36,16 @@
 
 /* the Method drop-down: plain box on top, technical box below, at every width */
 .mt-method { margin-top: 6px; }
-.mt-method summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--font); color: var(--accent); padding: 3px 0; border-radius: 4px; }
+.mt-method summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 6px; font: 600 12px var(--font); color: var(--accent); padding: 3px 0; border-radius: var(--radius); }
 .mt-method summary::-webkit-details-marker { display: none; }
 .mt-method summary::before { content: "▸"; font-size: 10px; transition: transform 0.12s; }
 .mt-method[open] summary::before { transform: rotate(90deg); }
 .mt-two { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
 .mt-two h4 { margin: 0 0 6px; font: 600 10.5px var(--mono); color: var(--muted); }
-.mt-plain { padding: 12px 14px; border-radius: 10px; background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent); }
+.mt-plain { padding: 12px 14px; border-radius: var(--radius); background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent); }
 .mt-plain h4 { color: var(--brand-ink); }
 .mt-plain p { margin: 0; max-width: 72ch; font: 400 14px/1.6 var(--font); color: var(--text); }
-.mt-tech { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.mt-tech { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .mt-tech p { margin: 0 0 8px; max-width: 72ch; }
 .mt-tech var { font-family: "STIX Two Text", "Latin Modern Roman", "Cambria", "DejaVu Serif", Georgia, serif; font-style: italic; font-size: 1.08em; color: var(--text); }
 .mt-eq { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "DejaVu Serif", Georgia, serif; font-size: 14.5px; color: var(--text); text-align: center;
@@ -55,7 +56,7 @@
 .mt-kv dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
 
 /* closing cards */
-.mt-words summary { font: 600 15px var(--font); color: var(--text); cursor: pointer; border-radius: 4px; }
+.mt-words summary { font: 600 17px var(--font-head); color: var(--text); cursor: pointer; border-radius: var(--radius); }
 .mt-words dl { margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 22px; }
 .mt-words dt { font-weight: 600; font-size: 13.5px; color: var(--text); }
 .mt-words dd { margin: 2px 0 0; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }

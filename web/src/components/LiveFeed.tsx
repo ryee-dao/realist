@@ -132,8 +132,8 @@ export default function LiveTerminal({ index, city, note, lag, checked }: { inde
       <div className="term-box">
         <div className="term-body" aria-live="off">
           {data && (stored
-            ? <div className="term-line cmd"><span className="term-ok">Stored</span> <em>latest stored sales · {data.records.length} newest · no intake sample yet</em></div>
-            : <div className="term-line cmd"><span className="term-ok">Read</span> {data.readAt ? utc(data.readAt) : '–'} <em>· {data.records.length} newest records · from our last run</em></div>)}
+            ? <div className="term-line cmd"><span className="term-ok">Stored</span> <em>latest stored sales, {data.records.length} newest, no intake sample yet</em></div>
+            : <div className="term-line cmd"><span className="term-ok">Read</span> {data.readAt ? utc(data.readAt) : '–'}<em>, {data.records.length} newest records, from our last run</em></div>)}
           {error && <div className="term-line cmd"><span className="term-err">Error</span> {error}</div>}
           {rows.map((r, i) => {
             const k = rowKey(r)
@@ -145,7 +145,7 @@ export default function LiveTerminal({ index, city, note, lag, checked }: { inde
               </div>
             )
           })}
-          {done && <div className="term-line cmd"><em>{data!.records.length} shown · {keptN} kept · {data!.records.length - keptN} rejected</em></div>}
+          {done && <div className="term-line cmd"><em>{data!.records.length} shown, {keptN} kept, {data!.records.length - keptN} rejected</em></div>}
         </div>
         <div className="term-foot">
           <span>next run in {next}</span>
@@ -167,29 +167,29 @@ function ListingsFeed({ data, fresh, shown, name, next }: { data: ListingIntake;
   const tally = [
     c.new && `${c.new} new`, c.merged && `${c.merged} merged`, c.price && `${c.price} price changed`,
     c.unseen && `${c.unseen} not seen lately`, c.off && `${c.off} taken off`,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(', ')
   const skipped = data.skipped ?? {}
   const skipText = [skipped.date && `${skipped.date} listed over a week ago`, skipped.price && `${skipped.price} with no usable price`].filter(Boolean).join(', ')
   return <>
     <div className="term-box">
       <div className="term-body" aria-live="off">
-        <div className="term-line cmd"><span className="term-ok">Read</span> {data.readAt ? utc(data.readAt) : '–'} <em>· {data.records.length} newest homes · prices are asking prices</em></div>
+        <div className="term-line cmd"><span className="term-ok">Read</span> {data.readAt ? utc(data.readAt) : '–'}<em>, {data.records.length} newest homes, prices are asking prices</em></div>
         {rows.map((r, i) => {
           const k = listingKey(r)
           const drop = r.verdict === 'drop'
           const warn = r.tag === 'unseen'
-          const what = [cap(r.reason), r.type].filter(Boolean).join(' · ')
+          const what = [cap(r.reason), r.type].filter(Boolean).join(', ')
           const street = (r.address ?? '').split(',')[0].replace(cityTail, '').trim()
           return (
             <div key={`${k}#${i}`} className={`term-line rec lst ${drop ? 'rej' : 'ok'} ${warn ? 'warn' : ''} ${fresh.has(k) ? 'arrive' : ''}`}>
               <span>{r.date ? <><span className="yr">{r.date.slice(0, 5)}</span>{r.date.slice(5)}</> : '–'}</span><b>{drop ? 'Dropped' : 'Kept'}</b>
               <span className="num" title="Asking price">{r.price == null ? '–' : <>{usdCompact(r.price)} <small>ask</small></>}</span>
               <span className="term-addr" title={r.address ?? undefined}>{street || '–'}</span>
-              <em className={warn || drop ? 'flag' : 'plain'} title={what}>{warn && <i className="warn-mark" aria-hidden="true">!</i>}{cap(r.reason)}{r.type && <span className="term-type"> · {r.type}</span>}</em>
+              <em className={warn || drop ? 'flag' : 'plain'} title={what}>{warn && <i className="warn-mark" aria-hidden="true">!</i>}{cap(r.reason)}{r.type && <span className="term-type">, {r.type}</span>}</em>
             </div>
           )
         })}
-        {done && <div className="term-line cmd"><em>{data.records.length} shown{tally ? ` · ${tally}` : ''}</em></div>}
+        {done && <div className="term-line cmd"><em>{data.records.length} shown{tally ? `, ${tally}` : ''}</em></div>}
         {done && hidden > 0 && <div className="term-line cmd"><em>{hidden} taken off: no longer for sale</em></div>}
         {done && skipText && <div className="term-line cmd"><em>skipped while reading: {skipText}</em></div>}
       </div>

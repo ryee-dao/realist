@@ -21,7 +21,7 @@
 .misses .footnote { margin-top: 8px; }
 /* What photos tell us: before/after line, clear effects as bars, the rest folded away */
 .photo-gain { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 12px; color: var(--text-2); }
-.photo-gain b { font: 700 20px var(--font); color: var(--text); }
+.photo-gain b { font: 600 22px var(--font-head); color: var(--text); }
 .photo-gain b.after { color: var(--brand-ink); }
 .photo-gain .muted { font-size: 12.5px; }
 .photo-lead { margin: 0 0 4px; color: var(--muted); font-size: 12.5px; }

@@ -152,7 +152,7 @@ export default function SoldPage({ city }: { city: City }) {
       </section>
       <p className="footnote">
         {city.priceSource ? 'Prices estimated from the tax roll (≈)' : 'Recorded sales'}
-        {city.listAsOf && ` · county list as of ${dateLabel(city.listAsOf)}, newest sale ${dateLabel(city.latestSale)}`} · typical = median
+        {city.listAsOf && `, county list as of ${dateLabel(city.listAsOf)}, newest sale ${dateLabel(city.latestSale)}`}. Typical = median.
       </p>
     </>
   )

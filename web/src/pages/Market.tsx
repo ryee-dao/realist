@@ -100,17 +100,17 @@ export default function Market({ city }: { city: City }) {
       </div>
 
       <div className="tiles market-tiles">
-        <StatTile hero label={`Median sale price · ${type.toLowerCase()}`} value={usd(k.median)}>
+        <StatTile hero label={`Median sale price, ${type.toLowerCase()}`} value={usd(k.median)}>
           {held ? <span className="muted">Held back: {prov} is provisional</span> : <>
           <Delta value={k.medianYoY} suffix={P.vsPrev3} />
-          <span className="muted"> · 3 months to {monthLabel(data.through)}</span></>}
+          <span className="muted">, 3 months to {monthLabel(data.through)}</span></>}
         </StatTile>
         <StatTile label="Price per sq ft" value={k.ppsf == null ? 'Not published' : usd(k.ppsf)}>
           {k.ppsf == null ? <span className="muted">No floor area on record</span> : <Delta value={k.ppsfYoY} suffix={P.vsPrev3} />}
         </StatTile>
         {noVolume
           ? <StatTile label={`${ROLL_COUNT}, ${P.last12}`} value={num(k.sales12)}>
-              <span className="muted">Not every sale{prov ? ` · ${prov} provisional` : ''}</span>
+              <span className="muted">Not every sale{prov ? `, ${prov} provisional` : ''}</span>
             </StatTile>
           : <StatTile label={`Homes sold, ${P.last12}`} value={num(k.sales12)}>
               <Delta value={k.salesYoY} suffix={P.vsPrev12} />
@@ -239,14 +239,14 @@ function AreaView({ city, picker, name, series, s, range, setRange, newer, areaK
         {picker}
         <Segmented label="Time range" value={range} onChange={setRange}
           options={[{ id: '3y', label: '3 years' }, { id: '5y', label: '5 years' }]} />
-        <span className="muted market-note">All home types · sold prices only</span>
+        <span className="muted market-note">All home types, sold prices only</span>
       </div>
 
       <div className="tiles market-tiles">
         <div className="few-wrap hero"><Few on={f.median || (k.medianYoY != null && f.medianYoY)} />
-          <StatTile hero label={`Median sale price · ${name}`} value={usd(k.median12)}>
+          <StatTile hero label={`Median sale price, ${name}`} value={usd(k.median12)}>
             {k.medianYoY != null && priceWhyMuted(k.medianYoYWhy) ? <span className="delta muted">{pct(k.medianYoY)} {P.vsYear}</span>
-              : <AreaDelta value={k.medianYoY} suffix={P.vsYear} />}<span className="muted"> · {P.dated ? P.tag12 : `12 months to ${monthLabel(series.through)}`}</span>
+              : <AreaDelta value={k.medianYoY} suffix={P.vsYear} />}<span className="muted">, {P.dated ? P.tag12 : `12 months to ${monthLabel(series.through)}`}</span>
           </StatTile>
         </div>
         <div className="few-wrap"><Few on={k.ppsf12 != null && (f.ppsf || (k.ppsfYoY != null && f.ppsfYoY))} />
