@@ -3,7 +3,7 @@ import '../styles/areas.css'
 import { Fragment, ReactNode, startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { StatBar } from '../components/StatBar'
 import AreaPicker from '../components/AreaPicker'
-import type { Direction } from '../lib/statBar'
+import { caveatOf, type Direction } from '../lib/statBar'
 import { Area, Areas, City, Listings, useData } from '../lib/data'
 import { countChange, hasListingFigures, monthName, monthYear, newShare, pointsChange, sharePct } from '../lib/listingsCard'
 import { Theme, cssVar } from '../lib/hooks'
@@ -16,7 +16,7 @@ import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } f
 import { useWatchlist } from '../lib/areaPick'
 import { periods, spanNote } from '../lib/period'
 import { InfoTip } from '../components/InfoTip'
-import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, CHEAP_NOTE, growthSure, growth1Sure, gradedYield, gradeHollow, hollowWhy, incidentChange, incidentMuted, incidentsWord, percentiles, PROPERTY_DEF, propertyHead, SPREAD_FLOOR_SD, whyThin, noIncidentData, NO_OPEN_DATA, yieldNotes } from '../lib/grades'
+import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, CHEAP_NOTE, FLAT_LINE, growthSure, growth1Sure, gradedYield, gradeHollow, hollowWhy, incidentChange, incidentMuted, incidentsWord, percentiles, PROPERTY_DEF, propertyHead, SPREAD_FLOOR_SD, whyThin, noIncidentData, NO_OPEN_DATA, yieldNotes } from '../lib/grades'
 
 type Metric = 'price' | 'change' | 'yield' | 'violent' | 'property'
 type SortKey = 'name' | 'median12' | 'medianYoY' | 'change5y' | 'ppsf12' | 'sales12' | 'rent' | 'yield' | 'violentRate' | 'propertyRate'
@@ -244,7 +244,8 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
 
 /** The range of a price change, for the tap line only: "Range +12% to +25%", or on few sales "Could be ... with this
  *  few sales". */
-const rangeLine = (r: string | null | undefined, thin: boolean) => (r == null ? null : thin ? `Could be ${r} with this few sales` : `Range ${r}`)
+const rangeLine = (r: string | null | undefined, thin: boolean, plenty = false) =>
+  (r == null ? null : !thin ? `Range ${r}` : plenty ? `Likely between ${r.replace(' to ', ' and ')}` : `Could be ${r} with this few sales`)
 
 /** The same-home figure, where enough homes sold twice: a second view, never graded. */
 const sameHome = (v: number | null | undefined, digits: number) =>
@@ -256,11 +257,6 @@ function top(areas: Area[], dir: 1 | -1): string {
   return ranked.length ? `${ranked[0].name}, ${usd(ranked[0].median12)}` : '–'
 }
 
-/** A rough figure's reason that is a count of sales or incidents ("only 36 sales", "small area, only 4 incidents",
- *  "few to go on"): said "(small sample)" beside the figure; other reasons (a short period, wide price spread, many very
- *  cheap sales) are said "(rough)". The reason itself is in the bar's hover and text alternative. */
-const SMALL = /\b(only|few|small area)\b/i
-
 /** Rows that are plain figures (no better direction, bar in neutral blue); the rest sit in their own group below. */
 const PLAIN_ROWS = ['price', 'ppsf', 'rent', 'sold', 'buyers']
 
@@ -271,7 +267,7 @@ interface DetailRow {
   pctl?: number | null                                             // position among the city's areas, lowest to highest
   ends?: [string, string]                                          // the lowest and highest figures in the city
   better?: Direction                                               // which way is better; null: neither
-  rough?: string                                                   // why the figure is rough: "(small sample)" or "(rough)" beside it
+  rough?: string                                                   // why its data is low confidence: hatched, with "(small sample)" or "(low confidence)"
   tip?: [string, string | null]                                    // [this area, city], shown when the bar is hovered
 }
 
@@ -345,8 +341,14 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
 
   const g1 = growth1(area), g5 = growth5(area), g1Sure = growth1Sure(area), g5Sure = growthSure(area)
   const flat1 = (data.cityGrowth?.spread1 ?? 1) <= SPREAD_FLOOR_SD
-  // a change's range for the tap line, worded "Could be ... with this few sales" where it rests on few sales
-  const rangeOf = (id: 'change1y' | 'change5y', range: string | null) => rangeLine(range, gradeHollow(area, id))
+  // A rough change on plenty of sales (100+), rough only for its period or spread, or in a year the city's areas barely
+  // differ, is drawn plain with no words (lib/statBar.ts caveatOf); its likely range stays on the tap line. A rough
+  // change on few sales is hatched with "(small sample)".
+  const plenty = (id: 'change1y' | 'change5y') => hollowWhy(area, id, id === 'change1y' && flat1) === FLAT_LINE ||
+    ((id === 'change1y' ? area.change1ySales : area.change5ySales) ?? 0) >= 100
+  const lowConf = (id: 'change1y' | 'change5y') => (plenty(id) ? undefined : hollowWhy(area, id, id === 'change1y' && flat1))
+  // a change's range for the tap line: "Could be ... with this few sales" on few sales, "Likely between ..." on plenty
+  const rangeOf = (id: 'change1y' | 'change5y', range: string | null) => rangeLine(range, gradeHollow(area, id), plenty(id))
   const c1 = data.cityGrowth?.median1 ?? null, c5 = data.cityGrowth?.median5 ?? null
   const gap = area.median12 != null && city.kpi.median12 ? (area.median12 / city.kpi.median12 - 1) * 100 : null
   const cityPpsf = city.kpi.ppsf12 ?? city.kpi.ppsf
@@ -359,13 +361,13 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
         (area.medianLow != null && area.medianHigh != null ? `. Range ${usdCompact(area.medianLow)}–${usdCompact(area.medianHigh)}.` : '') },
     { id: 'g1', label: `Growth, ${P.span1}`, value: g1 == null ? <NAVal hover title={whyThin(area, 'change1y')} /> : pct(g1),
       tip: [pct(g1), c1 == null ? null : pct(c1)], better: 'up', pctl: g1 == null ? null : at('g1'), ends: ends('g1', (v) => pct(v, 0)),
-      rough: g1 != null && !g1Sure ? hollowWhy(area, 'change1y', flat1) : undefined,
+      rough: g1 != null && !g1Sure ? lowConf('change1y') : undefined,
       more: g1 == null ? whyThin(area, 'change1y') ?? undefined : [rangeOf('change1y', range1(area)),
         area.medianYoYWhy === 'mix' && area.medianYoYSimilar != null ? `Similar homes alone: ${pct(area.medianYoYSimilar)}` : null, sameHome(area.repeat1, 1)].filter(Boolean).join('\n') || undefined },
     { id: 'g5', label: `Growth, ${P.span5}`,
       value: g5 == null ? <NAVal hover title={whyThin(area, 'change5y')} /> : pct(g5, 0),
       tip: [pct(g5, 0), c5 == null ? null : pct(c5, 0)], better: 'up', pctl: g5 == null ? null : at('g5'), ends: ends('g5', (v) => pct(v, 0)),
-      rough: g5 != null && !g5Sure ? hollowWhy(area, 'change5y') : undefined,
+      rough: g5 != null && !g5Sure ? lowConf('change5y') : undefined,
       more: g5 == null ? [whyThin(area, 'change5y'), sameHome(area.repeat5, 0)].filter(Boolean).join('\n') || undefined
         : [rangeOf('change5y', change5Range(area)), sameHome(area.repeat5, 0)].filter(Boolean).join('\n') || undefined },
     { id: 'ppsf', label: 'Price / sq ft', value: area.ppsf12 == null ? '–' : usd(area.ppsf12), tip: [usd(area.ppsf12), cityPpsf == null ? null : usd(cityPpsf)],
@@ -420,7 +422,7 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
   const renderRow = (r: DetailRow) => {
     const tip = [r.rough, r.tip && `Area ${r.tip[0]}${r.tip[1] != null ? `, city ${r.tip[1]}` : ''}`].filter(Boolean).join('\n') || undefined
     const inner = <StatBar label={r.label} value={r.value} note={r.note} pctl={r.pctl ?? null} better={r.better ?? null} rough={!!r.rough} roughWhy={r.rough} tip={tip} ends={r.ends}
-      caveat={r.rough && !SMALL.test(r.rough) ? 'rough' : 'small sample'}
+      caveat={caveatOf(r.rough) ?? undefined}
       pool={`${city.name}'s ${city.areaNoun.toLowerCase()}s`} />
     if (!r.more) return <div key={r.id} className="a-stat" role="listitem">{inner}</div>
     const on = open === r.id
@@ -440,6 +442,7 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
         <span>More favourable<span className="sb-key" aria-hidden="true">{[1, 2, 3, 4, 5].map((s) => <i key={s} style={{ background: `var(--inc-${s})` }} />)}</span>Less favourable</span>
         <span><i className="sb-key-one" aria-hidden="true" />Neither better nor worse</span>
         <span><i className="sb-key-mid" aria-hidden="true" />Middle {city.areaNoun.toLowerCase()}</span>
+        <span><i className="sb-key-one rough" aria-hidden="true" />Low confidence</span>
       </div>
       <div className="a-stats" role="list">
         {list.map((r, i) => {

@@ -36,6 +36,7 @@
 .sb-key { display: inline-flex; }
 .sb-key i { width: 12px; height: 10px; }
 .sb-key-one { width: 26px; height: 10px; background: var(--price-3); }
+.sb-key-one.rough { background: repeating-linear-gradient(135deg, var(--text-2) 0 3px, var(--sheet-edge) 3px 6px); }
 .sb-key-mid { width: 2px; height: 16px; background: var(--ink); }
 .a-group { padding: 8px 0 0; font: 600 13px var(--font-head); color: var(--muted); }
 .a-stat { border-bottom: 1px solid var(--line); }
@@ -60,13 +61,14 @@
 .sb-val { font: 600 18px/1.2 var(--font-head); color: var(--text); white-space: nowrap; }
 .sb-val .na-val { font-size: 15px; }
 .sb-note { font: 400 13px/1.25 var(--font-head); color: var(--muted); }
-/* a figure that rests on few sales or incidents: "(small sample)", muted, beside it (the bar is drawn as usual) */
+/* low confidence: "(small sample)" or "(low confidence)", muted, beside the figure (its bar hatched) */
 .sb-caveat { font: 400 13px/1.25 var(--font-head); color: var(--muted); white-space: nowrap; }
 
 /* filled from the left to the area's position in --sb-fill; a tick at the city's middle; the city's lowest and highest
    figures small at the two ends */
 .sb-track { position: relative; flex: 1 1 auto; min-width: 40px; display: block; height: 12px; background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); }
 .sb-fill { position: absolute; left: 0; top: 0; bottom: 0; box-sizing: border-box; background: var(--sb-fill); border: 1px solid color-mix(in srgb, var(--sb-fill) 60%, var(--ink)); }
+.sb-track.rough > .sb-fill { background: repeating-linear-gradient(135deg, var(--sb-fill) 0 4px, var(--surface) 4px 8px); }   /* low confidence: hatched */
 .sb-mid { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
 .sb-track::before { content: ""; position: absolute; inset: -8px 0; }   /* easier to land on than a 12px strip */
 .sb-end { flex: none; min-width: 38px; font: 400 12px/1.2 var(--font-head); color: var(--muted); white-space: nowrap; }

@@ -1,6 +1,6 @@
 // Run with: node src/lib/statBar.test.mjs   (Node 22.18+ strips the TypeScript types in statBar.ts)
 import assert from 'node:assert/strict'
-import { barStep, barColour, barLabel } from './statBar.ts'
+import { barStep, barColour, barLabel, caveatOf } from './statBar.ts'
 
 // steps: 20-point bands of the percentile, as gradeOf; no percentile, no step
 assert.equal(barStep(null), null)
@@ -33,8 +33,23 @@ assert.equal(barLabel({ pctl: 10, better: 'down', roughWhy: 'Rough grade: small 
 assert.equal(barLabel({ pctl: 10, better: 'down', caveat: 'small sample', roughWhy: 'Rough grade: small area, only 4 incidents' }),
   "Higher than 10% of the city's areas, more favourable. Small sample. Rough grade: small area, only 4 incidents.")
 assert.equal(barLabel({ pctl: 70, better: null, caveat: 'small sample' }), "Higher than 70% of the city's areas. Small sample.")
-assert.equal(barLabel({ pctl: 52, better: 'up', caveat: 'rough', roughWhy: 'Rough grade: one year is too short to be sure' }),
-  "Higher than 52% of the city's areas, near the middle. Rough grade: one year is too short to be sure.")
+
+// low confidence: striped with words beside the figure, and the same words in the text alternative
+// a count reason: "small sample"
+assert.equal(caveatOf('Rough grade: only 36 sales'), 'small sample')
+assert.equal(caveatOf('Rough grade: small area, only 4 incidents'), 'small sample')
+assert.equal(caveatOf('Small area, only 4 incidents'), 'small sample')
+assert.equal(caveatOf('Rough grade: few to go on'), 'small sample')
+assert.match(barLabel({ pctl: 30, better: 'up', caveat: caveatOf('Rough grade: only 36 sales'), roughWhy: 'Rough grade: only 36 sales' }), /Small sample\. Rough grade: only 36 sales\.$/)
+// a flaw in the data that is not a count (many very cheap sales behind a yield): "low confidence"
+assert.equal(caveatOf('Many very cheap sales'), 'low confidence')
+assert.match(barLabel({ pctl: 90, better: 'up', caveat: caveatOf('Many very cheap sales'), roughWhy: 'Many very cheap sales' }), /Low confidence\. Many very cheap sales\.$/)
+// a change on plenty of sales, rough only for its period or spread: plain, no words, nothing extra read out
+assert.equal(caveatOf('Rough grade: one year is too short to be sure', true), null)
+assert.equal(caveatOf('Rough grade: sale prices here vary widely', true), null)
+assert.equal(caveatOf(undefined), null)
+assert.equal(barLabel({ pctl: 52, better: 'up', caveat: caveatOf('Rough grade: one year is too short to be sure', true) ?? undefined }),
+  "Higher than 52% of the city's areas, near the middle.")
 assert.equal(barLabel({ pctl: 99.6, better: null }), "Higher than 99% of the city's areas.")   // never "100%"
 for (const p of [5, 50, 95]) for (const b of ['up', 'down', null]) assert.ok(!/\b(safe|unsafe|good|bad)\b/i.test(barLabel({ pctl: p, better: b })))
 
