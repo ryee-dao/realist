@@ -1,5 +1,5 @@
 import '../styles/finder.css'
-import { CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
@@ -64,21 +64,15 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-/** Where the sheets sit over the map (styles/finder.css, wide screens), the room they cover at the map's left and right,
- *  and, where the map is pinned behind the page, at its top the band the page's head takes while the page is at its top
- *  and at its foot the key, so the city is fitted between them; null where they stack under the map. */
+/** Where the selected area's sheet and the key sit over the map (styles/finder.css, wide screens), the room they cover
+ *  at the map's right and foot, measured, so the city is fitted clear of them; null where the sheets stack under the map. */
 function sheetPad(stage: HTMLElement | null): { left: number; right: number; top: number; bottom: number } | null {
   const map = stage?.querySelector('.f-mapbox')?.getBoundingClientRect()
-  const side = stage?.querySelector('.f-sidecol')?.getBoundingClientRect()
   const detail = stage?.querySelector('.f-detail')?.getBoundingClientRect()
-  if (!stage || !map || !side || !detail) return null
-  const pinned = getComputedStyle(stage.querySelector('.f-mapbox')!).position === 'fixed'
-  if (!pinned && side.top >= map.bottom) return null
-  const top = pinned ? Math.max(16, Math.round(stage.getBoundingClientRect().top + window.scrollY - map.top) + 16) : 16
-  // pinned, the key sits over the map's foot between the sheets: the city is fitted above it
-  const key = pinned ? stage.querySelector('.f-legend')?.getBoundingClientRect() : null
-  const bottom = key ? Math.max(16, Math.round(map.bottom - key.top) + 8) : 16
-  return { left: Math.round(side.right - map.left) + 16, right: Math.round(map.right - detail.left) + 16, top, bottom }
+  const key = stage?.querySelector('.f-legend')?.getBoundingClientRect()
+  if (!map || !detail || detail.top >= map.bottom) return null
+  const keyOver = key && key.top < map.bottom && key.bottom > map.top && key.left < map.right
+  return { left: 16, right: Math.round(map.right - detail.left) + 16, top: 16, bottom: keyOver ? Math.max(16, Math.round(map.bottom - key.top) + 8) : 16 }
 }
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
@@ -104,7 +98,8 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    const measure = () => setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p })
+    // where the stage starts on the page: on wide screens the map card's height fits the screen below it (finder.css) }
+    const measure = () => { el.style.setProperty('--stage-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`); setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p }) }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
@@ -251,16 +246,10 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
       <p className="f-lede">{lede}</p>
       <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
 
-      {/* the map fills the page on water; the goal and ranked list sit in a sheet over its left edge, the selected area's
-          sheet over its right (stacked under the map on narrower screens) */}
-      <div className="f-stage" ref={stageRef} style={pad ? { '--band': `${pad.top - 16}px` } as CSSProperties : undefined}>
-        <div className="f-mapbox">
-          {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
-              look={{ plat: true, pad: pad ?? undefined }}
-              selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
-              onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
-            : <div className="map f-map loading">Loading the map…</div>}
-        </div>
+      {/* wide screens: the goal and ranked list in a column at the left, the map card beside them held in view as the
+          page scrolls, with its key and the selected area's sheet over it; narrower, the map on top and the sheets under
+          it (styles/finder.css; .f-mapcard is display: contents there) */}
+      <div className="f-stage" ref={stageRef}>
 
         {/* the goal in its own small sheet, the ranked list in the sheet under it */}
         <div className="f-sidecol">
@@ -336,62 +325,72 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
           </section>
         </div>
 
-        <div className="f-sheet f-legend map-legend">
-          <b>Rank for {goalWords}</b>
-          {fifthsShown ? <>
-            <span className="f-ramp" role="img" aria-label="Five shades, bottom fifth lightest, top fifth darkest">{[...FIFTHS].reverse().map((t) => <i key={t} title={cap(FIFTH_WORDS[t])} style={{ background: fifthStyle(t, ramp).background }} />)}</span>
-            <span className="f-ramp-ends"><span>Bottom fifth</span><span>Top fifth</span></span>
-          </> : <span><i className="key-box" style={{ background: fifthStyle(1, ramp).background }} />Ranked</span>}
-          <span><i className="key-box f-key-out" />Left out</span>
-          <span><i className="key-box f-key-sel" />Selected area</span>
-          {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
-        </div>
+        <div className="f-mapcard">
+          <div className="f-mapbox">
+            {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
+                look={{ plat: true, pad: pad ?? undefined }}
+                selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
+                onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
+              : <div className="map f-map loading">Loading the map…</div>}
+          </div>
 
-        <section className="f-sheet f-detail" ref={detailRef}>
-          {sel ? <>
-            <header className="f-detail-head">
-              <div className="f-detail-title">
-                <h2><i className="f-flag" aria-hidden="true" />{sel.area.name}</h2>
-                <div className="f-standing">
-                  <Fifths fifth={sel.fifth} n={scored.length} tip={fifthTip(sel)} />
-                  <span>{sel.rank} of {scored.length} for {goalWords}{amongTowns && <span className="f-among"> {amongTowns}</span>}</span>
-                </div>
-                <div className="muted f-sub">
-                  {sel.area.group && <span>{sel.area.group}</span>}
-                  {zipsBeside(sel.area.name, sel.area.zips).length > 0 && <span className="f-zips">{zipsBeside(sel.area.name, sel.area.zips).join(' ')}</span>}
-                </div>
-              </div>
-              <div className="f-detail-score"><b>{sel.score}</b><span>score</span></div>
-            </header>
-            {(sel.heavyWeak || sel.missing.length > 0) && (
-              <div className="f-why">
-                {sel.heavyWeak && <span>Weak on a heavily weighted measure</span>}
-                {sel.missing.length > 0 && <span className="f-warn">No {sel.missing.map((f) => missingWord(sel.area, f)).join(', ')}</span>}
-              </div>
-            )}
-            <div className="f-facts">
-              {shown.map((f) => {
-                const on = ew[f.id] > 0
-                const v = f.id === 'activity' && sel.area.listings?.active != null ? `${num(sel.area.sales12)} sold, ${num(sel.area.listings.active)} for sale` : value(sel.area, f.id)
-                return (
-                  <div className={`f-fact ${on ? '' : 'off'}`} key={f.id}>
-                    <span className="f-fact-label">{f.label}{!on && <em>not weighted</em>}</span>
-                    <span className="f-fact-val">{v ?? (INC.includes(f.id) && noIncidentData(sel.area) ? <span className="muted">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
-                    {v == null ? <span /> : gradeBox(sel, f.id)}
-                    {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 months</span>}
-                    {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 months</span>}
-                    {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)} a month, before costs</span>}
+          <div className="f-sheet f-legend map-legend">
+            <b>Rank for {goalWords}</b>
+            {fifthsShown ? <>
+              <span className="f-ramp" role="img" aria-label="Five shades, bottom fifth lightest, top fifth darkest">{[...FIFTHS].reverse().map((t) => <i key={t} title={cap(FIFTH_WORDS[t])} style={{ background: fifthStyle(t, ramp).background }} />)}</span>
+              <span className="f-ramp-ends"><span>Bottom fifth</span><span>Top fifth</span></span>
+            </> : <span><i className="key-box" style={{ background: fifthStyle(1, ramp).background }} />Ranked</span>}
+            <span><i className="key-box f-key-out" />Left out</span>
+            <span><i className="key-box f-key-sel" />Selected area</span>
+            {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
+          </div>
+
+          <section className="f-sheet f-detail" ref={detailRef}>
+            {sel ? <>
+              <header className="f-detail-head">
+                <div className="f-detail-title">
+                  <h2><i className="f-flag" aria-hidden="true" />{sel.area.name}</h2>
+                  <div className="f-standing">
+                    <Fifths fifth={sel.fifth} n={scored.length} tip={fifthTip(sel)} />
+                    <span>{sel.rank} of {scored.length} for {goalWords}{amongTowns && <span className="f-among"> {amongTowns}</span>}</span>
                   </div>
-                )
-              })}
-            </div>
-            {sel.area.listings && <ListingLine l={sel.area.listings} />}
-            <div className="f-detail-actions">
-              <a className="f-open" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed view</a>
-              <button className={`ghost sv-save ${watched(sel.area) ? 'on' : ''}`} aria-pressed={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)}>{watched(sel.area) ? 'Saved ✓' : 'Save area'}</button>
-            </div>
-          </> : <p className="muted">No area selected.</p>}
-        </section>
+                  <div className="muted f-sub">
+                    {sel.area.group && <span>{sel.area.group}</span>}
+                    {zipsBeside(sel.area.name, sel.area.zips).length > 0 && <span className="f-zips">{zipsBeside(sel.area.name, sel.area.zips).join(' ')}</span>}
+                  </div>
+                </div>
+                <div className="f-detail-score"><b>{sel.score}</b><span>score</span></div>
+              </header>
+              {(sel.heavyWeak || sel.missing.length > 0) && (
+                <div className="f-why">
+                  {sel.heavyWeak && <span>Weak on a heavily weighted measure</span>}
+                  {sel.missing.length > 0 && <span className="f-warn">No {sel.missing.map((f) => missingWord(sel.area, f)).join(', ')}</span>}
+                </div>
+              )}
+              <div className="f-facts">
+                {shown.map((f) => {
+                  const on = ew[f.id] > 0
+                  const v = f.id === 'activity' && sel.area.listings?.active != null ? `${num(sel.area.sales12)} sold, ${num(sel.area.listings.active)} for sale` : value(sel.area, f.id)
+                  return (
+                    <div className={`f-fact ${on ? '' : 'off'}`} key={f.id}>
+                      <span className="f-fact-label">{f.label}{!on && <em>not weighted</em>}</span>
+                      <span className="f-fact-val">{v ?? (INC.includes(f.id) && noIncidentData(sel.area) ? <span className="muted">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
+                      {v == null ? <span /> : gradeBox(sel, f.id)}
+                      {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 months</span>}
+                      {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 months</span>}
+                      {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)} a month, before costs</span>}
+                    </div>
+                  )
+                })}
+              </div>
+              {sel.area.listings && <ListingLine l={sel.area.listings} />}
+              <div className="f-detail-actions">
+                <a className="f-open" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed view</a>
+                <button className={`ghost sv-save ${watched(sel.area) ? 'on' : ''}`} aria-pressed={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)}>{watched(sel.area) ? 'Saved ✓' : 'Save area'}</button>
+              </div>
+            </> : <p className="muted">No area selected.</p>}
+          </section>
+        </div>
       </div>
 
       {tableOpen && <section className="card f-rank" ref={tableRef}>

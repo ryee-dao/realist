@@ -124,7 +124,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] Click an area selects it (only ranked areas) (Screener.tsx:290)
 - [x] Selected area outlined; starred areas outlined dashed (SectionMap.tsx:95-111, Screener.tsx:289)
 - [x] OpenStreetMap tiles with attribution; zoom buttons; mouse wheel zoom only after a click, off again on mouse out; touch: two fingers move the map (SectionMap.tsx:36-44, components/MapView.tsx:30-40) (Task 10: verified: OpenStreetMap attribution and zoom buttons on the Find areas map; MapView/SectionMap wheel and touch handling unchanged)
-- [x] Map height 300 px on phones, 420 px elsewhere; "Loading the map…" placeholder (Screener.tsx:288-291) (Task 3: 300 px on phones, 460 px stacked, 640 to 860 px behind the sheets on wide screens) (Round 2b: from 1280 px wide the map is the page's background, fixed behind the whole content area at the full screen height, the page head in its own sheet over it; it does not move as the page scrolls; key and zoom buttons stay on the map; stacked and 460 / 300 px below)
+- [x] Map height 300 px on phones, 420 px elsewhere; "Loading the map…" placeholder (Screener.tsx:288-291) (Task 3: 300 px on phones, 460 px stacked, 640 to 860 px behind the sheets on wide screens) (Round 2b: from 1280 px wide the map is a card beside the goal and list, sticky 12 px from the top at the screen's height less 24 px (no taller than the room under the page head), the key and the selected area's sheet over it; it lets go before the table and footer; stacked and 460 / 300 px below)
 - [x] Legend: S to D tier swatches, "Left out", and "Your areas" when any starred (Screener.tsx:292-296) (Task 3: one five-shade bar, bottom to top fifth, plus "Selected area")
 
 ### Detail card
