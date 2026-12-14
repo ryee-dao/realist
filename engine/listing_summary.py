@@ -1154,7 +1154,7 @@ def rewrite(group, asker, log=print):
 # writes a short phrase naming what kind of deal the home is ("Three units, sold as-is"), the lead of a listing row
 # that shows no photo. Code checks it (``check_headline_detail``); one that fails is dropped and the site shows its
 # plain headline built from fields.
-HEADLINE_VERSION = "fact-headline-v2"   # v2: deal-first lead, stress-test rule changes (task 11)
+HEADLINE_VERSION = "fact-headline-v3"   # v2: deal-first lead, stress-test rule changes (task 11); v3: stricter must
 HEADLINE_WORDS, HEADLINE_CHARS = 6, 48
 HEADLINE_MAX = 100               # listings a run, all places together (about 5 calls; the job runs about hourly)
 HEADLINE_DAYS = 30               # listing_cards.DESCRIPTION_DAYS: an older listing's headline could never be shown
@@ -1170,8 +1170,8 @@ HEADLINE_PASS = False
 # condition wordings the description patterns miss ("needs substantial renovation", "taken down to studs").
 HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
     "as_is", "cash_only", "financing_limited", "no_repairs_or_inspections", "estate_sale", "distressed_sale",
-    "disclosed_damage", "tenant_occupied", "structural", "lien", "violation", "condemned", "no_access", "unpermitted",
-    "court")},
+    "disclosed_damage", "tenant_occupied", "structural", "lien", "violation", "condemned", "unpermitted", "court")},
+    "no_access": re.compile(MUST_TERMS["no_access"].pattern + r"|\bno (?:interior )?showings\b", re.I),
     "fire_water": re.compile(r"(?<!post-)(?<!post )\bfire\b(?![- ]?(?:place|pit|station|alarm|sprinkler|escape|wood|rated|"
                              r"resistant|proof|retardant|code|district|department|hydrant|wall|door|suppression)\b)|"
                              r"\bsmoke\b(?!\s*(?:detector|alarm)s?)|\bflood(?:ed|ing)?\b(?! with (?:natural |sun)?light)|"
@@ -1190,9 +1190,11 @@ HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
                             r"\bmonth[- ]to[- ]month\b|\boccupied by (?!(?:the )?(?:owners?|sellers?)\b)|"
                             r"(?<!owner )(?<!owner-)(?<!seller )(?<!seller-)\boccupied\b(?! by (?:the )?(?:owners?|sellers?)\b)",
                             re.I)}
-# A structural fact that reports the work done ("Structural beam newly installed") is an update, not a problem.
-_DONE_WORK = re.compile(r"\b(?:new|newly|installed|replaced|repaired|reinforced|done|completed|upgraded|fixed|rebuilt|"
+# A structural match with the work reported done beside it, in the same clause ("Structural beam newly installed"),
+# is an update, not a problem; "New roof, foundation cracks" and "Structural work needs to be done" are problems.
+_DONE_WORK = re.compile(r"\b(?:new|newly|installed|replaced|repaired|reinforced|completed|upgraded|fixed|rebuilt|"
                         r"retrofitted)\b", re.I)
+_DONE_NEAR = 3                   # words either side of the structural match
 # Facts that are not about the deal: photo notes, showing instructions, comparisons with the site's own fields. They
 # are never headline material and never a must term.
 _NOT_DEAL = re.compile(r"\bphotos?\b|\bvirtual(?:ly)? (?:staged|renovated|remodel\w*)\b|\brenderings?\b|"
@@ -1313,13 +1315,18 @@ def _unsupported_runs(s, used, home):
     return added, negated, limited
 
 
-def _states(name, text):
-    """True when ``text`` (a fact, or a headline) states the HEADLINE_TERMS term ``name``; a structural term only
-    when the text does not report the work done."""
-    text = str(text or "")
-    if name == "structural" and _DONE_WORK.search(text):
-        return False
-    return bool(HEADLINE_TERMS[name].search(text) or HEADLINE_TERMS[name].search(_norm(text)))
+def _states(name, text, terms=None):
+    """True when ``text`` (a fact, or a headline) states the term ``name`` of ``terms`` (HEADLINE_TERMS); a structural
+    match counts only when its clause does not report the work done within _DONE_NEAR words of it."""
+    rx, text = (terms or HEADLINE_TERMS)[name], str(text or "")
+    if name != "structural":
+        return bool(rx.search(text) or rx.search(_norm(text)))
+    for clause in re.split(r"[,;]", text):
+        for m in rx.finditer(clause):
+            before, after = clause[:m.start()].split()[-_DONE_NEAR:], clause[m.end():].split()[:_DONE_NEAR]
+            if not _DONE_WORK.search(" ".join(before + [m.group(0)] + after)):
+                return True
+    return False
 
 
 def _headline_facts(facts, home=None):
@@ -1329,10 +1336,10 @@ def _headline_facts(facts, home=None):
 
 
 def headline_must(facts, covered=()):
-    """The HEADLINE_MUST terms of a listing: those a fact about the deal states, and those the safety net found
-    covered (but for _FACT_ONLY names, whose description patterns over-match)."""
-    texts = [str(f.get("text") or "") for f in facts or []
-             if isinstance(f, dict) and not _NOT_DEAL.search(str(f.get("text") or ""))]
+    """The HEADLINE_MUST terms of a listing: those any of its facts states (a non-deal one too: a problem only there
+    leaves the listing unsayable, so it is not asked), and those the safety net found covered (but for _FACT_ONLY
+    names, whose description patterns over-match: ``headline_pending`` skips a listing with one no fact states)."""
+    texts = [str(f.get("text") or "") for f in facts or [] if isinstance(f, dict)]
     covered = set(covered or ()) - _FACT_ONLY
     return tuple(n for n in HEADLINE_MUST if n in covered or any(_states(n, t) for t in texts))
 
@@ -1386,8 +1393,7 @@ def check_headline_detail(headline, facts, home, must=()):
     if re.search(r"(?<!make )\bno repairs?\b", _norm(s)):
         return None, "reads as clean", ["no repairs"]
     required = _required(must)
-    if required and not any((_HEADLINE_SAYS[n].search(s) or _HEADLINE_SAYS[n].search(_norm(s)))
-                            and not (n == "structural" and _DONE_WORK.search(s)) for n in required):
+    if required and not any(_states(n, s, _HEADLINE_SAYS) for n in required):
         return None, "must-not-miss term absent", []
     return s, None, []
 
@@ -1892,8 +1898,8 @@ def headline_pending(homes, results, today=None):
     that HEADLINE_VERSION has not tried yet, newest list date first; with ``today``, only listings within HEADLINE_DAYS
     of their list date (an older one's headline is never shown). ``must`` is the HEADLINE_MUST terms the safety net
     found covered, or that a fact states (``headline_must``). Left out, so no headline is ever stored: a listing whose
-    safety net missed a problem or sale term (its facts do not say it, so no headline could), and one with a term no
-    fact the call is sent states (``_sayable``)."""
+    safety net missed a problem or sale term (its facts do not say it, so no headline could), one whose safety net
+    found a _FACT_ONLY condition no fact states, and one with a term no fact the call is sent states (``_sayable``)."""
     todo = []
     for h in homes:
         r = _current(results, h)
@@ -1907,6 +1913,9 @@ def headline_pending(homes, results, today=None):
         if set(net.get("missed") or []) & _MISSED_SKIP:
             continue
         must = headline_must(r["facts"], net.get("covered") or [])
+        texts = [str(f.get("text") or "") for f in r["facts"] if isinstance(f, dict)]
+        if (set(net.get("covered") or []) & _FACT_ONLY) - {n for n in _FACT_ONLY if any(_states(n, t) for t in texts)}:
+            continue              # a condition the safety net found that no fact states: like a missed term
         if _sayable(r["facts"], h, must):
             todo.append((h, r["facts"], must))
     return _newest_first(todo)

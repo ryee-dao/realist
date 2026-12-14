@@ -580,8 +580,10 @@ class HeadlineStressRows(unittest.TestCase):
         facts = fact_list("Tenants must not be disturbed", "Five units")
         self.assertIsNone(self.check("Tenants must not be disturbed", facts)[0])
 
-    def test_m15_a_showing_instruction_is_not_a_must_term(self):
-        self.assertEqual(ls.headline_must(fact_list("Tenants must not be disturbed")), ())
+    def test_m15_occupancy_only_in_a_showing_instruction_skips_the_listing(self):
+        facts = fact_list("Tenants must not be disturbed")
+        self.assertIn("occupancy", ls.headline_must(facts))
+        self.assertFalse(ls._sayable(facts, self.HOUSE, ls.headline_must(facts)))
 
     def test_m16_taken_down_to_studs_is_gutted(self):
         self.assertIn("gut_shell", ls.headline_must(fact_list("Standalone house taken down to studs")))
@@ -609,6 +611,48 @@ class HeadlineStressRows(unittest.TestCase):
     def test_the_prompt_says_to_lead_with_what_changes_the_deal(self):
         self.assertIn("never lead with an appliance or amenity", ls.HEADLINE_INSTRUCTIONS)
         self.assertNotEqual(ls.HEADLINE_VERSION, "fact-headline-v1")
+
+
+class HeadlineReviewRows(unittest.TestCase):
+    """The rule-change round's review: a damaged, gutted or occupied home never gets a clean headline."""
+    TEXT = "Sold as-is. Three units with a garage and a new roof in 2023, on a corner lot."
+    HOME = {"_city": "chicago", "_places": [], "type": "Single Family"}
+
+    def pending(self, facts, covered=()):
+        home = dict(self.HOME, key="A", description=self.TEXT, date="2026-12-01")
+        rec = {"hash": ls.text_hash(self.TEXT), "facts": facts, "promptVersion": ls.PROMPT_VERSION,
+               "safetyNet": {"covered": list(covered), "missed": []}}
+        return ls.headline_pending([home], {"A": rec})
+
+    def test_structural_beside_new_work_in_another_clause_still_counts(self):
+        for text in ("New roof, foundation cracks", "Sagging floors, new windows"):
+            self.assertIn("structural", ls.headline_must(fact_list(text)), text)
+
+    def test_structural_work_that_needs_doing_counts(self):
+        self.assertIn("structural", ls.headline_must(fact_list("Structural work needs to be done")))
+
+    def test_fire_rated_stairwell_with_fire_damage_still_counts(self):
+        self.assertIn("fire_water", ls.headline_must(fact_list("Fire-rated stairwell, fire damage in unit")))
+
+    def test_leased_to_tenants_still_counts(self):
+        self.assertIn("occupancy", ls.headline_must(fact_list("Leased to tenants")))
+
+    def test_a_problem_only_in_a_non_deal_fact_skips_the_listing(self):
+        for text in ("Fire damage, see photos", "Water damage shown in photos", "Needs repairs, see photos",
+                     "Gutted shell, photos of plans", "Tenant occupied, shown by appointment only",
+                     "Tenants in place, do not disturb", "Sold as-is, no showings", "No interior showings"):
+            facts = fact_list(text, "Three units")
+            self.assertTrue(ls.headline_must(facts), text)
+            self.assertEqual(self.pending(facts), [], text)
+            self.assertIsNone(ls.check_headline_detail("Three units", facts, self.HOME, ls.headline_must(facts))[0], text)
+
+    def test_a_covered_condition_no_fact_states_skips_the_listing(self):
+        for text, term in (("Burned-out interior", "fire_water"), ("Roof caved in", "structural"),
+                           ("Basement takes on water", "fire_water"), ("Interior stripped", "gut_shell")):
+            self.assertEqual(self.pending(fact_list(text, "Three units"), covered=[term]), [], text)
+
+    def test_version_bumped_for_the_stricter_rules(self):
+        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v3")
 
 
 class HeadlineMust(unittest.TestCase):
