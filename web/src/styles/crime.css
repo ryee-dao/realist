@@ -3,7 +3,7 @@
 .crime-bar .field { flex-direction: row; align-items: center; gap: 8px; }
 
 .crime-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.crime-map { height: 540px; }
+.crime-map { height: 620px; }   /* about the panel's height, so neither column ends short */
 .crime-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .crime-panel select { width: 100%; }
 .crime-panel h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; font: 600 22px/1.15 var(--font-head); color: var(--ink); }
@@ -11,14 +11,15 @@
 .crime-panel .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
 /* the stat bars (components/StatBar.tsx) stacked for a narrow panel: label and figure above, the bar under them */
 .crime-stats { border-top: 1px solid var(--ink); }
-.crime-stats .sb-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label fig" "bar bar"; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.crime-stats .sb-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label fig" "bar bar"; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .crime-stats .sb-track-wrap { padding-top: 0; }
 .crime-stats .sb-fig { justify-items: end; text-align: right; }
-.crime-stats .sb-val { font-size: 20px; }
+.crime-stats .sb-val { font-size: 19px; }
 .crime-stats .sb-note { font-size: 13px; }
+.crime-stats .sb-ends { margin-top: 3px; font-size: 12.5px; }
 .crime-stats .crime-none { margin: 10px 0; }
 .crime-legend { margin-top: 0; padding-bottom: 0; border-bottom: 0; gap: 6px 16px; font-size: 13px; color: var(--muted); }
-.tile-foot .tile-note { display: block; }
+.crime-tiles .tile-note { display: block; }
 .key-box.hollow { border: 1px dashed var(--line-strong); background: transparent; }
 
 @media (max-width: 900px) {

@@ -421,7 +421,7 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
       <div className="sb-legend">
         <span>More favourable<span className="sb-key" aria-hidden="true">{[1, 2, 3, 4, 5].map((s) => <i key={s} style={{ background: `var(--inc-${s})` }} />)}</span>Less favourable</span>
         <span><i className="sb-key-one" aria-hidden="true" />Neither better nor worse</span>
-        <span><i className="sb-key-mid" aria-hidden="true" />{city.name} middle</span>
+        <span><i className="sb-key-mid" aria-hidden="true" />Middle {city.areaNoun.toLowerCase()}</span>
         <span><i className="sb-key-one rough" aria-hidden="true" />Rests on few sales or incidents</span>
       </div>
       <div className="a-stats" role="list">

@@ -108,13 +108,14 @@ function usePositions(areas: Area[]) {
 }
 
 /** A rate's bar: hatched on a small area with few incidents (its reason on hover), N/A with its reason where none. */
-function RateBar({ label, value, cityValue, count, few, why, pos, areaKey }: {
+function RateBar({ label, value, cityValue, count, few, why, pos, areaKey, pool }: {
   label: ReactNode; value: number | null | undefined; cityValue: number | null | undefined; count: number | null | undefined
-  few: boolean; why: string | null; pos: { pctl: Map<string, number>; lo: number; hi: number }; areaKey: string
+  few: boolean; why: string | null; pos: { pctl: Map<string, number>; lo: number; hi: number }; areaKey: string; pool: string
 }) {
-  const tip = [few ? `Small area, only ${incidentsWord(count ?? 0, num)}` : null, value == null ? null : `Area ${r1(value)}, city ${r1(cityValue)}`].filter(Boolean).join('\n')
+  const roughWhy = few ? `Small area, only ${incidentsWord(count ?? 0, num)}` : undefined
+  const tip = [roughWhy, value == null ? null : `Area ${r1(value)}, city ${r1(cityValue)}`].filter(Boolean).join('\n')
   return <StatBar label={label} value={value == null && why ? <NAVal title={why} /> : r1(value)} note={`city ${r1(cityValue)}`} better="down"
-    pctl={value == null ? null : pos.pctl.get(areaKey) ?? null} rough={few} tip={tip || undefined} ends={[r1(pos.lo), r1(pos.hi)]} />
+    pctl={value == null ? null : pos.pctl.get(areaKey) ?? null} rough={few} roughWhy={roughWhy} pool={pool} tip={tip || undefined} ends={[r1(pos.lo), r1(pos.hi)]} />
 }
 
 function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Area[]; selected: number; onSelect: (i: number) => void }) {
@@ -124,7 +125,8 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
   const order = useMemo(() => areas.map((x, i) => ({ x, i })).sort((p, q) => p.x.name.localeCompare(q.x.name)), [areas])
   if (!a) return null
   const zips = zipsBeside(a.name, a.zips)
-  const chg = a.crimeChange == null ? null : pos.change.pctl.get(a.key) ?? null
+  const chg = pos.change.pctl.get(a.key) ?? null
+  const pool = `${city.name}'s ${nounOf(city)}s`
   return (
     <aside className="crime-panel">
       <label className="field"><span>{ownNoun(city) ? city.areaNoun : 'Neighbourhood'}</span>
@@ -138,22 +140,22 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
       </div>
       <div className="crime-stats">
         {noIncidentData(a) ? <p className="muted crime-none">{NO_OPEN}</p> : <>
-          {hasViolent(city) && <RateBar label="Violent / 1k" value={a.violentRate} cityValue={cx.violentRate} count={a.violentCount} few={few(a)}
+          {hasViolent(city) && <RateBar label="Violent / 1k" value={a.violentRate} cityValue={cx.violentRate} count={a.violentCount} few={few(a)} pool={pool}
             why={whyThin(a, a.violentCount == null ? 'rate' : 'violent')} pos={pos.violent} areaKey={a.key} />}
-          <RateBar label="Property incidents / 1k" value={a.propertyRate} cityValue={cx.propertyRate} count={a.propertyCount} few={fewProperty(a)}
+          <RateBar label="Property incidents / 1k" value={a.propertyRate} cityValue={cx.propertyRate} count={a.propertyCount} few={fewProperty(a)} pool={pool}
             why={whyThin(a, a.propertyCount == null ? 'rate' : 'property')} pos={pos.property} areaKey={a.key} />
           <StatBar label={`Incidents, 1 yr${changeNote(cx)}`} value={<span className={incidentMuted(a) ? 'a-unclear' : undefined}>{changeText(a)}</span>}
-            note={`city ${changeText(cx)}`} better={incidentMuted(a) ? null : 'down'} pctl={chg}
+            note={`city ${changeText(cx)}`} better={incidentMuted(a) ? null : 'down'} pctl={chg} pool={pool}
             tip={chg == null ? undefined : `Area ${changeText(a)}, city ${changeText(cx)}`} ends={[incidentChange({ crimeChange: pos.change.lo })!, incidentChange({ crimeChange: pos.change.hi })!]} />
         </>}
         <StatBar label="Median sale price" value={usdCompact(a.median12)} note={`city ${usdCompact(city.kpi.median12)}`} better={null}
-          pctl={a.median12 == null ? null : pos.price.pctl.get(a.key) ?? null} ends={[usdCompact(pos.price.lo), usdCompact(pos.price.hi)]} />
+          pctl={pos.price.pctl.get(a.key) ?? null} pool={pool} ends={[usdCompact(pos.price.lo), usdCompact(pos.price.hi)]} />
         <StatBar label={<InfoTip tip={BUYER_TIP}>{BUYER_LABEL}</InfoTip>} value={buyerLevel(a) ?? '–'} note={buyerAbove(a, cx) || undefined} better={null} pctl={null} />
       </div>
       <div className="sb-legend crime-legend">
-        <span><i className="sb-key-mid" aria-hidden="true" />{city.name} middle</span>
+        <span><i className="sb-key-mid" aria-hidden="true" />Middle {city.areaNoun.toLowerCase()}</span>
         {!noIncidentData(a) && <span><i className="sb-key-one rough" aria-hidden="true" />Rests on few incidents</span>}
-        <span>Bars show where it sits among {city.name}'s {nounOf(city)}s, lowest to highest.</span>
+        <span>Bars show where it sits among {pool}, lowest to highest.</span>
       </div>
     </aside>
   )
