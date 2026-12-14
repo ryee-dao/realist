@@ -7,5 +7,5 @@
     t = ok(q) ? q : ok(s) ? s : 'light'
   } catch (e) {}
   d.dataset.theme = t
-  if (t === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#1b1917')
+  if (t === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#141C22')
 })(document.documentElement)

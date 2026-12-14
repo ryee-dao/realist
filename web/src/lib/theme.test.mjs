@@ -8,7 +8,7 @@ import vm from 'node:vm'
 const code = readFileSync(new URL('../../public/theme.js', import.meta.url), 'utf8')
 
 function run({ search = '', saved = null, systemDark = false, storageThrows = false } = {}) {
-  const meta = { content: '#f8f5f0', setAttribute(k, v) { this[k] = v } }
+  const meta = { content: '#EEF1EE', setAttribute(k, v) { this[k] = v } }
   const html = { dataset: {} }
   const document = { documentElement: html, querySelector: () => meta }
   const localStorage = { getItem: (k) => { if (storageThrows) throw new Error('blocked'); return k === 'realist-theme' ? saved : null } }
@@ -18,10 +18,10 @@ function run({ search = '', saved = null, systemDark = false, storageThrows = fa
 }
 
 // 1. a first visit is light, even when the system asks for dark
-assert.deepEqual(run(), { theme: 'light', color: '#f8f5f0' })
+assert.deepEqual(run(), { theme: 'light', color: '#EEF1EE' })
 assert.equal(run({ systemDark: true }).theme, 'light')
 // 2. a saved choice is kept, and dark sets the browser's bar colour to match
-assert.deepEqual(run({ saved: 'dark' }), { theme: 'dark', color: '#1b1917' })
+assert.deepEqual(run({ saved: 'dark' }), { theme: 'dark', color: '#141C22' })
 assert.equal(run({ saved: 'light', systemDark: true }).theme, 'light')
 // 3. ?theme= wins over the saved choice; junk values are ignored
 assert.equal(run({ search: '?theme=dark', saved: 'light' }).theme, 'dark')

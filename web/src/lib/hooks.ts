@@ -41,7 +41,7 @@ const THEME_KEY = 'realist-theme'
 
 const applyTheme = (t: Theme) => {
   document.documentElement.dataset.theme = t
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#f8f5f0' : '#1b1917')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'light' ? '#EEF1EE' : '#141C22')
 }
 
 /** Light or dark. index.html sets data-theme before first paint (?theme=, else the saved choice, else light);

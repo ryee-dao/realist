@@ -9,13 +9,13 @@
   .shell .brand { padding: 0 4px; font-size: 16px; }
   .shell .menu-btn {
     display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface-2);
-    border-radius: 8px; padding: 6px 10px; font: 600 13px var(--font); color: var(--text-2); max-width: 60%;
+    border-radius: var(--radius); padding: 6px 10px; font: 600 13px var(--font); color: var(--text-2); max-width: 60%;
   }
-  .shell .menu-btn.on { background: var(--brand-soft); color: var(--brand-ink); border-color: transparent; }
+  .shell .menu-btn.on { background: var(--surface); color: var(--ink); border-color: var(--ink); }
   /* the two main links share the row in equal halves, each a full-size button */
   .shell .side-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .shell .side-main a.item { padding: 8px; font-size: 13.5px; white-space: nowrap; justify-content: center; border: 1px solid var(--line); border-radius: 8px; }
-  .shell .side-main a.item.on { border-color: transparent; }
+  .shell .side-main a.item { padding: 8px; font-size: 13.5px; white-space: nowrap; justify-content: center; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+  .shell .side-main a.item.on { border-color: var(--flag); }
 
   .shell .side-more { display: none; }
   .shell .side.menu-open .side-more { display: grid; gap: 4px; padding: 6px 0 4px; border-top: 1px solid var(--line); }
@@ -42,7 +42,7 @@
   .shell .side-group { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-/* ---- Calm: the two main pages up front, everything else under "More" ---- */
+/* ---- desktop: the two main pages up front, everything else under "More" ---- */
 .shell .mb-desk { display: none; }
 @media (min-width: 901px) {
   .shell .side { gap: 4px; }
@@ -50,8 +50,8 @@
   .shell .brand { order: 0; }
   .shell .side-main a.item { order: 1; }
   .shell .menu-btn { order: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px;
-    border: 0; background: none; padding: 9px 12px; border-radius: 10px; font: 500 14px var(--font); color: var(--muted); }
-  .shell .menu-btn:hover { background: var(--surface-2); color: var(--text); }
+    border: 0; background: none; padding: 9px 12px; border-radius: var(--radius); font: 500 14px var(--font); color: var(--muted); }
+  .shell .menu-btn:hover { background: var(--surface); color: var(--ink); }
   .shell .mb-desk { display: inline; }
   .shell .mb-phone { display: none; }
   .shell .side-more { order: 3; display: flex; flex-direction: column; gap: 3px; flex: 1 1 auto; min-height: 0; }
@@ -61,19 +61,19 @@
 
 /* the heading is the city picker: "Philadelphia ⌄  Area finder", one plain line under it */
 .page-head .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; }
-.page-head div.title-row > h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 30px; font-weight: 650; letter-spacing: -0.02em; }
-.page-head .page-name { font-weight: 450; color: var(--muted); font-size: 0.72em; letter-spacing: -0.01em; }
+.page-head div.title-row > h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 32px; font-weight: 600; }
+.page-head .page-name { font-weight: 500; color: var(--muted); font-size: 0.72em; }
 .city-pick { position: relative; display: inline-flex; }
-.city-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; padding: 0 6px; margin: 0 -6px; }
-.city-btn:hover, .city-pick.open .city-btn { background: var(--surface-2); }
-.city-btn:focus-visible { outline: 2px solid var(--brand); }
-.city-btn svg { color: var(--brand); transition: transform 0.15s; }
+.city-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--radius); padding: 0 6px; margin: 0 -6px; }
+.city-btn:hover, .city-pick.open .city-btn { background: var(--surface); }
+.city-btn:focus-visible { outline: 2px solid var(--ink); }
+.city-btn svg { color: var(--ink); transition: transform 0.15s; }
 .city-pick.open .city-btn svg { transform: rotate(180deg); }
 .city-menu { position: absolute; left: -6px; top: calc(100% + 8px); z-index: 1200; min-width: 240px; display: grid; gap: 2px; padding: 6px;
-  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: 0 12px 36px rgba(60, 40, 20, 0.16); }
-.city-menu a { padding: 10px 12px; border-radius: 9px; font: 500 15px var(--font); letter-spacing: 0; color: var(--text); }
+  background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
+.city-menu a { padding: 10px 12px 10px 9px; border-radius: var(--radius); border-left: 3px solid transparent; font: 500 15px var(--font); color: var(--text); }
 .city-menu a:hover, .city-menu a:focus-visible { background: var(--surface-2); outline: none; }
-.city-menu a.on { background: var(--brand-soft); color: var(--brand-ink); }
+.city-menu a.on { background: var(--surface-2); border-left-color: var(--flag); color: var(--ink); font-weight: 600; }
 .page-head .roll-note { margin-top: 4px; }
 @media (max-width: 600px) { .page-head div.title-row > h1 { font-size: 26px; } }
 /* phones held sideways: a smaller heading and less air, so the page's answer starts on the first screen */
