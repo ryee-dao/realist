@@ -10,6 +10,13 @@
 .a-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
 .a-side { display: grid; gap: 14px; min-width: 0; }
 @media (min-width: 1180px) { .a-main { grid-template-columns: minmax(0, 1fr) 400px; } }
+/* two rows in two columns: the comparison beside the map, then the area's homes for sale beside its quarterly price
+   chart; each row's cards are one height (no gap of page under the shorter one); the chart alone takes the whole row */
+@media (min-width: 1180px) {
+  .a-main { align-items: stretch; }
+  .a-profile-col { display: grid; }
+  .a-main > .a-trend.solo { grid-column: 1 / -1; }
+}
 .a-map-card .segmented { margin-bottom: 10px; max-width: 100%; flex-wrap: wrap; }
 /* phones: a shorter map so the table is a short scroll away (the page scrolls past it with one finger) */
 @media (max-width: 560px) {
@@ -36,7 +43,6 @@
 .a-stat-btn:hover, .a-stat-btn.on { background: var(--surface-2); }
 .a-stat-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .a-more { margin: 0; padding: 0 4px 8px; font-size: 13px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
-.a-profile .f-listings { margin: 8px 0 0; font-size: 13px; }
 .a-profile-foot { margin-top: 6px; }
 .a-profile .f-tablebtn { display: inline-block; margin-top: 8px; }
 
@@ -70,6 +76,28 @@
   background: var(--surface); border: 1px solid var(--ink); color: var(--text); font: 500 13px/1.35 var(--font-head); white-space: pre; pointer-events: none;
 }
 .sb-track:hover > .sb-tip, .a-stat-btn:focus-visible .sb-tip { display: block; }   /* keyboard: the row's focus shows it */
+
+/* ---- homes for sale: three figures side by side (stacked on phones), two of them with a ring for their share ---- */
+.a-forsale { --fs-track: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); display: flex; flex-direction: column; }
+.fs-figs { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
+.fs-label, .fs-note { white-space: nowrap; }
+.fs-fig { display: flex; align-items: center; gap: 14px; padding: 12px 0; min-width: 0; }
+.fs-fig + .fs-fig { border-top: 1px solid var(--line); }
+.fs-text { display: flex; flex-direction: column; min-width: 0; }
+.fs-num { font: 600 40px/1.05 var(--font-head); color: var(--ink); font-variant-numeric: tabular-nums; }
+.fs-num.big { font-size: 52px; }
+.fs-label { margin-top: 3px; font: 500 15px/1.25 var(--font-head); color: var(--text); }
+.fs-note { margin-top: 2px; font: 400 13px/1.3 var(--font-head); color: var(--muted); }
+.fs-ring { flex: none; width: 68px; height: 68px; }
+.fs-ring-track { fill: none; stroke: var(--fs-track); stroke-width: 7; }
+.fs-ring-fill { fill: none; stroke: var(--price-3); stroke-width: 7; }
+.fs-foot { margin-top: 8px; }
+@media (min-width: 640px) {
+  .fs-figs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
+  .fs-fig { padding: 4px 18px; }
+  .fs-fig:first-child { padding-left: 0; }
+  .fs-fig + .fs-fig { border-top: 0; border-left: 1px solid var(--line); }
+}
 
 /* ---- the area picker in the heading (components/AreaPicker.tsx): the city picker's menu, with a search box ---- */
 .a-head h2 .city-btn { font: inherit; color: inherit; }

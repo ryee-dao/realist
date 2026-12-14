@@ -5,6 +5,7 @@ import { StatBar } from '../components/StatBar'
 import AreaPicker from '../components/AreaPicker'
 import type { Direction } from '../lib/statBar'
 import { Area, Areas, City, Listings, useData } from '../lib/data'
+import { countChange, hasListingFigures, monthName, monthYear, newShare, pointsChange, sharePct } from '../lib/listingsCard'
 import { Theme, cssVar } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
@@ -188,8 +189,11 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
               {LEGEND_ENDS[metric] && <span className="muted">{LEGEND_ENDS[metric]![1]}</span>}
             </div>}
           </section>
-          {data && sel && <AreaTrend area={sel} data={data} city={city} />}
         </aside>
+        {/* a second row in the same two columns: the open area's homes for sale beside its quarterly price chart; with
+            no listing figures the chart takes the row alone */}
+        {data && sel && hasListingFigures(sel.listings) && <ForSaleCard l={sel.listings} />}
+        {data && sel && <AreaTrend area={sel} data={data} city={city} solo={!hasListingFigures(sel.listings)} />}
       </div>
 
       {data && tableOpen && <section className="card a-table-card" ref={tableRef}>
@@ -314,10 +318,10 @@ function AreaHead({ area, areas, city, onPick, onClose }: { area: Area | null; a
 }
 
 /** The open area's quarterly median sale price. */
-function AreaTrend({ area, data, city }: { area: Area; data: AreasData; city: City }) {
+function AreaTrend({ area, data, city, solo }: { area: Area; data: AreasData; city: City; solo?: boolean }) {
   const span = spanNote(city, data.through)
   return (
-    <section className="card a-trend">
+    <section className={`card a-trend ${solo ? 'solo' : ''}`}>
       <header className="card-head"><div><h3>Median sale price by quarter</h3></div></header>
       <LineChart labels={data.quarters} series={[{ name: 'Median sale price', color: 'var(--series-1)', values: area.quarterly }]}
         ticks={() => data.quarters.map((q, index) => ({ index, label: q.slice(0, 4), first: q.endsWith('Q1') })).filter((t) => t.first)}
@@ -444,20 +448,52 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
           return head ? <Fragment key={r.id}><div className="a-group" role="presentation">{head}</div>{row}</Fragment> : row
         })}
       </div>
-      {area.listings && <ListingLine l={area.listings} />}
       <p className="footnote a-profile-foot">Bars show position among {city.name}'s {city.areaNoun.toLowerCase()}s, lowest to highest. Colour shows whether that position is favourable.</p>
       {tableBtn}
     </section>
   )
 }
 
-/** Current listing figures, kept to one plain line next to the recorded-sales figures above. */
-function ListingLine({ l }: { l: Listings }) {
-  const parts = [
-    l.active != null && `${num(l.active)} for sale`,
-    l.newListings != null && `${num(l.newListings)} newly listed`,
-    l.priceCutShare != null && `${l.priceCutShare.toFixed(0)}% with a price cut`,
-  ].filter(Boolean)
-  if (!parts.length) return null
-  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(', ')}</p>
+/** The open area's listing figures for the month (Zillow, by ZIP code, shared out by where the area's sales are): homes
+ *  for sale at some point in the month, those newly listed that month with their share of the homes for sale, and the
+ *  share of homes for sale whose asking price was cut. Two rings for the two shares, never one pie: they overlap. */
+function ForSaleCard({ l }: { l: Listings }) {
+  const month = monthName(l.month)
+  const share = newShare(l)
+  const cut = l.priceCutShare
+  const activeNote = countChange(l.activeYoY), cutNote = pointsChange(l.priceCutShareYoY)
+  return (
+    <section className="card a-forsale">
+      <header className="card-head"><div><h3>Homes for sale, {monthYear(l.month)}</h3></div></header>
+      <div className="fs-figs">
+        {l.active != null && <div className="fs-fig">
+          <div className="fs-text"><b className="fs-num big">{num(l.active)}</b><span className="fs-label">for sale in {month}</span>
+            {activeNote && <span className="fs-note">{activeNote}</span>}</div>
+        </div>}
+        {l.newListings != null && <div className="fs-fig">
+          {share != null && <Ring share={share} label={`${sharePct(share)} of the homes for sale in ${month} were newly listed`} />}
+          <div className="fs-text"><b className="fs-num">{num(l.newListings)}</b><span className="fs-label">newly listed in {month}</span>
+            {share != null && <span className="fs-note">{sharePct(share)} of those for sale</span>}</div>
+        </div>}
+        {cut != null && <div className="fs-fig">
+          <Ring share={cut / 100} label={`${cut.toFixed(0)}% of the homes for sale in ${month} had a price cut`} />
+          <div className="fs-text"><b className="fs-num">{cut.toFixed(0)}%</b><span className="fs-label">had a price cut</span>
+            {cutNote && <span className="fs-note">{cutNote}</span>}</div>
+        </div>}
+      </div>
+      <p className="footnote fs-foot">From Zillow's listing figures by ZIP code.</p>
+    </section>
+  )
+}
+
+/** A small ring filled clockwise from the top to `share` (0-1), with its figure said in `label`. */
+function Ring({ share, label }: { share: number; label: string }) {
+  const R = 15, C = 2 * Math.PI * R
+  const s = Math.min(1, Math.max(0, share))
+  return (
+    <svg className="fs-ring" viewBox="0 0 40 40" role="img" aria-label={label}>
+      <circle cx="20" cy="20" r={R} className="fs-ring-track" />
+      {s > 0 && <circle cx="20" cy="20" r={R} className="fs-ring-fill" strokeDasharray={`${C * s} ${C}`} transform="rotate(-90 20 20)" />}
+    </svg>
+  )
 }
