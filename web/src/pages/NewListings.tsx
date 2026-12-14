@@ -9,7 +9,7 @@ import { Fifths } from '../components/Fifths'
 import { rankShown } from '../lib/period'
 import type { ListingPin } from '../components/ListingsMap'
 import ListingPanel from '../components/ListingPanel'
-import { askPos, Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, ListingLinks, modelEstimate, money, NONE_SEEN, OddMark, PHOTO_METHOD, POS_WORDS, RangeBar, ReasonLine, RecordLine, seenCount, shortDate } from '../components/listingParts'
+import { askPos, Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, modelEstimate, money, NONE_SEEN, OddMark, PHOTO_METHOD, POS_WORDS, RangeBar, ReasonLine, RecordLine, seenCount, shortDate } from '../components/listingParts'
 import { clearCount, clearCrops, hasClearInconsistency, ODD_CARD } from '../lib/findings'
 import { InfoTip } from '../components/InfoTip'
 import { photoReason, Reason, summaryReason } from '../lib/reasons'
@@ -350,7 +350,54 @@ interface RowProps {
 
 /** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
  *  its fifth, asking against the estimate, then "Summary" ("Details" on a row with no written summary; opens in
- *  place), the listing links and "Hide". A click elsewhere on the row opens the detail panel. */
+ *  place), "Detailed view" (the detail panel) and "More" (the listing links and Hide). A click elsewhere on the row
+ *  opens or closes the summary, as does a click in the opened summary (not on a link or button, nor one that ends a
+ *  text selection); the toggle is the keyboard's way. */
+/** "More" on a row: "See listing 1", "See listing 2", ... (each a new tab, as the panel's listing links) and then Hide,
+ *  in a small menu with the city menu's look and keys: arrows move, Escape and a click outside close it, focus goes
+ *  back to the button. Drawn over the page (fixed, from the button's place) so no row, the list's edge or the map
+ *  covers it; it opens upward near the screen's foot and closes if the page scrolls. */
+function RowMenu({ c, hidden, onHide }: { c: Card; hidden: boolean; onHide: () => void }) {
+  const [at, setAt] = useState<{ right: number; top?: number; bottom?: number } | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const open = at != null
+  const items = () => [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+  const show = () => {
+    const r = button.current!.getBoundingClientRect()
+    const room = 48 * (c.links.length + 1) + 24
+    setAt({ right: Math.max(8, window.innerWidth - r.right), ...(window.innerHeight - r.bottom < room ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+    requestAnimationFrame(() => items()[0]?.focus())
+  }
+  const close = (refocus: boolean) => { setAt(null); if (refocus) button.current?.focus() }
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => { if (!menu.current?.contains(e.target as Node) && !button.current?.contains(e.target as Node)) close(false) }
+    const gone = () => close(false)
+    document.addEventListener('pointerdown', away)
+    window.addEventListener('scroll', gone, { passive: true }); window.addEventListener('resize', gone)
+    return () => { document.removeEventListener('pointerdown', away); window.removeEventListener('scroll', gone); window.removeEventListener('resize', gone) }
+  }, [open])   // eslint-disable-line react-hooks/exhaustive-deps
+  const onKey = (e: React.KeyboardEvent) => {
+    const list = items(), i = list.indexOf(document.activeElement as HTMLElement)
+    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(true) }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) show(); else list[(i + 1) % list.length]?.focus() }
+    else if (e.key === 'ArrowUp' && open) { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus() }
+    else if (e.key === 'Tab' && open) close(false)
+  }
+  return <>
+    <button ref={button} type="button" className="lg-act-btn lg-menu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
+      onClick={() => (open ? close(false) : show())} onKeyDown={onKey}>More</button>
+    {open && createPortal(<div ref={menu} id={id} role="menu" aria-label="More for this home" className="lg-menu" onKeyDown={onKey}
+      style={{ right: at.right, top: at.top, bottom: at.bottom }}>
+      {c.links.map((l, i) => <a key={l.url} role="menuitem" href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" onClick={() => close(false)}>See listing {i + 1}</a>)}
+      {c.links.length > 0 && <div role="separator" className="lg-menu-sep" />}
+      <button type="button" role="menuitem" onClick={() => { close(true); onHide() }}>{hidden ? 'Unhide' : 'Hide'}</button>
+    </div>, document.body)}
+  </>
+}
+
 // A hover (a row's or a pin's) re-renders the page; each row draws again only when its own figures or state change, not
 // for a new callback made by that render (the callbacks are rebuilt from the same state the other props carry), so
 // moving the pointer over the list or the map, or scrolling rows under it, stays cheap
@@ -370,7 +417,11 @@ function LedgerRowView({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifth
   const more = !!c.summary || photoCity || e?.kind === 'condo'
   return <article className={`lg-row ${on ? 'on' : ''} ${isHidden ? 'is-hidden' : ''}`} data-id={c.id}
     onMouseEnter={() => onHover(c.id)} onMouseLeave={() => onHover(null)}
-    onClick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, input, select, .info-trig, .lg-more')) onOpen(c.id) }}>
+    onClick={(ev) => {
+      if (!more || (ev.target as HTMLElement).closest('a, button, input, select, label, summary, .info-trig, [role="menu"]')) return
+      if (window.getSelection()?.toString()) return   // the click that ends a text selection
+      setOpen(!open)
+    }}>
     <div className="lg-grid">
       <div className="g-lot"><LotDrawing lot={lot} box={lotBox} /></div>
       <div className="g-ask">
@@ -398,8 +449,8 @@ function LedgerRowView({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifth
       <div className="g-act">
         {more && <button type="button" className="lg-more-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
           {c.summary ? 'Summary' : 'Details'}<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>}
-        <ListingLinks c={c} className="lg-links" bare />
-        <button className="lc-link lg-hide" onClick={() => toggleHide(c.id)}>{isHidden ? 'Unhide' : 'Hide'}</button>
+        <button type="button" className="lg-act-btn" onClick={() => onOpen(c.id)}>Detailed view</button>
+        <RowMenu c={c} hidden={isHidden} onHide={() => toggleHide(c.id)} />
       </div>
     </div>
     {more && <div className="lg-more" id={moreId} hidden={!open}>

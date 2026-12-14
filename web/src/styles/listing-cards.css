@@ -103,10 +103,19 @@
 .lg-more-btn { font: 400 15px var(--font-head); color: var(--text); background: none; border: 0; padding: 0 2px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
   text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; white-space: nowrap; }
 .lg-more-btn:hover { text-decoration-color: currentColor; }
-.lg-links { font-size: 13.5px; white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.lg-links a { color: var(--brand-ink); }
+/* "Detailed view" and "More": quiet text buttons under the summary toggle */
+.lg-act-btn { font: 500 13.5px var(--font); color: var(--brand-ink); background: none; border: 0; padding: 0 2px; min-height: 32px; cursor: pointer; white-space: nowrap;
+  text-decoration: underline; text-underline-offset: 3px; }
+.lg-act-btn:focus-visible, .lg-more-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.lg-menu-btn[aria-expanded="true"] { text-decoration-thickness: 2px; }
+/* the "More" menu (pages/NewListings.tsx RowMenu): the city menu's look, drawn over the page */
+.lg-menu { position: fixed; z-index: 1200; min-width: 180px; display: grid; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
+.lg-menu a, .lg-menu button { all: unset; box-sizing: border-box; min-height: 40px; display: flex; align-items: center; padding: 8px 12px; border-radius: var(--radius); font: 500 14.5px var(--font); color: var(--text); cursor: pointer; }
+.lg-menu a:hover, .lg-menu button:hover, .lg-menu a:focus-visible, .lg-menu button:focus-visible { background: var(--surface-2); }
+.lg-menu a:focus-visible, .lg-menu button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.lg-menu-sep { height: 1px; margin: 3px 4px; background: var(--line); }
 /* the summary, opened in place under the row, lined up with the text columns */
-.lg-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 24px; align-items: start; padding: 0 16px 14px calc(16px + 132px + 16px); cursor: auto; }
+.lg-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 24px; align-items: start; padding: 0 16px 14px calc(16px + 132px + 16px); }
 .lg-more[hidden] { display: none; }
 .lg-more > .lc-small { grid-column: 1 / -1; }
 /* the asking-against-estimate dot and range marker: under the range, inside, over, more than 30% over */
@@ -118,8 +127,8 @@
   .lg-head { display: none; }
   .lg-grid { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 14px; grid-template-areas: "lot ask" "home home" "area area" "est est" "act act"; grid-template-rows: auto; }
   .lg-k { display: inline; font: 400 13px var(--font-head); color: var(--muted); }
-  .g-act { flex-direction: row; justify-content: space-between; align-items: center; }
-  .lg-links { flex-direction: row; gap: 14px; }
+  .g-act { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; }
+  .lg-act-btn { min-height: 40px; }
   .lg-more { padding-left: 16px; }
 }
 .lc-price { font: 700 19px var(--font); font-variant-numeric: tabular-nums; }
@@ -494,3 +503,5 @@
   .lc .lc-active, .lc .lc-filters, .lc .lc-goal { flex-basis: 100%; }
   .lc .lc-filters:not(.open) ~ .lc-goal { display: none; }
 }
+
+@media (pointer: coarse) { .lg-act-btn { min-height: 40px; } }
