@@ -150,7 +150,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
 
   return (
     <>
-      {data && <AreaHead area={sel} areas={areas} city={city} onPick={setPicked} onClose={() => setPicked(null)} />}
+      {data && <AreaHead area={sel} areas={areas} city={city} onPick={setPicked} />}
       <div className="a-main">
         <div className="a-profile-col">
           {!data ? <div className="loading">Loading areas…</div> : sel ? <AreaProfile area={sel} data={data} city={city} P={P}
@@ -297,8 +297,8 @@ function usePositions(areas: Area[]) {
   }, [areas])
 }
 
-/** The open area's name as a picker of the city's areas, where it is, and its watch and close buttons. */
-function AreaHead({ area, areas, city, onPick, onClose }: { area: Area | null; areas: Area[]; city: City; onPick: (key: string) => void; onClose: () => void }) {
+/** The open area's name as a picker of the city's areas, where it is, and its watch button. */
+function AreaHead({ area, areas, city, onPick }: { area: Area | null; areas: Area[]; city: City; onPick: (key: string) => void }) {
   const [watchlist, toggleWatch] = useWatchlist(city.id)
   const zips = area ? zipsBeside(area.name, area.zips) : []
   return (
@@ -308,7 +308,7 @@ function AreaHead({ area, areas, city, onPick, onClose }: { area: Area | null; a
         {area && <p>{[area.group, zips.length > 0 && `ZIP ${zips.join(', ')}`, `${area.topTypeShare}% ${area.topType.toLowerCase()} homes`].filter(Boolean).join(', ')}</p>}
         {area?.nameParts?.length ? <p className="a-parts">Where its homes are: {area.nameParts.map(([n, v]) => `${n} ${v}%`).join(', ')}</p> : null}
       </div>
-      {area && <div className="a-head-actions"><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /><button className="ghost small" onClick={onClose}>Close</button></div>}
+      {area && <div className="a-head-actions"><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /></div>}
     </header>
   )
 }

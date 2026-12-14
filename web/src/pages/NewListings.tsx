@@ -3,7 +3,6 @@ import '../styles/listing-cards.css'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Areas, City, useData } from '../lib/data'
-import { useStageTop } from '../lib/hooks'
 import { Fifth, FIFTH_MIN_POOL, FIFTH_WORDS } from '../lib/grades'
 import { ListingGoal, useListingFifths } from '../components/ListingGoal'
 import { Fifths } from '../components/Fifths'
@@ -70,7 +69,18 @@ export default function NewListings({ city }: { city: City }) {
   const [drawer, setDrawer] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const splitRef = useRef<HTMLDivElement>(null)
-  useStageTop(splitRef, data != null)   // the map's height: no taller than the room under the page head (listing-cards.css)
+  // the map's height runs from its row's top on screen to the screen's foot (listing-cards.css --lc-above): kept in the
+  // scroll handler itself, not a frame later, so the map's foot never lifts off the screen's
+  useEffect(() => {
+    const el = splitRef.current
+    if (!el) return
+    const set = () => el.style.setProperty('--lc-above', `${Math.max(0, Math.round(el.getBoundingClientRect().top))}px`)
+    set()
+    window.addEventListener('scroll', set, { passive: true })
+    const ro = new ResizeObserver(set)
+    ro.observe(document.body)   // anything above the row growing or shrinking moves it
+    return () => { window.removeEventListener('scroll', set); ro.disconnect() }
+  }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [watchlist] = useWatchlist(city.id)
   const areaKeys = useMemo(() => areasFromParam(f.areas), [f.areas])
   const setAreas = (keys: string[]) => set({ areas: areasParam(keys) })
