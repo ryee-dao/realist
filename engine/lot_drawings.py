@@ -4,18 +4,21 @@
     python3 -m engine.lot_drawings --city philadelphia --max-new 600     a backfill, one request a second
     python3 -m engine.lot_drawings --coverage                            the counts table; no page file written
 
-For each card in <city>/listing-cards.json that has a position, the city's public parcel outlines within RADIUS_M of
-the point are fetched once, the home's parcel is the one containing the point (else the nearest within HOME_NEAR_M),
-and a small drawing is kept: two SVG path strings ("home", "near") in a BOX of integer units, north up, the listing
-point at the centre, RADIUS_M to half the box's shorter side. Outlines are clipped to the box and simplified
-(Douglas-Peucker), slivers under 2 units dropped, and the tolerance raised until both strings together are at most
-MAX_BYTES; where straightening alone cannot get there (dense row houses, condo lots), the neighbours furthest from the
-home go first. Condos share their building's lot.
+For each card in <city>/listing-cards.json that has a position, the city's public parcel outlines within FETCH_M of
+the point (the widest frame's corners) are fetched once, the home's parcel is the one containing the point (else the
+nearest within HOME_NEAR_M), and a small drawing is kept: two SVG path strings ("home", "near") in a BOX of integer
+units, north up, the listing point at the centre. The scale is chosen per listing: the first of HALF_HEIGHTS (metres
+to the box's top edge, RADIUS_M widest) whose outlines, clipped to the box and simplified (Douglas-Peucker, slivers
+under 2 units dropped, the tolerance raised up to MAX_TOLERANCE), fit MAX_BYTES; so every frame is full edge to edge.
+Only where the closest scale still does not fit (dense row houses) are the neighbours furthest from the middle left
+out. Condos share their building's lot.
 
-Each drawing (or "no parcel here") is cached in <store>/listing-lots/<city>.json and never fetched again; at most
-MAX_NEW new ones a city a run, newest list date first, PAUSE_S apart. The page file holds only the cards' ids. A
-source that fails or answers with something else stops that city's fetching for the run; the file is still written
-from the cache and nothing raises.
+Each drawing (or "no parcel here", asked again after RETRY_DAYS) is cached in <store>/listing-lots/<city>.json, with
+the day it was fetched and the day its card was last seen; an entry is dropped KEEP_DAYS after its card goes (the
+cache rides on the public data branch). At most MAX_NEW new ones a city a run, newest list date first, PAUSE_S before
+each. The page file holds only the cards' ids, and leaves out the oldest list dates past FILE_MAX. A source that fails
+or answers with something else stops that city's fetching for the run (one odd outline costs only its card); the
+file is still written from the cache and nothing raises.
 
 Coverage, measured 2026-12-14 on the 40 newest listings with a position per city (one request a second):
 
@@ -27,12 +30,13 @@ Coverage, measured 2026-12-14 on the 40 newest listings with a position per city
     alameda         40 of 40       93 / 160                                                     0.6
 """
 import argparse
+import json
 import math
 import os
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import runlog
@@ -52,6 +56,12 @@ TOLERANCE = 1.0      # box units: the first simplification; raised by STEP while
 STEP = 1.5
 MAX_TOLERANCE = 6.0  # past this (0.6 px at the page's 132 by 96) straightening changes the look; far neighbours go instead
 M_PER_DEG = 111_320
+HALF_HEIGHTS = (150, 120, 95, 75, 60)   # metres from the point to the box's top edge, widest first; the first that fits
+FETCH_M = math.ceil(math.hypot(RADIUS_M * BOX[0] / BOX[1], RADIUS_M))   # the widest box's corners: 255 m
+ARCGIS_PAGES = 5
+KEEP_DAYS = 30        # a cached drawing outlives its card by this long, no more (the cache is on the public data branch)
+RETRY_DAYS = 14       # "no parcel here" is asked again after this long
+FILE_MAX = 1_400_000  # bytes: past this, the oldest listings' drawings are left out of the page file (still cached)
 
 Ring = list[tuple[float, float]]
 
@@ -129,11 +139,17 @@ class Source:
             where = f"within_circle({self.column}, {lat:.7f}, {lon:.7f}, {radius_m:.0f})" + (f" AND {self.where}" if self.where else "")
             payload = client.get_json(self.url, {"$select": self.column, "$where": where, "$limit": 5000})
         else:
-            payload = arcgis_json(client, f"{self.url}/query", {
-                "geometry": f"{lon:.7f},{lat:.7f}", "geometryType": "esriGeometryPoint", "inSR": 4326,
-                "spatialRel": "esriSpatialRelIntersects", "distance": f"{radius_m:.0f}", "units": "esriSRUnit_Meter",
-                "outFields": "OBJECTID", "returnGeometry": "true", "outSR": 4326, "geometryPrecision": 7,
-                "resultRecordCount": 2000, "f": "json"})
+            rings = []
+            for page in range(ARCGIS_PAGES):   # a condo block in Manhattan can pass one page at FETCH_M
+                payload = arcgis_json(client, f"{self.url}/query", {
+                    "geometry": f"{lon:.7f},{lat:.7f}", "geometryType": "esriGeometryPoint", "inSR": 4326,
+                    "spatialRel": "esriSpatialRelIntersects", "distance": f"{radius_m:.0f}", "units": "esriSRUnit_Meter",
+                    "outFields": "OBJECTID", "orderByFields": "OBJECTID", "returnGeometry": "true", "outSR": 4326,
+                    "geometryPrecision": 7, "resultOffset": page * 2000, "resultRecordCount": 2000, "f": "json"})
+                rings += self.parse(payload)
+                if not payload.get("exceededTransferLimit"):
+                    break
+            return _unique(rings)
         return self.parse(payload)
 
     def parse(self, payload) -> list[Ring]:
@@ -270,30 +286,44 @@ def _ring_path(ring, tol, keep):
     return "M" + " L".join(f"{x} {y}" for x, y in out) + " Z"
 
 
-def draw(rings, home, lat, lon) -> dict | None:
-    """The drawing {"home": path, "near": paths} for the parcel `home` among `rings`, or None when there is no home."""
-    if home is None:
-        return None
+def _render(flat, home, half_height):
+    """Home path and neighbour paths (nearest the middle first) at one scale, the tolerance raised up to MAX_TOLERANCE
+    while they pass MAX_BYTES."""
     w, h = BOX
-    scale = min(BOX) / 2 / RADIUS_M
-    boxed = []
-    for i, r in enumerate(_metres(rings, lat, lon)):
+    scale = h / 2 / half_height
+    home_ring, near = [], []
+    for i, r in enumerate(flat):
         c = _clip([(w / 2 + x * scale, h / 2 - y * scale) for x, y in r], w, h)
-        if c or i == home:
-            boxed.append((i == home, c))
-    home_ring = next(c for is_home, c in boxed if is_home)
-    # the neighbours nearest the home first, so that when some must go, the furthest go
-    near = sorted((c for is_home, c in boxed if not is_home and c),
-                  key=lambda c: min(math.dist(p, (w / 2, h / 2)) for p in c))
+        if i == home:
+            home_ring = c
+        elif c:
+            # how far from the middle, in shares of the box's own width and height: dropping the largest first keeps
+            # a box-shaped neighbourhood
+            near.append((min(max(abs(x - w / 2) / w, abs(y - h / 2) / h) for x, y in c), c))
+    near = [c for _, c in sorted(near, key=lambda t: t[0])]
     tol = TOLERANCE
     while True:
         home_path = _ring_path(home_ring, tol, keep=True) or ""
         paths = [p for p in (_ring_path(c, tol, keep=False) for c in near) if p]
         if len(home_path) + len(" ".join(paths)) <= MAX_BYTES or tol >= MAX_TOLERANCE:
-            break
+            return home_path, paths
         tol = min(MAX_TOLERANCE, tol * STEP)
-    room = MAX_BYTES - len(home_path)
-    used, kept = 0, []
+
+
+def draw(rings, home, lat, lon) -> dict | None:
+    """The drawing {"home": path, "near": paths} for the parcel `home` among `rings`, or None when there is no home.
+    The scale is the widest of HALF_HEIGHTS whose drawing fits MAX_BYTES, so every frame is full edge to edge; where
+    even the closest does not fit, the neighbours furthest from the middle are left out."""
+    if home is None:
+        return None
+    flat = _metres(rings, lat, lon)
+    for half_height in HALF_HEIGHTS:
+        home_path, paths = _render(flat, home, half_height)
+        if len(home_path) + len(" ".join(paths)) <= MAX_BYTES:
+            break
+    if not home_path or len(home_path) > MAX_BYTES:
+        return None
+    room, used, kept = MAX_BYTES - len(home_path), 0, []
     for p in paths:
         extra = len(p) + (1 if kept else 0)
         if used + extra > room:
@@ -327,6 +357,29 @@ def _position(card):
     return (lat, lon) if lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180 else None
 
 
+def _days_before(today, days):
+    return (date.fromisoformat(today) - timedelta(days=days)).isoformat()
+
+
+def _list_date(card):
+    return str(card.get("date") or card.get("firstSeen") or "")
+
+
+def _page_lots(city, cards, cache, log):
+    """{id: drawing} for the cards with one, the oldest list dates left out while the file would pass FILE_MAX."""
+    lots = {c["id"]: d for c in cards if c["id"] in cache for d in [_drawing(cache[c["id"]]["lot"])] if d}
+    size = len(json.dumps(lots, separators=(",", ":")))
+    left = 0
+    for c in sorted((c for c in cards if c["id"] in lots), key=_list_date):
+        if size <= FILE_MAX - 200:     # room for the file's other fields
+            break
+        size -= len(json.dumps({c["id"]: lots.pop(c["id"])}, separators=(",", ":"))) - 1
+        left += 1
+    if left:
+        log(f"{city}: {FILE} would pass {FILE_MAX:,} bytes; the {left} oldest listings are left out (still cached)")
+    return lots
+
+
 def refresh_city(root, city, store_dir="store", client=None, log=print, max_new=MAX_NEW, pause=time.sleep,
                  publish=True, today=None) -> dict | None:
     source = SOURCES.get(city)
@@ -334,42 +387,51 @@ def refresh_city(root, city, store_dir="store", client=None, log=print, max_new=
     if source is None or cards_doc is None or not isinstance(cards_doc.get("cards"), list):
         return None
     today = today or date.today().isoformat()
+    retry_before = _days_before(today, RETRY_DAYS)
     cards = [c for c in cards_doc["cards"] if isinstance(c, dict) and isinstance(c.get("id"), str)]
     path = cache_path(store_dir, city)
     cache = _cached(path)
     counts = {"cards": len(cards), "drawn": 0, "noPosition": 0, "noParcel": 0, "waiting": 0}
     fetched, failed = 0, False
-    for card in sorted(cards, key=lambda c: str(c.get("date") or c.get("firstSeen") or ""), reverse=True):
+    for card in sorted(cards, key=_list_date, reverse=True):
+        entry = cache.get(card["id"])
+        if entry is not None:
+            entry["at"] = today                     # last seen on a card
         pos = _position(card)
         if pos is None:
             counts["noPosition"] += 1
             continue
-        if card["id"] not in cache:
+        stale = entry is not None and entry["lot"] is None and str(entry.get("fetched") or "") < retry_before
+        if entry is None or stale:
             if failed or fetched >= max_new:
-                counts["waiting"] += 1
+                counts["waiting" if entry is None else "noParcel"] += 1
                 continue
-            if fetched:
-                pause(PAUSE_S)
+            pause(PAUSE_S)
             fetched += 1
             try:
                 client = client or Client(retries=3, timeout=60, log=lambda *_: None)
-                rings = source.fetch(client, pos[0], pos[1], RADIUS_M)
-                lot = draw(rings, home_parcel(rings, *pos), *pos)
+                rings = source.fetch(client, pos[0], pos[1], FETCH_M)
             except Exception as exc:   # noqa: BLE001  a source that fails only delays drawings
                 log(f"{city}: lot drawings wait for the next run ({_why(exc)})")
                 failed = True
-                counts["waiting"] += 1
+                counts["waiting" if entry is None else "noParcel"] += 1
                 continue
-            cache[card["id"]] = {"lot": lot, "at": today}
+            try:
+                lot = draw(rings, home_parcel(rings, *pos), *pos)
+            except Exception as exc:   # noqa: BLE001  one odd outline costs that card its drawing, not the run
+                log(f"{city}: one lot not drawn ({_why(exc)})")
+                lot = None
+            cache[card["id"]] = {"lot": lot, "at": today, "fetched": today}
             if fetched % 20 == 0:
                 write_json(path, {"city": city, "lots": cache})
         counts["drawn" if _drawing(cache[card["id"]]["lot"]) else "noParcel"] += 1
-    if fetched:
-        write_json(path, {"city": city, "lots": cache})
+    ids, keep_after = {c["id"] for c in cards}, _days_before(today, KEEP_DAYS)
+    cache = {k: e for k, e in cache.items() if k in ids or str(e.get("at") or "") >= keep_after}
+    write_json(path, {"city": city, "lots": cache})
     if publish:
-        lots = {c["id"]: _drawing(cache[c["id"]]["lot"]) for c in cards if c["id"] in cache}
+        lots = _page_lots(city, cards, cache, log)
         write_json(Path(root) / city / FILE, {"city": city, "asOf": today, "box": list(BOX),
-                                              "lots": {k: {"home": v["home"], "near": v["near"]} for k, v in lots.items() if v}})
+                                              "lots": {k: {"home": v["home"], "near": v["near"]} for k, v in lots.items()}})
         log(f"{city}: {FILE}, {counts['drawn']} of {counts['cards']} drawn ({counts['noPosition']} no position, "
             f"{counts['noParcel']} no parcel, {counts['waiting']} waiting)")
     return counts

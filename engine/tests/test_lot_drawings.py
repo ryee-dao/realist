@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import math
 import re
@@ -30,6 +32,25 @@ def row_houses(n=600):
         rings.append([(LON + x / kx, LAT + y / ld.M_PER_DEG)
                       for x, y in ((x0, y0), (x0 + 5, y0), (x0 + 5, y0 + 20), (x0, y0 + 20))])
     return rings
+
+
+def grid(width, depth, n, gap=0):
+    """n lots of width by depth metres in rows round the point (a street of `gap` metres between rows)."""
+    kx = ld.M_PER_DEG * math.cos(math.radians(LAT))
+    per_row = int(math.ceil(math.sqrt(n * (depth + gap) / width)))
+    rings = []
+    for i in range(n):
+        col, row = i % per_row, i // per_row
+        x0 = (col - per_row / 2) * width
+        y0 = (row - n / per_row / 2) * (depth + gap)
+        rings.append([(LON + x / kx, LAT + y / ld.M_PER_DEG)
+                      for x, y in ((x0, y0), (x0 + width, y0), (x0 + width, y0 + depth), (x0, y0 + depth))])
+    return rings
+
+
+def numbers(path):
+    nums = [int(n) for n in re.findall(r"\d+", path)]
+    return nums[0::2], nums[1::2]
 
 
 def card(i, lat=LAT, lon=LON, day=1):
@@ -132,6 +153,32 @@ class TestDraw(unittest.TestCase):
         self.assertRegex(d["home"], PATH)
         self.assertRegex(d["near"], PATH)
 
+    def test_dense_fills_the_frame(self):
+        rings = grid(12, 30, 600)
+        d = ld.draw(rings, ld.home_parcel(rings, LAT, LON), LAT, LON)
+        self.assertLessEqual(len(d["home"]) + len(d["near"]), ld.MAX_BYTES)
+        xs, ys = numbers(d["near"])
+        w, h = ld.BOX
+        self.assertTrue(min(xs) <= 0.05 * w and max(xs) >= 0.95 * w and min(ys) <= 0.05 * h and max(ys) >= 0.95 * h)
+
+    def test_sparse_keeps_the_widest_scale(self):
+        rings = grid(60, 60, 20, gap=10)
+        home = ld.home_parcel(rings, LAT, LON)
+        xs, _ = numbers(ld.draw(rings, home, LAT, LON)["home"])
+        self.assertEqual(max(xs) - min(xs), round(60 * ld.BOX[1] / 2 / 150))   # 60 m at 150 m to the top edge
+
+    def test_paths_inside_the_box(self):
+        cases = [grid(12, 30, 600), row_houses(600), grid(60, 60, 20, gap=10)]
+        for rings in cases:
+            d = ld.draw(rings, ld.home_parcel(rings, LAT, LON), LAT, LON)
+            for path in (d["home"], d["near"]):
+                xs, ys = numbers(path)
+                self.assertTrue(all(0 <= x <= ld.BOX[0] for x in xs) and all(0 <= y <= ld.BOX[1] for y in ys))
+
+    def test_empty_home_path_no_drawing(self):
+        rings = [square(0, 0, 8), square(2000, 0, 8)]     # the "home" 2 km away clips to nothing
+        self.assertIsNone(ld.draw(rings, 1, LAT, LON))
+
     def test_draw_fixtures(self):
         for city, source in ld.SOURCES.items():
             with self.subTest(city=city):
@@ -186,7 +233,8 @@ class TestRefresh(Pipeline):
                 self.assertEqual(list(self.lots()["lots"]), ["1 TEST ST 19100"])
                 failure = [line for line in self.logs if "lot drawings wait for the next run" in line]
                 self.assertEqual(len(failure), 1)
-                self.assertNotIn("carto", failure[0])        # the class and code only, never the message
+                # the class and the run log's code only, never the message
+                self.assertRegex(failure[0], r"^philadelphia: lot drawings wait for the next run \(FetchError, [\w-]+/[\w-]+\)$")
                 self.logs.clear()
 
     def test_never_refetched(self):
@@ -219,6 +267,93 @@ class TestRefresh(Pipeline):
                                     log=self.logs.append), {})
         self.assertEqual(client.calls, 0)
         self.assertFalse((self.root / "philadelphia" / ld.FILE).exists())
+
+    def run_city(self, client, today, **kw):
+        return ld.refresh_city(self.root, "philadelphia", str(self.store), client=client, log=self.logs.append,
+                               pause=lambda s: None, today=today, **kw)
+
+    def cache(self):
+        return json.loads(ld.cache_path(self.store, "philadelphia").read_text())["lots"]
+
+    def test_cache_pruned_after_30_days(self):
+        self.cards([card(1), card(2), card(3)])
+        self.run_city(FakeClient(), "2026-11-01")
+        self.cards([card(2), card(3)])
+        self.run_city(FakeClient(), "2026-11-20")               # 1 last seen 2026-11-01
+        self.cards([card(3)])
+        self.run_city(FakeClient(), "2026-12-05")               # 2 last seen 2026-11-20
+        cache = self.cache()
+        self.assertEqual(sorted(cache), ["2 TEST ST 19100", "3 TEST ST 19100"])
+        self.assertEqual(cache["3 TEST ST 19100"]["at"], "2026-12-05")
+        self.assertEqual(cache["2 TEST ST 19100"]["at"], "2026-11-20")
+
+    def test_page_file_size_cap(self):
+        self.cards([card(i, day=i) for i in range(1, 6)])
+        self.run_refresh(FakeClient())
+        one = len(json.dumps(self.lots()["lots"], separators=(",", ":"))) // 5
+        old = ld.FILE_MAX
+        ld.FILE_MAX = 200 + 3 * one + 10
+        try:
+            self.run_refresh(FakeClient())
+        finally:
+            ld.FILE_MAX = old
+        self.assertEqual(sorted(self.lots()["lots"]), [f"{i} TEST ST 19100" for i in (3, 4, 5)])
+        self.assertEqual(len(self.cache()), 5)                   # left out of the page, still cached
+        self.assertTrue(any("the 2 oldest listings are left out" in line for line in self.logs))
+
+    def test_draw_failure_costs_one_card(self):
+        self.cards([card(1, day=2), card(2, day=1)])
+        real, calls = ld.draw, []
+
+        def flaky(*args):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("odd outline")
+            return real(*args)
+        ld.draw = flaky
+        try:
+            client = FakeClient()
+            counts = self.run_refresh(client)
+        finally:
+            ld.draw = real
+        self.assertEqual(client.calls, 2)
+        self.assertEqual((counts["drawn"], counts["noParcel"]), (1, 1))
+        self.assertIsNone(self.cache()["1 TEST ST 19100"]["lot"])
+        self.assertEqual(list(self.lots()["lots"]), ["2 TEST ST 19100"])
+
+    def test_no_parcel_retried_after_14_days(self):
+        self.cards([card(1, lat=LAT + 0.01)])
+        client = FakeClient()
+        self.run_city(client, "2026-12-01")
+        self.run_city(client, "2026-12-14")
+        self.assertEqual(client.calls, 1)
+        self.run_city(client, "2026-12-16")
+        self.assertEqual(client.calls, 2)
+
+    def test_pause_before_every_fetch(self):
+        self.cards([card(1), card(2)])
+        pauses = []
+        ld.refresh(self.root, ["philadelphia"], str(self.store), client=FakeClient(), log=self.logs.append,
+                   pause=pauses.append)
+        self.assertEqual(pauses, [ld.PAUSE_S, ld.PAUSE_S])
+
+    def test_cli_exit_0_when_source_fails(self):
+        self.cards([card(1)])
+
+        class Down(ld.Source):
+            def fetch(self, client, lat, lon, radius_m):
+                raise FetchError("phl.carto.com failed after 3 attempts: HTTP 502")
+        real = ld.SOURCES["philadelphia"]
+        ld.SOURCES["philadelphia"] = Down(real.url, real.kind, table=real.table)
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                code = ld.main(["--output", str(self.root), "--store", str(self.store), "--city", "philadelphia"])
+        finally:
+            ld.SOURCES["philadelphia"] = real
+        self.assertEqual(code, 0)
+        self.assertIn("philadelphia: lot drawings wait for the next run (FetchError, server/http_5xx)", out.getvalue())
+        self.assertEqual(self.lots()["lots"], {})
 
     def test_missing_cards_file(self):
         self.assertEqual(ld.refresh(self.root, ["philadelphia", "norfolk"], str(self.store), client=FakeClient(),
