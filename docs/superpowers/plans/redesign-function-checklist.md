@@ -170,33 +170,33 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 ## 4. New listings (`pages/NewListings.tsx` and its components; address `#/<city>/listings`)
 
 ### Page chrome
-- [ ] Count badge with the number of homes after the filters, placed in the page heading row, aria label "N homes" (NewListings.tsx:198, 92)
+- [x] Count badge with the number of homes after the filters, placed in the page heading row, aria label "N homes" (NewListings.tsx:198, 92)
 - [ ] Loading and empty text: "Loading listings…", "Listings could not be loaded.", "No listings for <city> yet." (NewListings.tsx:199)
-- [ ] "No homes match." when filters leave nothing (NewListings.tsx:288)
+- [x] "No homes match." when filters leave nothing (NewListings.tsx:288)
 - [ ] The city's own time zone decides "today" for listing ages (NewListings.tsx:95-96, lib/listingFilters.ts:34)
 
 ### Control bar
-- [ ] "Filters (N)" button opens and closes the filter drawer, shows the count of active filters, `aria-expanded` (NewListings.tsx:228-229, 222)
+- [x] "Filters (N)" button opens and closes the filter drawer, shows the count of active filters, `aria-expanded` (NewListings.tsx:228-229, 222)
 - [ ] List / Map toggle (`aria-pressed`); on a phone the page opens on the list and the map is only built when Map is first chosen; where the map sits beside the list it loads at once; a phone turned landscape shows the map (NewListings.tsx:49-54, 68-79, 230-232)
-- [ ] Sort menu (label "Sort"): Newest (default), Oldest, Price: low to high, Price: high to low, and "Below range first" only where a tested price model exists (Philadelphia) (NewListings.tsx:33-35, 205, 233-234)
-- [ ] Active filters shown as removable chips with a x each (aria label "Remove <label>"): price (From / Up to / range in $k), beds "N+ beds", baths "N+ baths", area rank "Area rank S" or "X or better", condition, usual range, "My watchlist", and one chip per chosen area (NewListings.tsx:211-221, 238)
+- [x] Sort menu (label "Sort"): Newest (default), Oldest, Price: low to high, Price: high to low, and "Below range first" only where a tested price model exists (Philadelphia) (NewListings.tsx:33-35, 205, 233-234)
+- [x] Active filters shown as removable chips with a x each (aria label "Remove <label>"): price (From / Up to / range in $k), beds "N+ beds", baths "N+ baths", area rank "Area rank S" or "X or better", condition, usual range, "My watchlist", and one chip per chosen area (NewListings.tsx:211-221, 238) Task 6: Area rank chip now reads "Area rank: upper fifth or better" / "top fifth only".
 - [ ] More than 6 area chips fold to the first 5 plus "+N more", which expands them (NewListings.tsx:86-87, 219-220)
-- [ ] "Clear all" when more than one chip (keeps the sort) (NewListings.tsx:239)
-- [ ] "N hidden · show / hide" toggle for homes the visitor hid (NewListings.tsx:240)
+- [x] "Clear all" when more than one chip (keeps the sort) (NewListings.tsx:239)
+- [x] "N hidden · show / hide" toggle for homes the visitor hid (NewListings.tsx:240) Task 6: Now "N hidden, show" (comma, no middle dot).
 
 ### Filters (drawer)
-- [ ] Price: Min and Max boxes, digits only, labels "Minimum asking price" / "Maximum asking price"; homes with no price drop out once either is set (NewListings.tsx:243-248, 127)
-- [ ] Beds: Any, 1+ to 5+ (homes with no bed count drop out) (NewListings.tsx:249-250, 128)
-- [ ] Baths: Any, 1+ to 3+ (NewListings.tsx:251-252, 129)
-- [ ] Area rank: Any, "S only", "A or better", "B or better", "C or better"; shown only where Find areas ranks (tiersShown) (NewListings.tsx:253-255, 130, lib/period.ts:31)
-- [ ] Condition: Any; "Findings in photos" and "Photos not analysed" (only where photos are read); "As-is or needs work (per listing)"; "Renovated or new (per listing)" (NewListings.tsx:256-260, 131-134)
-- [ ] Usual range: Any, Inside, Below, Above; only where a tested price model exists (NewListings.tsx:261-264, 135)
-- [ ] "+ <area noun>" add menu: searchable list of areas with the number of homes listed in each, sorted by name, Enter adds the first match, Escape and an outside press close, "No match" when empty (NewListings.tsx:265-267, 300-328)
+- [x] Price: Min and Max boxes, digits only, labels "Minimum asking price" / "Maximum asking price"; homes with no price drop out once either is set (NewListings.tsx:243-248, 127)
+- [x] Beds: Any, 1+ to 5+ (homes with no bed count drop out) (NewListings.tsx:249-250, 128)
+- [x] Baths: Any, 1+ to 3+ (NewListings.tsx:251-252, 129)
+- [x] Area rank: Any, "S only", "A or better", "B or better", "C or better"; shown only where Find areas ranks (tiersShown) (NewListings.tsx:253-255, 130, lib/period.ts:31) Task 6: Now fifths: "Top fifth only", "Upper/Middle/Lower fifth or better"; hidden and not applied when fewer than FIFTH_MIN_POOL areas are ranked.
+- [x] Condition: Any; "Findings in photos" and "Photos not analysed" (only where photos are read); "As-is or needs work (per listing)"; "Renovated or new (per listing)" (NewListings.tsx:256-260, 131-134)
+- [x] Usual range: Any, Inside, Below, Above; only where a tested price model exists (NewListings.tsx:261-264, 135)
+- [x] "+ <area noun>" add menu: searchable list of areas with the number of homes listed in each, sorted by name, Enter adds the first match, Escape and an outside press close, "No match" when empty (NewListings.tsx:265-267, 300-328)
 - [ ] "★ My watchlist (N)" toggle, shown when areas are starred or the toggle is on (NewListings.tsx:268-269, 115-119)
 - [ ] Any filter change returns to page 1 (NewListings.tsx:93)
 
 ### Area-rank goal (the goal line inside the controls)
-- [ ] "Areas ranked for <goal>" line with "?" popover "About area ranks", "Change / Done" button, then goal buttons and weight sliders (same as Find areas, without must-haves) (components/ListingGoal.tsx:45-57)
+- [x] "Areas ranked for <goal>" line with "?" popover "About area ranks", "Change / Done" button, then goal buttons and weight sliders (same as Find areas, without must-haves) (components/ListingGoal.tsx:45-57)
 - [ ] The goal and weights are the Find areas choice (shared `realist-goal`) (ListingGoal.tsx:1-2, lib/useGoal.ts)
 - [ ] Shown only where Find areas ranks and areas.json has loaded (NewListings.tsx:272)
 - [ ] Each area's tier recomputed live from the goal (deferred) (ListingGoal.tsx:20-39)
@@ -204,87 +204,87 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 
 ### Map
 - [ ] Leaflet map with OpenStreetMap tiles and attribution, zoom buttons, wheel zoom only after a click (components/ListingsMap.tsx:62-67)
-- [ ] One price pin per home with a position (label "$245K", "$1.2M", "?" when no price), pin tooltip "Asking $X · <address>" (NewListings.tsx:156-160, lib/listingFilters.ts:39-40, ListingsMap.tsx:93)
+- [x] One price pin per home with a position (label "$245K", "$1.2M", "?" when no price), pin tooltip "Asking $X · <address>" (NewListings.tsx:156-160, lib/listingFilters.ts:39-40, ListingsMap.tsx:93)
 - [ ] Pin style by days on market: under 30 days, 30 to 90, 90 plus (solid, light, hatched outline, not colour alone) (NewListings.tsx:56, ListingsMap.tsx:30)
 - [ ] Pins of the current page labelled first; other pages' pins faded and small; labels that would overlap shrink to dots; the active pin sits on top (NewListings.tsx:161, ListingsMap.tsx:39-58)
-- [ ] Hover a pin highlights its card; hover a card highlights its pin; click a pin selects the card (moves to its page, scrolls it into view) and opens the panel (NewListings.tsx:169-176, 278, ListingsMap.tsx:94-96, 112)
+- [x] Hover a pin highlights its card; hover a card highlights its pin; click a pin selects the card (moves to its page, scrolls it into view) and opens the panel (NewListings.tsx:169-176, 278, ListingsMap.tsx:94-96, 112) Task 6: Hovering a row marks its pin (now survey-flag pink); the row gets a pink edge.
 - [ ] Map fits all pins on first show and again when the area filter or watchlist toggle changes (NewListings.tsx:279, ListingsMap.tsx:38, 104-107)
 - [ ] Map re-measures and re-fits when shown after being hidden (phone Map toggle) (ListingsMap.tsx:116-126)
 - [ ] A picked card pans its pin into view without changing zoom (ListingsMap.tsx:128-132)
-- [ ] Legend "Pin style by days on market": "< 30 days", "30-90", "90+", "other pages" (NewListings.tsx:281-284)
+- [x] Legend "Pin style by days on market": "< 30 days", "30-90", "90+", "other pages" (NewListings.tsx:281-284)
 
 ### Card list
-- [ ] 10 cards per page (NewListings.tsx:22, 152-154)
-- [ ] Pager: Prev, first, previous, current, next, last with "…" gaps, Next; scrolls to the list top on change; current page marked `aria-current` (NewListings.tsx:165-168, 330-340)
-- [ ] Card click (outside links and buttons) opens the panel (NewListings.tsx:366)
-- [ ] Price "Asking $X" or "not given" (NewListings.tsx:370)
-- [ ] "Last sold" badge: last recorded sale price and month; or a non-sale transfer named as the record names it (sheriff's sale, multi-property sale, quit-claim, executor's deed, partial-interest deed, non-home parcel, non-market) with a popover; or why there is none (none on record, address not matched, unit not matched, co-op none since 2016, no public price, records unclear, not checked yet) with a popover; per-city wording for Philadelphia, New York City, Chicago, Alameda, Norfolk (components/LastSold.tsx:16-74, NewListings.tsx:371)
-- [ ] "Last seen <date>" when the home has not been seen for over 14 days (NewListings.tsx:23, 353, 373)
-- [ ] Address button opens the panel; "Address not given" fallback (NewListings.tsx:374)
-- [ ] External arrow link to the publisher's listing, new tab, title "Open on <source>" (NewListings.tsx:375). Note for later tasks: the Global Constraints say the listings pages do not name source sites; this link and the "<source> ↗" links below name them today
-- [ ] Area line: tier square (popover naming the goal) or N/A square (popover with reason), then a link to `#/<city>/areas?area=<key>` titled "<noun>: <name>. Detailed view"; shown under the address on a phone and right-aligned on wider screens (NewListings.tsx:358-363, 376, 381)
-- [ ] Facts line "2 bd · 1 ba · 1,114 sq ft · Single family", with the city record's value where it differs: a "City record: ..." chip with differing figures bold, half-bath note and "Not in the city record" popovers (components/listingParts.tsx:200-255, NewListings.tsx:377)
-- [ ] `?diff=inline|line|chip` (in the query or after the hash) overrides how record differences are drawn; default chip (listingParts.tsx:225-236). Developer display switch, may be removed with its modes
-- [ ] `?tint=single|redgreen` (in the query or after the hash, read once at load) overrides the estimate chip tint mode: "single" is one amber tone with an up or down arrow, "redgreen" is red above the range and green below. Developer display switch, may be removed with its modes (components/listingParts.tsx:98-104)
+- [x] 10 cards per page (NewListings.tsx:22, 152-154) Task 6: Now 10 ledger rows per page.
+- [x] Pager: Prev, first, previous, current, next, last with "…" gaps, Next; scrolls to the list top on change; current page marked `aria-current` (NewListings.tsx:165-168, 330-340)
+- [x] Card click (outside links and buttons) opens the panel (NewListings.tsx:366) Task 6: Row click outside links, buttons and the opened summary opens the panel.
+- [x] Price "Asking $X" or "not given" (NewListings.tsx:370) Task 6: The column heading says Asking; on a narrow list the row shows "Asking $X".
+- [x] "Last sold" badge: last recorded sale price and month; or a non-sale transfer named as the record names it (sheriff's sale, multi-property sale, quit-claim, executor's deed, partial-interest deed, non-home parcel, non-market) with a popover; or why there is none (none on record, address not matched, unit not matched, co-op none since 2016, no public price, records unclear, not checked yet) with a popover; per-city wording for Philadelphia, New York City, Chicago, Alameda, Norfolk (components/LastSold.tsx:16-74, NewListings.tsx:371)
+- [x] "Last seen <date>" when the home has not been seen for over 14 days (NewListings.tsx:23, 353, 373)
+- [x] Address button opens the panel; "Address not given" fallback (NewListings.tsx:374)
+- [x] External arrow link to the publisher's listing, new tab, title "Open on <source>" (NewListings.tsx:375). Note for later tasks: the Global Constraints say the listings pages do not name source sites; this link and the "<source> ↗" links below name them today Task 6: Replaced: no arrow and no publisher name; the links read "Open listing" / "Second listing", in the opened summary, or in the row itself when the home has nothing to open.
+- [x] Area line: tier square (popover naming the goal) or N/A square (popover with reason), then a link to `#/<city>/areas?area=<key>` titled "<noun>: <name>. Detailed view"; shown under the address on a phone and right-aligned on wider screens (NewListings.tsx:358-363, 376, 381) Task 6: Now its own column: area name link (no arrow), fifths pips with the goal in the tip, or N/A; the goal named once in the column heading "Area, match for <goal>".
+- [x] Facts line "2 bd · 1 ba · 1,114 sq ft · Single family", with the city record's value where it differs: a "City record: ..." chip with differing figures bold, half-bath note and "Not in the city record" popovers (components/listingParts.tsx:200-255, NewListings.tsx:377) Task 6: Facts now comma-separated ("3 bd, 3 ba, 1,504 sq ft, Single family"); under them one city-record line: "City record: ..." with differing values bold on the pale amber mark, half baths dotted with the tip, missing fields "beds and baths not recorded"; "Matches the city record"; or "Not checked against the city record" (no estimate).
+- [x] `?diff=inline|line|chip` (in the query or after the hash) overrides how record differences are drawn; default chip (listingParts.tsx:225-236). Developer display switch, may be removed with its modes Task 6: Removed with its modes (one city-record line now).
+- [x] `?tint=single|redgreen` (in the query or after the hash, read once at load) overrides the estimate chip tint mode: "single" is one amber tone with an up or down arrow, "redgreen" is red above the range and green below. Developer display switch, may be removed with its modes (components/listingParts.tsx:98-104) Task 6: Kept (the chip code is still in use); ?tint=redgreen checked.
 - [ ] Estimate chip (right side) with popover breakdown: estimate and range, rough-estimate note, "Based on the city record", gap "Asking N% over/under the estimate", photo-adjusted figure, "Typical home" base and the parts that move it (area, size, etc., at least 3%, top 5), condo basis (city value and recent condo sales adjustment) (NewListings.tsx:429-437, listingParts.tsx:341-380)
-- [ ] Chip is plain inside the usual range, tinted with an up or down marker outside it, hollow when rough; screen-reader label states estimate, roughness and position (listingParts.tsx:93-137)
+- [x] Chip is plain inside the usual range, tinted with an up or down marker outside it, hollow when rough; screen-reader label states estimate, roughness and position (listingParts.tsx:93-137)
 - [ ] Chip tint strength has three steps by how far asking sits beyond the range edge: up to 10% of the estimate, 10 to 25%, over 25% (listingParts.tsx:105-114, 133)
-- [ ] "No estimate" chip with the reason in a popover, only where the place has estimates (priced) (NewListings.tsx:203, 380, 431-433)
-- [ ] Range bar: the usual range as a band, asking price as a marker, ends labelled, label "8 in 10 similar homes sold between X and Y" (NewListings.tsx:385, listingParts.tsx:169-191)
+- [x] "No estimate" chip with the reason in a popover, only where the place has estimates (priced) (NewListings.tsx:203, 380, 431-433)
+- [x] Range bar: the usual range as a band, asking price as a marker, ends labelled, label "8 in 10 similar homes sold between X and Y" (NewListings.tsx:385, listingParts.tsx:169-191) Task 6: The marker now takes the asking-against-estimate colour (under, inside, over, more than 30% over), with "under/inside/over the likely range" and a dot beside the chip.
 - [ ] Condo basis line "City's assessed value, adjusted to recent condo sales" (NewListings.tsx:386)
-- [ ] "Listed N days ago / today / yesterday / N months ago", hover shows the date; "List date not given" (NewListings.tsx:382, lib/listingFilters.ts:38)
-- [ ] "Listing summary" block: summary text (hover shows full text), or the reason there is none: No listing description, No summary: description too short, The AI reader found no facts..., Not summarised yet, No summary after 30 days, No summary: removed on request, each with its popover where one exists (NewListings.tsx:387-389, 405-408, lib/reasons.ts:11-36)
-- [ ] "Photo findings" block (only where photos are read): count "N findings in photos" or "No findings in photos" with the method as hover title; purple mark where a photo shows an inconsistency; up to 5 crop thumbnails (clear findings only) linking to the listing, with "+N" for more; or the reason there are none: No photos to read, Too few photos to read, No photo findings after 30 days, Photos can't be read: site rules unclear, Photo analysis not run yet (NewListings.tsx:390-391, 410-426, lib/reasons.ts:23-42, lib/findings.ts)
-- [ ] Footer of the card: source link(s) "<source> ↗" to each publisher listing; "Hide / Unhide" button (NewListings.tsx:392-395)
-- [ ] Hidden homes stay out of the list unless "show" is chosen, then they appear dimmed (NewListings.tsx:125, 364)
-- [ ] Cards carry `data-id`, `on` class for hover or picked (NewListings.tsx:364)
-- [ ] Crop thumbnails on a card have the title "<label>. Crop of a <credit> photo; opens the listing."; the "+N" link has "More crops of <credit> photos; opens the listing."; the external arrow has aria label "Open the publisher's listing" (NewListings.tsx:375, 421-423)
-- [ ] The "Filters (N)" count counts the areas filter as one however many areas are chosen, and the watchlist toggle as one (NewListings.tsx:222)
+- [x] "Listed N days ago / today / yesterday / N months ago", hover shows the date; "List date not given" (NewListings.tsx:382, lib/listingFilters.ts:38)
+- [x] "Listing summary" block: summary text (hover shows full text), or the reason there is none: No listing description, No summary: description too short, The AI reader found no facts..., Not summarised yet, No summary after 30 days, No summary: removed on request, each with its popover where one exists (NewListings.tsx:387-389, 405-408, lib/reasons.ts:11-36) Task 6: Now inside the "Summary" disclosure under the row (full text, no clamp); a home with no summary and nothing else to open has no Summary button and shows the reason in the panel Overview.
+- [x] "Photo findings" block (only where photos are read): count "N findings in photos" or "No findings in photos" with the method as hover title; purple mark where a photo shows an inconsistency; up to 5 crop thumbnails (clear findings only) linking to the listing, with "+N" for more; or the reason there are none: No photos to read, Too few photos to read, No photo findings after 30 days, Photos can't be read: site rules unclear, Photo analysis not run yet (NewListings.tsx:390-391, 410-426, lib/reasons.ts:23-42, lib/findings.ts) Task 6: Now inside the "Summary" disclosure.
+- [x] Footer of the card: source link(s) "<source> ↗" to each publisher listing; "Hide / Unhide" button (NewListings.tsx:392-395) Task 6: Replaced by "Open listing" / "Second listing" links and Hide / Unhide in the row's last column.
+- [x] Hidden homes stay out of the list unless "show" is chosen, then they appear dimmed (NewListings.tsx:125, 364)
+- [x] Cards carry `data-id`, `on` class for hover or picked (NewListings.tsx:364) Task 6: Rows carry data-id and "on".
+- [x] Crop thumbnails on a card have the title "<label>. Crop of a <credit> photo; opens the listing."; the "+N" link has "More crops of <credit> photos; opens the listing."; the external arrow has aria label "Open the publisher's listing" (NewListings.tsx:375, 421-423) Task 6: Titles now "<label>. Opens the listing." and "More crops. Opens the listing."; the arrow link is gone.
+- [x] The "Filters (N)" count counts the areas filter as one however many areas are chosen, and the watchlist toggle as one (NewListings.tsx:222)
 
 ### Detail panel (`components/ListingPanel.tsx`; `?home=<id>`)
-- [ ] Opens as a slide-in panel (full-screen sheet on phones); `?home=<id>` in the hash; opening pushes a history entry so Back closes it; Close uses history.back when it pushed (NewListings.tsx:178-189, ListingPanel.tsx:99-100)
+- [x] Opens as a slide-in panel (full-screen sheet on phones); `?home=<id>` in the hash; opening pushes a history entry so Back closes it; Close uses history.back when it pushed (NewListings.tsx:178-189, ListingPanel.tsx:99-100)
 - [ ] Back and Forward re-read the address and keep the scroll position (NewListings.tsx:190-195)
-- [ ] An address with `?home=` opens the panel straight away (NewListings.tsx:196, 293)
-- [ ] Close button "✕ Close", Escape (when no lightbox is open), click on the dim backdrop (ListingPanel.tsx:75-79, 99, 111)
-- [ ] Focus moves to Close on open and returns to the opener on close (ListingPanel.tsx:66-71)
-- [ ] Header: asking price; estimate chip with gap words ("Asking N% over the estimate") or the No estimate chip; address; area line with tier square (hover names the goal), "Tier X for <goal> · <noun>: <area>" or N/A square (ListingPanel.tsx:101-118)
-- [ ] Tabs Overview, Findings (with count when photos are read), Price, Area; a tab opens at its top; the panel returns to Overview for another home (ListingPanel.tsx:72-74, 119-122)
-- [ ] Footer: "View on <publisher> ↗" link, Hide / Unhide button (ListingPanel.tsx:133-136)
-- [ ] Detail data loads on first open from `<city>/listing-detail/<name>.json` (ListingPanel.tsx:58)
+- [x] An address with `?home=` opens the panel straight away (NewListings.tsx:196, 293)
+- [x] Close button "✕ Close", Escape (when no lightbox is open), click on the dim backdrop (ListingPanel.tsx:75-79, 99, 111)
+- [x] Focus moves to Close on open and returns to the opener on close (ListingPanel.tsx:66-71)
+- [x] Header: asking price; estimate chip with gap words ("Asking N% over the estimate") or the No estimate chip; address; area line with tier square (hover names the goal), "Tier X for <goal> · <noun>: <area>" or N/A square (ListingPanel.tsx:101-118) Task 6: Area line reworded to "<noun>: <area>" then the fifths (goal named in the tip).
+- [x] Tabs Overview, Findings (with count when photos are read), Price, Area; a tab opens at its top; the panel returns to Overview for another home (ListingPanel.tsx:72-74, 119-122)
+- [x] Footer: "View on <publisher> ↗" link, Hide / Unhide button (ListingPanel.tsx:133-136) Task 6: Now "Open listing" (and "Second listing") buttons, no publisher name.
+- [x] Detail data loads on first open from `<city>/listing-detail/<name>.json` (ListingPanel.tsx:58)
 
 #### Overview tab
-- [ ] Fact grid: Beds, Baths, Size, $/sq ft, Built, Type, each with "record <value>" where the city record differs (ListingPanel.tsx:147-160)
-- [ ] "Listing summary" section: "Listing says" tag chips (with popovers saying what each means), then the AI-read facts grouped Condition and updates, Sale terms, Location, Features; first 8, "Show all (N)" / "Show fewer"; credit line "Facts taken from the listing text by an automated reader..." plus the publisher link (ListingPanel.tsx:161-193, components/listingTags.tsx:11-35, 125-135)
-- [ ] Listed date, "first seen" and "last seen" dates (ListingPanel.tsx:165-169)
+- [x] Fact grid: Beds, Baths, Size, $/sq ft, Built, Type, each with "record <value>" where the city record differs (ListingPanel.tsx:147-160)
+- [x] "Listing summary" section: "Listing says" tag chips (with popovers saying what each means), then the AI-read facts grouped Condition and updates, Sale terms, Location, Features; first 8, "Show all (N)" / "Show fewer"; credit line "Facts taken from the listing text by an automated reader..." plus the publisher link (ListingPanel.tsx:161-193, components/listingTags.tsx:11-35, 125-135) Task 6: The link now reads "Open listing"; with no facts and no summary the reason line (lib/reasons.ts) shows here.
+- [x] Listed date, "first seen" and "last seen" dates (ListingPanel.tsx:165-169)
 
 #### Findings tab (photos)
 - [ ] "No photos analysed for this place." where the city has no photo reading; "Photos not analysed yet." / the reason text; "Loading…" (ListingPanel.tsx:241-248)
-- [ ] Condition chip (from the photos, "from a few photos" when thin) and "N findings in photos"; method line (ListingPanel.tsx:252-254)
+- [x] Condition chip (from the photos, "from a few photos" when thin) and "N findings in photos"; method line (ListingPanel.tsx:252-254)
 - [ ] Condition chip hover title: "From the listing photos", or "From a few of the listing photos" when thin (listingParts.tsx:83)
-- [ ] Findings grouped by room (Exterior, Yard, Utility room, Bedroom 1, Unknown bedroom, Kitchen...), rooms with most findings first, numbered rooms in order, Unknown room last; each line "Label, item" with crops (ListingPanel.tsx:199-237, 255-266)
-- [ ] Crop images with marks (box or point); click enlarges (ListingPanel.tsx:258-264)
+- [x] Findings grouped by room (Exterior, Yard, Utility room, Bedroom 1, Unknown bedroom, Kitchen...), rooms with most findings first, numbered rooms in order, Unknown room last; each line "Label, item" with crops (ListingPanel.tsx:199-237, 255-266)
+- [x] Crop images with marks (box or point); click enlarges (ListingPanel.tsx:258-264)
 - [ ] "Photo inconsistencies (N)" group with purple mark and a pair of crops "Photo A" / "Photo B" per item (ListingPanel.tsx:267-278)
-- [ ] "Show low confidence (N)" / "Hide low confidence" toggle; low-confidence lines carry a "!" mark with a tip (ListingPanel.tsx:62, 279-280)
-- [ ] "Crops of <credit> photos (tap to enlarge)" and a link "all photos on <credit> ↗" (ListingPanel.tsx:281). Note: this is the publishers' photo link the Global Constraints rule out for new work; record it here so its removal is deliberate
-- [ ] Listing's own photo label ("Listing label: ...") and "Not shown in photos: ..." line (ListingPanel.tsx:282-283)
-- [ ] Lightbox: enlarged crop sized to the screen, caption with evidence text, "N of M", credit and listing link, "Hide marks / Show marks" toggle, previous and next buttons, ArrowLeft/ArrowRight keys, swipe left or right, Escape and backdrop click and X close, focus on close (ListingPanel.tsx:360-397)
+- [x] "Show low confidence (N)" / "Hide low confidence" toggle; low-confidence lines carry a "!" mark with a tip (ListingPanel.tsx:62, 279-280)
+- [x] "Crops of <credit> photos (tap to enlarge)" and a link "all photos on <credit> ↗" (ListingPanel.tsx:281). Note: this is the publishers' photo link the Global Constraints rule out for new work; record it here so its removal is deliberate Task 6: Now "Crops from the listing's photos (tap to enlarge), Open listing": no publisher named.
+- [x] Listing's own photo label ("Listing label: ...") and "Not shown in photos: ..." line (ListingPanel.tsx:282-283)
+- [x] Lightbox: enlarged crop sized to the screen, caption with evidence text, "N of M", credit and listing link, "Hide marks / Show marks" toggle, previous and next buttons, ArrowLeft/ArrowRight keys, swipe left or right, Escape and backdrop click and X close, focus on close (ListingPanel.tsx:360-397) Task 6: Caption now ", N of M, a crop of a listing photo, enlarged. Open listing".
 - [ ] Lightbox caption carries the "!" low-confidence mark for a low-confidence finding (ListingPanel.tsx:388)
 
 #### Price tab
-- [ ] "Estimate" section with the full breakdown, range bar, "8 in 10 similar homes sold between...", and the "Worth checking" list (photo findings, not shown in photos, listing label, minus tags) for homes asking outside the usual range (ListingPanel.tsx:287-295, listingParts.tsx:151-165, 193-198)
+- [x] "Estimate" section with the full breakdown, range bar, "8 in 10 similar homes sold between...", and the "Worth checking" list (photo findings, not shown in photos, listing label, minus tags) for homes asking outside the usual range (ListingPanel.tsx:287-295, listingParts.tsx:151-165, 193-198)
 - [ ] "No estimate" with the reason; or a plain "Asking $X · $N/sq ft" line (ListingPanel.tsx:294-295)
-- [ ] "$/sq ft" section: asking against sold here (houses only) (ListingPanel.tsx:296-298)
-- [ ] "This address" section: last sold lines, transfer notes, "Before that", "City assessment $X" (ListingPanel.tsx:299-302, components/LastSold.tsx:77-92)
-- [ ] "Recently sold nearby" list: address, price, month year, sq ft, distance in m or km (ListingPanel.tsx:303-307)
+- [x] "$/sq ft" section: asking against sold here (houses only) (ListingPanel.tsx:296-298)
+- [x] "This address" section: last sold lines, transfer notes, "Before that", "City assessment $X" (ListingPanel.tsx:299-302, components/LastSold.tsx:77-92)
+- [x] "Recently sold nearby" list: address, price, month year, sq ft, distance in m or km (ListingPanel.tsx:303-307)
 
 #### Area tab
-- [ ] Area head: tier square or N/A, area name, "ZIP ..." and "Detailed View" link to `#/<city>/areas?area=<key>` (ListingPanel.tsx:345-351)
-- [ ] Rows with a mini bar comparing the area with the city: Median sold, Growth 1 yr (N/A with reason when thin), Rent / mo (with rent detail title), Gross yield (where the city has it), Violent / 1,000 and property incidents with incident counts, or "No open data" (ListingPanel.tsx:325-343, 352-356, components/MiniBar.tsx)
+- [x] Area head: tier square or N/A, area name, "ZIP ..." and "Detailed View" link to `#/<city>/areas?area=<key>` (ListingPanel.tsx:345-351)
+- [x] Rows with a mini bar comparing the area with the city: Median sold, Growth 1 yr (N/A with reason when thin), Rent / mo (with rent detail title), Gross yield (where the city has it), Violent / 1,000 and property incidents with incident counts, or "No open data" (ListingPanel.tsx:325-343, 352-356, components/MiniBar.tsx)
 - [ ] "This home is not placed in an area." when no area (ListingPanel.tsx:320)
 
 ### Saved settings and addresses
-- [ ] localStorage `realist-hidden-listings:<city>`: ids of hidden homes (NewListings.tsx:25, 90)
-- [ ] Hash query, kept in step with the filters (replaceState): `min`, `max`, `beds`, `baths`, `tier`, `cond`, `est`, `sort`, `page`, `home`, `areas` (comma-joined encoded area keys), `watch=1`; defaults left out; an old `sort=gap` reads as `below`; an invalid `est` reads as Any; `tier` is S, A, B, C or D (the redesign changes these to fifths, so an old `tier=A` link must read as Any without an error) (lib/listingFilters.ts:6-31)
+- [x] localStorage `realist-hidden-listings:<city>`: ids of hidden homes (NewListings.tsx:25, 90)
+- [x] Hash query, kept in step with the filters (replaceState): `min`, `max`, `beds`, `baths`, `tier`, `cond`, `est`, `sort`, `page`, `home`, `areas` (comma-joined encoded area keys), `watch=1`; defaults left out; an old `sort=gap` reads as `below`; an invalid `est` reads as Any; `tier` is S, A, B, C or D (the redesign changes these to fifths, so an old `tier=A` link must read as Any without an error) (lib/listingFilters.ts:6-31) Task 6: checked `tier=A` (reads as Any, dropped from the hash), `page`, `home`, `areas`, `sort`, `min`, `beds`, `tier=2`.
 - [ ] Links from Find areas: `#/<city>/listings?areas=<keys>&watch=1` (lib/areaPick.ts:21-25)
 - [ ] Filters are not rewritten while the route is another page (listingFilters.ts:25-28)
 - [ ] Shared `realist-goal`, `realist-watchlist:<city>` (see section 1)

@@ -1,18 +1,20 @@
 import '../styles/finder.css'
 import '../styles/listing-cards.css'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Areas, City, useData } from '../lib/data'
-import { Fifth, FIFTH_WORDS } from '../lib/grades'
+import { Fifth, FIFTH_MIN_POOL, FIFTH_WORDS } from '../lib/grades'
 import { ListingGoal, useListingFifths } from '../components/ListingGoal'
 import { Fifths } from '../components/Fifths'
 import { rankShown } from '../lib/period'
 import type { ListingPin } from '../components/ListingsMap'
 import ListingPanel from '../components/ListingPanel'
-import { Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, modelEstimate, money, NONE_SEEN, OddMark, PHOTO_METHOD, RangeBar, seenCount, shortDate } from '../components/listingParts'
+import { askPos, Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, ListingLinks, modelEstimate, money, NONE_SEEN, OddMark, PHOTO_METHOD, POS_WORDS, RangeBar, ReasonLine, RecordLine, seenCount, shortDate } from '../components/listingParts'
 import { clearCount, clearCrops, hasClearInconsistency, ODD_CARD } from '../lib/findings'
 import { InfoTip } from '../components/InfoTip'
 import { photoReason, Reason, summaryReason } from '../lib/reasons'
+import { headlineOf } from '../lib/headline'
+import { Lot, LotDrawing, useLots } from '../components/LotDrawing'
 import { LastSoldBadge } from '../components/LastSold'
 import { safeUrl } from '../lib/safeUrl'
 import { areasFromParam, areasParam, useWatchlist } from '../lib/areaPick'
@@ -86,6 +88,9 @@ export default function NewListings({ city }: { city: City }) {
   const rankOn = rankShown(city)
   const goalFifths = useListingFifths(city, areasDoc?.areas, areasDoc?.through, rankOn)
   const { fifths, n: rankN, fifthTip, naTip } = goalFifths
+  // the area-rank filter only where fifths mean something: five or more areas ranked (lib/grades.ts FIFTH_MIN_POOL)
+  const tierOn = rankOn && rankN >= FIFTH_MIN_POOL
+  const lots = useLots(data ? city.id : null)   // the lot drawings: fetched once the list is there
 
   const hiddenSet = useMemo(() => new Set(hidden), [hidden])
   // homes listed per area, for the "+ Neighborhood" list: one pass over the cards, not one per area on every hover
@@ -113,7 +118,7 @@ export default function NewListings({ city }: { city: City }) {
       if ((f.min || f.max) && (c.price == null || c.price < min || c.price > max)) return false
       if (f.beds && !((c.facts.beds ?? -1) >= +f.beds)) return false
       if (f.baths && !((c.facts.baths ?? -1) >= +f.baths)) return false
-      if (f.tier && rankOn) { const t = c.area && fifths.get(c.area.key); if (!t || t > fifthMax) return false }
+      if (f.tier && tierOn) { const t = c.area && fifths.get(c.area.key); if (!t || t > fifthMax) return false }
       if (f.cond === 'defects' && !clearCount(c.photo)) return false   // clear findings only (lib/findings.ts)
       if (f.cond === 'asis' && !hasSignal(c, 'as_is', 'needs_work', 'investor_special')) return false
       if (f.cond === 'renovated' && !hasSignal(c, 'renovated', 'new_construction')) return false
@@ -133,7 +138,7 @@ export default function NewListings({ city }: { city: City }) {
       },
     }[f.sort] ?? (() => 0)
     return out.sort(by)
-  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, fifths, rankOn, hiddenSet, showHidden, areaSet])
+  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, fifths, tierOn, hiddenSet, showHidden, areaSet])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PER_PAGE))
   const page = Math.min(pages, Math.max(1, +f.page || 1))
@@ -188,6 +193,9 @@ export default function NewListings({ city }: { city: City }) {
   // a place with no estimate for any home (San Francisco, Alameda County): no "No estimate" chip on every card
   const priced = tested || data.cards.some((c) => c.estimate)
   const cardProps = { city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced }
+  // the goal is named once, in the area column's heading; the fifths' tips name it again
+  const goalWords = goalFifths.label === 'Custom' ? 'your custom weights' : goalFifths.label.toLowerCase()
+  const areaHead = tierOn ? `Area, match for ${goalWords}` : 'Area'
   const sorts = tested ? [...SORTS, BELOW_SORT] : SORTS
   // the active filters as removable chips: [key, label, clear]
   const areaName = (k: string) => areasDoc?.areas.find((a) => a.key === k)?.name ?? data.cards.find((c) => c.area?.key === k)?.area?.name ?? k.split('|')[0]
@@ -198,14 +206,14 @@ export default function NewListings({ city }: { city: City }) {
     ...(f.min || f.max ? [['price', f.min && f.max ? `${k$(f.min)}–${k$(f.max)}` : f.min ? `From ${k$(f.min)}` : `Up to ${k$(f.max)}`, () => set({ min: '', max: '' })] as [string, string, () => void]] : []),
     ...(f.beds ? [['beds', `${f.beds}+ beds`, () => set({ beds: '' })] as [string, string, () => void]] : []),
     ...(f.baths ? [['baths', `${f.baths}+ baths`, () => set({ baths: '' })] as [string, string, () => void]] : []),
-    ...(f.tier && rankOn ? [['tier', `Area rank: ${FIFTH_WORDS[+f.tier as Fifth]}${f.tier === '1' ? ' only' : ' or better'}`, () => set({ tier: '' })] as [string, string, () => void]] : []),
+    ...(f.tier && tierOn ? [['tier', `Area rank: ${FIFTH_WORDS[+f.tier as Fifth]}${f.tier === '1' ? ' only' : ' or better'}`, () => set({ tier: '' })] as [string, string, () => void]] : []),
     ...(f.cond ? [['cond', COND[f.cond] ?? f.cond, () => set({ cond: '' })] as [string, string, () => void]] : []),
     ...(f.est ? [['est', EST[f.est] ?? f.est, () => set({ est: '' })] as [string, string, () => void]] : []),
     ...(watchOn ? [['watch', 'My watchlist', () => set({ watch: '' })] as [string, string, () => void]] : []),
     ...(allChips || areaKeys.length <= CHIPS_SHOWN + 1 ? areaKeys : areaKeys.slice(0, CHIPS_SHOWN)).map((k) => [`a:${k}`, areaName(k), () => setAreas(areaKeys.filter((x) => x !== k))] as [string, string, () => void]),
     ...(areaKeys.length > CHIPS_SHOWN + 1 && !allChips ? [['more', `+${areaKeys.length - CHIPS_SHOWN} more`, () => setAllChips(true)] as [string, string, () => void]] : []),
   ]
-  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k] && (k !== 'tier' || rankOn)).length + (watchOn ? 1 : 0)
+  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k] && (k !== 'tier' || tierOn)).length + (watchOn ? 1 : 0)
 
   return <div className="lc">
     {badge}
@@ -223,7 +231,7 @@ export default function NewListings({ city }: { city: City }) {
       {(chips.length > 0 || hiddenCount > 0) && <div className="lc-active">
         {chips.map(([k, label, clear]) => <button key={k} className="f-chip on lc-achip" aria-label={`Remove ${label}`} onClick={clear}>{label}<span aria-hidden="true">×</span></button>)}
         {chips.length > 1 && <button className="lc-link" onClick={() => setF({ ...DEFAULTS, sort: f.sort })}>Clear all</button>}
-        {hiddenCount > 0 && <span className="lc-small muted">{hiddenCount} hidden · <button className="lc-link" onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'hide' : 'show'}</button></span>}
+        {hiddenCount > 0 && <span className="lc-small muted">{hiddenCount} hidden, <button className="lc-link" onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'hide' : 'show'}</button></span>}
       </div>}
       <div className={`lc-filters ${drawer ? 'open' : ''}`}>
         <label className="lc-f"><span>Price</span>
@@ -236,7 +244,7 @@ export default function NewListings({ city }: { city: City }) {
           <select value={f.beds} onChange={(e) => set({ beds: e.target.value })}><option value="">Any</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
         <label className="lc-f"><span>Baths</span>
           <select value={f.baths} onChange={(e) => set({ baths: e.target.value })}><option value="">Any</option>{[1, 2, 3].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
-        {rankOn && <label className="lc-f"><span>Area rank</span>
+        {tierOn && <label className="lc-f"><span>Area rank</span>
           <select value={f.tier} onChange={(e) => set({ tier: e.target.value })}><option value="">Any</option>
             <option value="1">Top fifth only</option><option value="2">Upper fifth or better</option>
             <option value="3">Middle fifth or better</option><option value="4">Lower fifth or better</option></select></label>}
@@ -271,14 +279,17 @@ export default function NewListings({ city }: { city: City }) {
         </div>
       </div>
       <div className="lc-list" ref={listRef}>
-        {cards.map((c) => <ListingCard key={c.id} c={c} on={c.id === active} onHover={setHover} {...cardProps} />)}
-        {!cards.length && <p className="muted">No homes match.</p>}
+        <div className="lg-head lg-grid" aria-hidden="true"><span className="g-lot">Lot</span><span className="g-ask">Asking</span>
+          <span className="g-home">Home</span><span className="g-area">{areaHead}</span>
+          <span className="g-est">{priced ? 'Asking against estimate' : 'Listed'}</span></div>
+        {cards.map((c) => <LedgerRow key={c.id} c={c} lot={lots?.lots[c.id]} on={c.id === active} onHover={setHover} {...cardProps} />)}
+        {!cards.length && <p className="muted lg-empty">No homes match.</p>}
         {pages > 1 && <Pager page={page} pages={pages} go={goPage} />}
       </div>
     </div>
 
     {openCard && <ListingPanel c={openCard} city={city} area={areasDoc?.areas.find((a) => a.key === openCard.area?.key) ?? null}
-      areas={areasDoc?.areas ?? []} fifth={openCard.area ? fifths.get(openCard.area.key) : undefined} n={rankN} fifthTip={fifthTip} rankGoal={goalFifths.label} naTip={openCard.area ? naTip(openCard.area.key) : null}
+      areas={areasDoc?.areas ?? []} fifth={openCard.area ? fifths.get(openCard.area.key) : undefined} n={rankN} fifthTip={fifthTip} naTip={openCard.area ? naTip(openCard.area.key) : null}
       cityGrowth={data.cityFigures?.growth1 ?? null} photoCity={data.photoTagging} priced={priced} hidden={hiddenSet.has(openCard.id)}
       daysSince={daysSince} onHide={() => toggleHide(openCard.id)} onClose={closeHome} />}
   </div>
@@ -326,99 +337,100 @@ function Pager({ page, pages, go }: { page: number; pages: number; go: (p: numbe
   </nav>
 }
 
-// ---- one card ----
-interface CardProps {
+// ---- one row of the ledger ----
+interface RowProps {
   onOpen: (id: string) => void
-  c: Card; on: boolean; onHover: (id: string | null) => void
+  c: Card; lot: Lot | undefined; on: boolean; onHover: (id: string | null) => void
   city: City; fifths: Map<string, Fifth>; rankN: number; fifthTip: (f: Fifth) => string; naTip: (key: string) => string | null; daysSince: (d: string | null) => number
   hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean; priced: boolean
 }
 
-function ListingCard({ c, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced }: CardProps) {
+/** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
+ *  its fifth, asking against the estimate, then "Summary" (opens in place) and "Hide". A click elsewhere on the row
+ *  opens the detail panel. */
+function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced }: RowProps) {
+  const [open, setOpen] = useState(false)
+  const moreId = useId()
   const t = c.area ? fifths.get(c.area.key) : undefined
   const isHidden = hiddenSet.has(c.id)
   const stale = c.lastSeen && daysSince(c.lastSeen) > STALE_DAYS
   const e = modelEstimate(c)
-  // the fifth and neighbourhood: right-aligned under the estimate; on a phone, under the address (.lk-area-l). The
-  // fifth (or N/A where the area is not ranked) is a tip beside the link, never inside it
+  const pos = e ? askPos(e) : null
+  // the fifth (or N/A where the area is not ranked) is a tip beside the link, never inside it
   const na = c.area && !t ? naTip(c.area.key) : null
-  const square = t ? <Fifths fifth={t} n={rankN} tip={fifthTip(t)} />
-    : na ? <InfoTip tip={na} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip> : null
-  const areaLink = (cls: string) => c.area && <span className={`lk-area ${cls}`}>
-    {square}
-    <a href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`} title={`${city.areaNoun}: ${c.area.name}. Detailed view`}>
-      <span className="lk-area-name">{c.area.name}</span><i aria-hidden="true">›</i></a></span>
-  return <article className={`lc-card ${on ? 'on' : ''} ${isHidden ? 'is-hidden' : ''}`} data-id={c.id}
+  // what opens under the row: the summary, photo findings, the condo basis and the links. With none of the first
+  // three there is nothing to open, and the links sit in the row itself
+  const more = !!c.summary || photoCity || e?.kind === 'condo'
+  return <article className={`lg-row ${on ? 'on' : ''} ${isHidden ? 'is-hidden' : ''}`} data-id={c.id}
     onMouseEnter={() => onHover(c.id)} onMouseLeave={() => onHover(null)}
-    onClick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, input, select, .info-trig')) onOpen(c.id) }}>
-    <div className="lc-top">
-      <div className="lc-top-l">
-        <div className="lc-price-row">
-          <div className="lc-price"><small>Asking</small> {c.price ? money(c.price) : 'not given'}</div>
-          <LastSoldBadge c={c} cityId={city.id} />
-        </div>
+    onClick={(ev) => { if (!(ev.target as HTMLElement).closest('a, button, input, select, .info-trig, .lg-more')) onOpen(c.id) }}>
+    <div className="lg-grid">
+      <div className="g-lot"><LotDrawing lot={lot} /></div>
+      <div className="g-ask">
+        <div className="lg-price"><span className="lg-k">Asking </span>{c.price ? money(c.price) : <span className="lg-none">not given</span>}</div>
+        <LastSoldBadge c={c} cityId={city.id} />
         {stale && <div className="muted lc-small">Last seen {shortDate(c.lastSeen!)}</div>}
-        <div className="lc-addr"><button className="lc-open" onClick={() => onOpen(c.id)}>{c.address ?? 'Address not given'}</button>
-          <a className="lc-ext" href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer" title={`Open on ${c.links[0]?.source ?? 'the publisher'}`} aria-label="Open the publisher's listing">↗</a></div>
-        {areaLink('lk-area-l')}
-        <FactsLine c={c} />
       </div>
-      <div className="lk-right">
-        {(priced || e) && <Headline c={c} />}
-        {areaLink('lk-area-r')}
+      <div className="g-home">
+        <h2 className="lg-headline">{headlineOf(c)}</h2>
+        <button className="lc-open" onClick={() => onOpen(c.id)}>{c.address ?? 'Address not given'}</button>
+        <FactsLine c={c} />
+        <RecordLine c={c} />
+      </div>
+      <div className="g-area">{c.area && <>
+        <a href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`} title={`${city.areaNoun}: ${c.area.name}. Detailed view`}>{c.area.name}</a>
+        {t ? <Fifths fifth={t} n={rankN} tip={fifthTip(t)} />
+          : na ? <InfoTip tip={na} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip> : null}
+      </>}</div>
+      <div className="g-est">
+        {e && <RangeBar e={e} price={c.price!} />}
+        {(priced || e) && <div className="lg-est-line"><EstimateHead c={c} />
+          {e?.low && e.high && e.position && <span className={`lg-pos pos-${pos}`}><i aria-hidden="true" />{POS_WORDS[e.position]}</span>}</div>}
         <span className="muted lc-small lc-listed" title={c.date ? `Listed ${shortDate(c.date)}` : undefined}>{c.date ? `Listed ${listedAgo(daysSince(c.date))}` : 'List date not given'}</span>
       </div>
+      <div className="g-act">
+        {more ? <button type="button" className="lg-more-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
+          Summary<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>
+          : <ListingLinks c={c} className="lg-links" />}
+        <button className="lc-link lg-hide" onClick={() => toggleHide(c.id)}>{isHidden ? 'Unhide' : 'Hide'}</button>
+      </div>
     </div>
-    {e && <RangeBar e={e} price={c.price!} />}
-    {e?.kind === 'condo' && <div className="muted lc-small">{CONDO_BASIS}</div>}
-    {c.summary ? <div className="lc-summary look-a"><span className="lc-summary-k">Listing summary</span>
-      <p title={c.summary}>{c.summary}</p></div>
-      : <SummaryReason r={summaryReason(c.summaryNone)} />}
-    {photoCity && <div className={`lc-summary look-a ${c.photo && clearCount(c.photo) ? '' : 'none'}`}><span className="lc-summary-k">Photo findings</span>
-      {c.photo ? <Photos c={c} /> : <ReasonLine r={photoReason(c.photoNone)} />}</div>}
-    <div className="lc-foot">
-      <span className="lc-small">{c.links.map((l, i) => <span key={l.url}>{i ? ' · ' : ''}<a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer">{l.source ?? 'Listing'} ↗</a></span>)}</span>
-      <button className="lc-link" onClick={() => toggleHide(c.id)}>{isHidden ? 'Unhide' : 'Hide'}</button>
-    </div>
+    {more && <div className="lg-more" id={moreId} hidden={!open}>
+      {c.summary ? <div className="lc-summary"><span className="lc-summary-k">Listing summary</span><p>{c.summary}</p></div>
+        : <SummaryReason r={summaryReason(c.summaryNone)} />}
+      {photoCity && <div className={`lc-summary ${c.photo && clearCount(c.photo) ? '' : 'none'}`}><span className="lc-summary-k">Photo findings</span>
+        {c.photo ? <Photos c={c} /> : <ReasonLine r={photoReason(c.photoNone)} />}</div>}
+      {e?.kind === 'condo' && <p className="muted lc-small">{CONDO_BASIS}</p>}
+      <ListingLinks c={c} className="lg-links" />
+    </div>}
   </article>
 }
 
-/** Why a section is empty: a muted line; a permanent reason with more to say has a dotted underline and a tip. A
- *  `result` (what the reader found) is set like a summary, not muted. */
-function ReasonLine({ r }: { r: Reason }) {
-  return <p className={`${r.result ? '' : 'muted '}lc-why${r.pending ? ' is-pending' : ''}`}>
-    {r.tip ? <InfoTip tip={r.tip} className="lc-sold-why" label={`${r.text} ${r.tip}`}>{r.text}</InfoTip> : r.text}</p>
-}
 function SummaryReason({ r }: { r: Reason }) {
-  return <div className={`lc-summary look-a${r.result ? '' : ' none'}`}><span className="lc-summary-k">Listing summary</span>
+  return <div className={`lc-summary${r.result ? '' : ' none'}`}><span className="lc-summary-k">Listing summary</span>
     <ReasonLine r={r} /></div>
 }
 
 function Photos({ c }: { c: Card }) {
   const p = c.photo!
   const href = safeUrl(p.creditUrl ?? c.url)
-  const credit = p.credit ?? c.source ?? 'the publisher'
-  // the card counts and shows clear findings only; low-confidence ones are in the panel, on request
+  // the row counts and shows clear findings only; low-confidence ones are in the panel, on request
   const n = clearCount(p)
   const crops = clearCrops(p.crops)
   return <div className="lc-photos">
     <span className={`lc-small ${n ? '' : 'muted'}`} title={PHOTO_METHOD}>{n ? seenCount(n) : NONE_SEEN}</span>
     {hasClearInconsistency(p) && <OddMark tip={ODD_CARD} />}
     {crops.length > 0 && <span className="lc-crops">
-      {crops.slice(0, 5).map((x) => <a key={x.src} href={href} target="_blank" rel="noopener noreferrer" title={`${x.label}. Crop of a ${credit} photo; opens the listing.`}>
+      {crops.slice(0, 5).map((x) => <a key={x.src} href={href} target="_blank" rel="noopener noreferrer" title={`${x.label}. Opens the listing.`}>
         <CropImage src={x.src} alt={`${x.label}, seen in a listing photo`} mark={x.mark} point={x.point} cover /></a>)}
-      {crops.length > 5 && <a className="lc-more" href={href} target="_blank" rel="noopener noreferrer" title={`More crops of ${credit} photos; opens the listing.`}>+{crops.length - 5}</a>}
+      {crops.length > 5 && <a className="lc-more" href={href} target="_blank" rel="noopener noreferrer" title="More crops. Opens the listing.">+{crops.length - 5}</a>}
     </span>}
   </div>
 }
 
-// ---- the headline number and its breakdown (an instant popover on hover, focus or tap) ----
-function Headline({ c }: { c: Card }) {
+// ---- the estimate and its breakdown (an instant popover on hover, focus or tap) ----
+function EstimateHead({ c }: { c: Card }) {
   const e = modelEstimate(c)
-  if (!e) return <div className="lc-head-num">
-    <InfoTip tip={c.noEstimate} label={c.noEstimate ? `No estimate: ${c.noEstimate}` : undefined}><span className="lc-score none"><b>No estimate</b></span></InfoTip>
-  </div>
-  return <div className="lc-head-num">
-    <InfoTip tip={<Breakdown c={c} e={e} />} tipClass="lc-est-tip" label={estimateLabel(e)}><EstChip e={e} price={c.price!} /></InfoTip>
-  </div>
+  if (!e) return <InfoTip tip={c.noEstimate} label={c.noEstimate ? `No estimate: ${c.noEstimate}` : undefined}><span className="lc-score none"><b>No estimate</b></span></InfoTip>
+  return <InfoTip tip={<Breakdown c={c} e={e} />} tipClass="lc-est-tip" label={estimateLabel(e)}><EstChip e={e} price={c.price!} /></InfoTip>
 }

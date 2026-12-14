@@ -2,10 +2,12 @@
 import { InfoTip } from './InfoTip'
 import { CSSProperties, useState } from 'react'
 import { usdCompact } from '../lib/format'
-import { dataPath } from '../lib/safeUrl'
+import { dataPath, safeUrl } from '../lib/safeUrl'
 import { clearCount, isPhotoLabelNote, ODD_MSG, photoLabelNote } from '../lib/findings'
 import { placeTip } from './bits'
 import { cardTags, DescTag, LISTING_SAYS } from './listingTags'
+import { recordLine } from '../lib/recordLine'
+import type { Reason } from '../lib/reasons'
 
 
 // ---- engine/listing_cards.py output ----
@@ -41,6 +43,8 @@ export type Card = {
   lastTransfer?: { date: string; price?: number; kind: string; before?: { date: string; price: number } }
   lastSaleNone?: string   // why there is neither: a code worded by components/LastSold.tsx
   plus: Item[]; minus: Item[]; tags?: string[]; signals?: string[]
+  /** a short written headline from the listing's checked facts (engine/listing_summary.py); absent until published */
+  headline?: string
   /** one or two sentences from the listing's checked facts (engine/listing_summary.py); absent when there is none */
   summary?: string
   /** why there is no summary / no photo findings: codes worded by lib/reasons.ts (absent in older files) */
@@ -164,6 +168,12 @@ export function checks(c: Card): Check[] {
   return out
 }
 
+/** Where the asking price sits, for the dot's colour: under the range, inside, over, or more than 30% over the estimate. */
+export type AskPos = 'under' | 'in' | 'over' | 'far'
+export const askPos = (e: Estimate): AskPos | null =>
+  !e.position ? null : e.position === 'over' && (e.vsPct ?? 0) > 30 ? 'far' : e.position
+export const POS_WORDS: Record<'in' | 'under' | 'over', string> = { in: 'inside the likely range', under: 'under the likely range', over: 'over the likely range' }
+
 /** The usual range as a bar, the asking price as a marker on it. A marker off the bar is outside the range; the
  *  marker's shape and place say so. A rough estimate's band is drawn hollow. */
 export function RangeBar({ e, price, big = false }: { e: Estimate; price: number; big?: boolean }) {
@@ -176,7 +186,7 @@ export function RangeBar({ e, price, big = false }: { e: Estimate; price: number
   const out = e.position !== 'in'
   const where = e.position === 'in' ? 'inside that range' : e.position === 'under' ? 'below that range' : 'above that range'
   const label = `Asking ${usdCompact(price)}. ${e.rough ? 'Roughly, 8' : '8'} in 10 similar ${similar(e)} sold between ${usdCompact(e.low)} and ${usdCompact(e.high)}; asking is ${where}.`
-  return <div className={`lc-range-bar${big ? ' big' : ''}${out ? ' out' : ''}${e.rough ? ' rough' : ''}`} role="img" aria-label={label}>
+  return <div className={`lc-range-bar pos-${askPos(e)}${big ? ' big' : ''}${out ? ' out' : ''}${e.rough ? ' rough' : ''}`} role="img" aria-label={label}>
     <span className="rb-ask" style={{ left: `${Math.min(92, Math.max(8, x))}%` }} aria-hidden="true">Asking</span>
     <span className="rb-track" aria-hidden="true">
       <i className="rb-band" style={{ left: `${l}%`, width: `${r - l}%` }} />
@@ -205,54 +215,40 @@ export function recordDiffers(c: Card, k: 'beds' | 'baths' | 'sqft' | 'type'): s
   const cmp = modelEstimate(c)?.compare
   return cmp?.differ.includes(k) ? recordFact(cmp.record, k) : null
 }
-/** The city record's beds, baths and floor area for the tag, so the reader sees which facts match as well as which
- *  don't: 'differ' is drawn bold; 'half' (the record's bath count is lower only because it leaves out half baths, so
- *  it is not a mismatch) is underlined with the reason on hover; 'same' is plain; 'none' (the record holds no count)
- *  is a muted dash with the reason on hover, so every tag has the same three places. */
+/** The city record's bath count is lower only because it leaves out half baths: not a mismatch. */
 const HALF_BATH = 'City records often leave out half baths'
-const NOT_RECORDED = 'Not in the city record'
-function recordAll(c: Card): [string, 'same' | 'differ' | 'half' | 'none'][] {
-  const cmp = modelEstimate(c)?.compare
-  if (!cmp) return []
-  const out: [string, 'same' | 'differ' | 'half' | 'none'][] = []
-  const r = cmp.record, l = cmp.listing
-  out.push(r.beds != null ? [`${r.beds} bd`, cmp.differ.includes('beds') ? 'differ' : 'same'] : ['– bd', 'none'])
-  out.push(r.baths != null ? [`${r.baths} ba`, cmp.differ.includes('baths') ? 'differ' : String(r.baths) === String(l.baths) ? 'same' : 'half'] : ['– ba', 'none'])
-  if (r.sqft) out.push([`${Number(r.sqft).toLocaleString('en-US')} sq ft`, cmp.differ.includes('sqft') ? 'differ' : 'same'])
-  if (cmp.differ.includes('type') && r.type) out.push([String(r.type).toLowerCase(), 'differ'])
-  return out
-}
-/** How a difference between the listing and the city record is drawn on the card. 'inline': "2 bd (record 3)";
- *  'line': the facts as listed, then one muted line "City record: 3 bd · 1,062 sq ft"; 'chip': the same as a small
- *  outlined tag under the facts. (A `diff=inline|line|chip` query, read once at load, overrides it for review.) */
-export type DiffStyle = 'inline' | 'line' | 'chip'
-export const RECORD_DIFF: DiffStyle = 'chip'
-const diffOverride = (() => {
-  try {
-    const v = new URLSearchParams(window.location.search).get('diff') ?? new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('diff')
-    return v === 'inline' || v === 'line' || v === 'chip' ? v : null
-  } catch { return null }
-})()
-const DIFF: DiffStyle = diffOverride ?? RECORD_DIFF
-/** "2 bd (record 3) · 1 ba · 1,114 sq ft · Single family" */
+/** The listing's own facts: "2 bd, 1 ba, 1,114 sq ft, Single family". */
 export function FactsLine({ c }: { c: Card }) {
   const fx = c.facts
-  const items: [string, string | null, string][] = ([
-    [fx.beds != null ? `${fx.beds} bd` : null, recordDiffers(c, 'beds'), ' bd'],
-    [fx.baths != null ? `${fx.baths} ba` : null, recordDiffers(c, 'baths'), ' ba'],
-    [fx.sqft ? `${fx.sqft.toLocaleString('en-US')} sq ft` : null, recordDiffers(c, 'sqft'), ' sq ft'],
-    [fx.homeType ?? fx.type ?? null, recordDiffers(c, 'type'), ''],
-  ] as [string | null, string | null, string][]).filter((x): x is [string, string | null, string] => x[0] != null)
-  if (!items.length) return null
-  const recs = items.filter(([, rec]) => rec).map(([, rec, unit]) => `${rec}${unit}`)
-  return <>
-    <div className="muted lc-small lc-facts">{items.map(([v, rec], i) => <span key={i}>{i ? ' · ' : ''}{v}
-      {DIFF === 'inline' && rec && <span className="lc-rec"> (record {rec})</span>}</span>)}</div>
-    {DIFF === 'line' && recs.length > 0 && <div className="lc-small lc-rec-line">City record: {recs.join(' · ')}</div>}
-    {DIFF === 'chip' && recs.length > 0 && <div className="lc-rec-chip-row"><span className="lc-rec-chip">City record: {recordAll(c).map(([v, kind], i) =>
-      <span key={i}>{i ? ' · ' : ''}{kind === 'differ' ? <b>{v}</b> : kind === 'half' ? <InfoTip tip={HALF_BATH} className="lc-rec-half">{v}</InfoTip> : kind === 'none' ? <InfoTip tip={NOT_RECORDED} className="lc-rec-none">{v}</InfoTip> : v}</span>)}</span></div>}
-  </>
+  const items = [fx.beds != null ? `${fx.beds} bd` : null, fx.baths != null ? `${fx.baths} ba` : null,
+    fx.sqft ? `${fx.sqft.toLocaleString('en-US')} sq ft` : null, fx.homeType ?? fx.type ?? null].filter(Boolean)
+  return items.length ? <div className="lc-facts">{items.join(', ')}</div> : null
 }
+/** One line under the facts on how they compare with the city record (lib/recordLine.ts): every field the record
+ *  holds, differences marked; or that all match; or that the home was not checked (no estimate, no comparison). */
+export function RecordLine({ c }: { c: Card }) {
+  const r = recordLine(c)
+  if (r.state === 'unchecked') return <div className="lc-recline muted">Not checked against the city record</div>
+  if (r.state === 'match') return <div className="lc-recline muted">Matches the city record</div>
+  return <div className="lc-recline">City record: {r.parts.map((p, i) => <span key={i}>{i ? ', ' : ''}
+    {p.kind === 'differ' ? <b className="lc-rec-differ">{p.text}</b>
+      : p.kind === 'half' ? <InfoTip tip={HALF_BATH} className="lc-rec-half">{p.text}</InfoTip>
+      : p.kind === 'none' ? <span className="muted">{p.text}</span> : <span className="lc-rec-same">{p.text}</span>}</span>)}</div>
+}
+/** The outbound links, never naming the site: "Open listing", and "Second listing" for a home listed twice. */
+const LINK_WORDS = ['Open listing', 'Second listing', 'Third listing']
+export function ListingLinks({ c, className }: { c: Card; className?: string }) {
+  return <span className={className}>{c.links.map((l, i) => <span key={l.url}>{i ? ', ' : ''}
+    <a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer">{LINK_WORDS[i] ?? `Listing ${i + 1}`}</a></span>)}</span>
+}
+
+/** Why a section is empty: a muted line; a permanent reason with more to say has a dotted underline and a tip. A
+ *  `result` (what the reader found) is set like a summary, not muted. */
+export function ReasonLine({ r }: { r: Reason }) {
+  return <p className={`${r.result ? '' : 'muted '}lc-why${r.pending ? ' is-pending' : ''}`}>
+    {r.tip ? <InfoTip tip={r.tip} className="lc-sold-why" label={`${r.text} ${r.tip}`}>{r.text}</InfoTip> : r.text}</p>
+}
+
 /** "Based on the city record: 3 bd, 1,114 sq ft": only when the listing and the record differ. */
 export function basedOn(e: Estimate): string | null {
   const cmp = e.compare

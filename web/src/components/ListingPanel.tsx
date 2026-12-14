@@ -2,15 +2,15 @@
 import '../styles/areas.css'
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, City, useData } from '../lib/data'
-import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Fifth, FIFTH_MIN_POOL, violentGraded, whyThin } from '../lib/grades'
+import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Fifth, violentGraded, whyThin } from '../lib/grades'
 import { InfoTip } from './InfoTip'
 import { Fifths } from './Fifths'
-import { photoReason } from '../lib/reasons'
+import { photoReason, summaryReason } from '../lib/reasons'
 import { LastSoldLines } from './LastSold'
 import { NAVal } from './bits'
 import { num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
-import { Breakdown, Card, ConditionChip, CropImage, EstChip, estimateLabel, gapText, LOW_MSG, Mark, modelEstimate, NONE_SEEN, Point, money, monthYear, NOT_SHOWN, OddMark, Pair, PHOTO_METHOD, recordDiffers, seenCount, shortDate, WarnMark } from './listingParts'
+import { Breakdown, Card, ConditionChip, CropImage, EstChip, estimateLabel, gapText, ListingLinks, LOW_MSG, Mark, modelEstimate, NONE_SEEN, Point, money, monthYear, NOT_SHOWN, OddMark, Pair, PHOTO_METHOD, ReasonLine, recordDiffers, seenCount, shortDate, WarnMark } from './listingParts'
 import { safeUrl } from '../lib/safeUrl'
 import { clearCount, Inconsistency, lessClearCount, listingLabel, oddHead, pairCrops, pairedOnly, shownFindings } from '../lib/findings'
 import { MiniBar, Tip } from './MiniBar'
@@ -45,9 +45,8 @@ type Crop = { src: string; caption: string; evidence: string | null; short?: str
 
 interface Props {
   c: Card; city: City; area: Area | null; areas: Area[]; fifth: Fifth | undefined
-  /** how many areas are ranked; the fifth's hover text, naming the goal it is ranked for (components/ListingGoal.tsx);
-   *  `rankGoal` its goal's name */
-  n: number; fifthTip: (f: Fifth) => string; rankGoal?: string
+  /** how many areas are ranked; the fifth's hover text, naming the goal it is ranked for (components/ListingGoal.tsx) */
+  n: number; fifthTip: (f: Fifth) => string
   /** why the area has no rank, shown in an N/A mark (components/ListingGoal.tsx naTip); none, no mark */
   naTip?: string | null
   cityGrowth: number | null; photoCity: boolean; hidden: boolean; daysSince: (d: string | null) => number
@@ -56,7 +55,7 @@ interface Props {
   onHide: () => void; onClose: () => void
 }
 
-export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip, rankGoal, naTip, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
+export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip, naTip, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
   const { data: detail } = useData<Detail>(c.detail ? `${city.id}/listing-detail/${c.detail}.json` : null)
   const [tab, setTab] = useState<Tab>('overview')
   const [zoom, setZoom] = useState<number | null>(null)
@@ -95,7 +94,6 @@ export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip,
       short: crop.caption, low: !!item.lowConfidence, mark: crop.mark ?? null }))), [rooms, odd])
   const e = modelEstimate(c)
   const gap = e ? gapText(e) : null
-  const publisher = c.links[0]?.source ?? c.source ?? 'the publisher'
   const findingCount = clearCount(c.photo)
 
   return <div className="lp-layer" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) onClose() }}>
@@ -114,9 +112,9 @@ export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip,
         </div>
         <div className="lp-addr">{c.address ?? 'Address not given'}</div>
         {c.area && <div className="lc-area">
+          <span>{city.areaNoun}: {c.area.name}</span>
           {fifth && <Fifths fifth={fifth} n={n} tip={fifthTip(fifth)} />}
           {!fifth && naTip && <InfoTip tip={naTip} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip>}
-          <span>{fifth && n >= FIFTH_MIN_POOL && rankGoal ? `for ${rankGoal.toLowerCase()}, ` : ''}{city.areaNoun}: {c.area.name}</span>
         </div>}
         <div className="lp-tabs" role="tablist">
           {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Findings (${findingCount})` : 'Findings'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
@@ -125,20 +123,19 @@ export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip,
       </header>
 
       <div className="lp-body" ref={body}>
-        {tab === 'overview' && <Overview key={c.id} c={c} detail={detail} loaded={!c.detail || detail != null} publisher={publisher} />}
-        {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} odd={odd} hasCrops={crops.length > 0} open={setZoom} publisher={publisher}
+        {tab === 'overview' && <Overview key={c.id} c={c} detail={detail} loaded={!c.detail || detail != null} />}
+        {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} odd={odd} hasCrops={crops.length > 0} open={setZoom}
           count={findingCount} lowCount={lowCount} showLow={showLow} setShowLow={setShowLow} />}
         {tab === 'price' && <Price c={c} detail={detail} priced={priced} cityId={city.id} />}
         {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} fifth={fifth} n={n} fifthTip={fifthTip} naTip={naTip} cityGrowth={cityGrowth} />}
       </div>
 
       <footer className="lp-foot">
-        <a className="lp-go" href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer">View on {publisher} ↗</a>
+        <ListingLinks c={c} className="lp-go" />
         <button className="lc-link" onClick={onHide}>{hidden ? 'Unhide' : 'Hide'}</button>
       </footer>
     </aside>
-    {zoom != null && crops[zoom] && <Lightbox crops={crops} at={zoom} go={setZoom} credit={detail?.photo?.credit ?? publisher}
-      href={safeUrl(detail?.photo?.creditUrl ?? c.url)} />}
+    {zoom != null && crops[zoom] && <Lightbox crops={crops} at={zoom} go={setZoom} href={safeUrl(detail?.photo?.creditUrl ?? c.url)} />}
   </div>
 }
 
@@ -146,7 +143,7 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   return <section className="lp-sec">{title && <h4>{title}</h4>}{children}</section>
 }
 
-function Overview({ c, detail, loaded, publisher }: { c: Card; detail: Detail | null; loaded: boolean; publisher: string }) {
+function Overview({ c, detail, loaded }: { c: Card; detail: Detail | null; loaded: boolean }) {
   const f = c.facts
   // each fact with the city record's value beside it where the two differ
   const facts: [string, string, string | null][] = ([
@@ -162,7 +159,8 @@ function Overview({ c, detail, loaded, publisher }: { c: Card; detail: Detail | 
       {rec && <small className="lc-rec">record {rec}</small>}</div>)}</div>}
     {loaded && <Section title="Listing summary">
       <TagChips tags={tags} show="meaning" label={LISTING_SAYS} />
-      <ListingFacts facts={detail?.facts ?? []} url={safeUrl(c.url)} publisher={publisher} />
+      {!c.summary && !detail?.facts?.length && <ReasonLine r={summaryReason(c.summaryNone)} />}
+      <ListingFacts facts={detail?.facts ?? []} url={safeUrl(c.url)} />
     </Section>}
     <p className="muted lc-small">
       {c.date ? `Listed ${shortDate(c.date)}` : 'List date not given'}
@@ -177,9 +175,9 @@ const SHOWN_FACTS = 8
 const FACT_GROUPS: [string, Fact['kind'][]][] = [
   ['Condition and updates', ['issue', 'update']], ['Sale terms', ['terms']], ['Location', ['location']], ['Features', ['feature']],
 ]
-function ListingFacts({ facts, url, publisher }: { facts: Fact[]; url: string | undefined; publisher: string }) {
+function ListingFacts({ facts, url }: { facts: Fact[]; url: string | undefined }) {
   const [all, setAll] = useState(false)
-  const link = <a href={url} target="_blank" rel="noopener noreferrer">View on {publisher} ↗</a>
+  const link = <a href={url} target="_blank" rel="noopener noreferrer">Open listing</a>
   if (!facts.length) return <p className="lp-credit">{link}</p>
   const shown = all ? facts : facts.slice(0, SHOWN_FACTS)
   return <>
@@ -238,7 +236,7 @@ function byRoom(findings: Finding[]): Room[] {
       lines: [...r.lines.values()].map((l) => ({ text: l.items.length ? `${l.base} — ${l.items.join(', ')}` : l.base, low: l.low, crops: l.crops })) }))
 }
 
-function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, publisher, count, lowCount, showLow, setShowLow }: { c: Card; detail: Detail | null; photoCity: boolean; rooms: Room[]; odd: Inconsistency[]; hasCrops: boolean; open: (i: number) => void; publisher: string
+function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, count, lowCount, showLow, setShowLow }: { c: Card; detail: Detail | null; photoCity: boolean; rooms: Room[]; odd: Inconsistency[]; hasCrops: boolean; open: (i: number) => void
   count: number; lowCount: number; showLow: boolean; setShowLow: (on: boolean) => void }) {
   if (!photoCity) return <p className="muted">No photos analysed for this place.</p>
   const p = detail?.photo
@@ -248,7 +246,6 @@ function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, publisher, c
       {r.tip && <p className="muted lc-small">{r.tip}</p>}</>
   }
   if (!p) return <p className="muted">Loading…</p>
-  const credit = p.credit ?? publisher
   let n = 0
   return <>
     <p className="lp-lead"><ConditionChip value={p.condition ?? c.photo.condition} coverage={p.coverage ?? c.photo.coverage} />{' '}
@@ -280,7 +277,7 @@ function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, publisher, c
     </Section>}
     {lowCount > 0 && <button className="lc-link lp-low-toggle" aria-pressed={showLow} onClick={() => setShowLow(!showLow)}>
       {showLow ? 'Hide low confidence' : `Show low confidence (${lowCount})`}</button>}
-    {hasCrops && <p className="muted lc-small">Crops of {credit} photos (tap to enlarge) · <a href={safeUrl(p.creditUrl ?? c.url)} target="_blank" rel="noopener noreferrer">all photos on {credit} ↗</a></p>}
+    {hasCrops && <p className="muted lc-small">Crops from the listing's photos (tap to enlarge), <a href={safeUrl(p.creditUrl ?? c.url)} target="_blank" rel="noopener noreferrer">Open listing</a></p>}
     {p.labelled.length > 0 && <p className="lc-small">{listingLabel(p.labelled[0])}</p>}
     {p.missing.length > 0 && <p className="lc-small muted">{NOT_SHOWN}{p.missing.join(', ')}</p>}
   </>
@@ -359,7 +356,7 @@ function AreaTab({ c, area, areas, city, fifth, n, fifthTip, naTip, cityGrowth }
   </>
 }
 
-function Lightbox({ crops, at, go, credit, href }: { crops: Crop[]; at: number; go: (i: number | null) => void; credit: string; href: string | undefined }) {
+function Lightbox({ crops, at, go, href }: { crops: Crop[]; at: number; go: (i: number | null) => void; href: string | undefined }) {
   const cur = crops[at]
   const n = crops.length
   const touch = useRef<number | null>(null)
@@ -388,7 +385,7 @@ function Lightbox({ crops, at, go, credit, href }: { crops: Crop[]; at: number; 
         style={size ? { width: size } : undefined} onSize={(w, h) => setSize(`min(${Math.min(2 * w, 640)}px, var(--lb-h) * ${(w / Math.max(1, h)).toFixed(3)})`)} />
       <figcaption>
         <b>{cur.caption}</b>{cur.low && <> <WarnMark /></>}{cur.evidence ? <span> — {cur.evidence}</span> : null}
-        <span className="muted"> · {at + 1} of {n} · crop of a {credit} photo, enlarged · <a href={href} target="_blank" rel="noopener noreferrer">listing ↗</a></span>
+        <span className="muted">, {at + 1} of {n}, a crop of a listing photo, enlarged. <a href={href} target="_blank" rel="noopener noreferrer">Open listing</a></span>
         {(cur.mark || cur.short) && <button type="button" className="lc-link lp-marks" onClick={() => setMarks(!marks)}
           aria-pressed={!marks}>{marks ? 'Hide marks' : 'Show marks'}</button>}
       </figcaption>

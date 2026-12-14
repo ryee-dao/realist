@@ -1,0 +1,20 @@
+// Run with: node src/lib/headline.test.mjs   (Node 22.18+ strips the TypeScript types in headline.ts)
+import assert from 'node:assert/strict'
+import { headlineOf, plainHeadline } from './headline.ts'
+
+// the plain headline: beds, else floor area, then the home type (homeType wins over type); "Home for sale" last
+assert.equal(plainHeadline({ facts: { beds: 3, homeType: 'Row house', sqft: 1368 } }), '3-bed row house')
+assert.equal(plainHeadline({ facts: { beds: 3 } }), '3-bed home')
+assert.equal(plainHeadline({ facts: { sqft: 1368, type: 'Single family' } }), '1,368 sq ft single family')
+assert.equal(plainHeadline({ facts: { sqft: 1368 } }), '1,368 sq ft home')
+assert.equal(plainHeadline({ facts: { homeType: 'Condo' } }), 'Condo')
+assert.equal(plainHeadline({ facts: {} }), 'Home for sale')
+assert.equal(plainHeadline({ facts: { beds: 3, type: 'Single family', homeType: 'Townhouse' } }), '3-bed townhouse')
+// no bed count is read into a zero (a lot, or a studio the listing does not call one)
+assert.equal(plainHeadline({ facts: { beds: 0, homeType: 'Condo' } }), 'Condo')
+
+// a written headline, when the engine publishes one, wins
+assert.equal(headlineOf({ headline: 'Three units, sold as-is', facts: { beds: 3 } }), 'Three units, sold as-is')
+assert.equal(headlineOf({ facts: { beds: 3 } }), '3-bed home')
+
+console.log('headline tests passed')
