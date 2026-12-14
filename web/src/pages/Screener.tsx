@@ -81,7 +81,7 @@ export default function ScreenerPage({ city, theme }: { city: City; theme: Theme
 }
 
 function Ranker({ city, theme }: { city: City; theme: Theme }) {
-  const { data } = useData<Areas>(`${city.id}/areas.json`)
+  const { data, error } = useData<Areas>(`${city.id}/areas.json`)
   const P = periods(city, data?.through ?? city.through)
   const FACTORS_HERE = factorsFor(P)
   const [must, setMust] = useState<Factor[]>(SEED.must)
@@ -149,7 +149,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   }, [pool, ew, dmust, incPool])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // the map: every area as a filled section, shaded by fifth; areas left out by the filters or must-haves are muted
-  const { data: grid } = useData<Grid>(`${city.id}/grid.json`)
+  const { data: grid, error: gridError } = useData<Grid>(`${city.id}/grid.json`)
   const { fillOf, tipOf } = useMemo(() => {
     const list = data?.areas ?? []
     const byKey = new Map(scored.map((s) => [s.area.key, s]))
@@ -190,7 +190,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const showOnlyWatch = watchOnly && watchlist.length > 0
   const listed = useMemo(() => (showOnlyWatch ? rows.filter((s) => watchlist.includes(s.area.key)) : rows), [rows, showOnlyWatch, watchlist])
 
-  if (!data) return <div className="loading">Loading areas…</div>
+  if (!data) return <div className="loading">{error ? 'The areas could not be loaded. Check your connection and reload the page.' : 'Loading areas…'}</div>
 
   const active = shown.filter((f) => ew[f.id] > 0)
   const toggleMust = (f: Factor) => setMust((m) => (m.includes(f) ? m.filter((x) => x !== f) : [...m, f]))
@@ -331,7 +331,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                 look={{ plat: true, pad: pad ?? undefined }}
                 selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
                 onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
-              : <div className="map f-map loading">Loading the map…</div>}
+              : <div className="map f-map loading">{gridError ? 'The map could not be loaded. Check your connection and reload the page.' : 'Loading the map…'}</div>}
           </div>
 
           <div className="f-sheet f-legend map-legend">

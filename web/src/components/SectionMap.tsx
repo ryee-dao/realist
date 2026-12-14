@@ -10,7 +10,7 @@ import { touchFriendly } from './MapView'
 export interface SectionFill { color: string; opacity?: number; edge?: string }
 
 /**
- * Neighbourhoods drawn as filled sections: each grid cell (grid.json) is a small square coloured by its area,
+ * Neighbourhoods drawn as filled sections: each area is the grid cells (grid.json) it holds, small squares in its colour,
  * with the selected area outlined. Used by the Crime and Find areas pages.
  * `fillOf` and `tipOf` take an index into areas.json; return null from `fillOf` to leave an area unfilled.
  * Memoise both (they are effect dependencies) and include the theme in their inputs so colours follow it.
@@ -79,33 +79,39 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     m.fitBounds(L.latLngBounds(pts), padL != null && padR != null ? { paddingTopLeft: [padL, padT], paddingBottomRight: [padR, padB], animate: false } : { padding: [8, 8], animate: false })
   }, [grid, padL, padR, padT, padB])
 
-  // The cells are built once per grid; a change of weights or theme only recolours them (one canvas redraw),
-  // rather than tearing down and rebuilding some 1,500 layers on every slider step.
-  const cells = useRef<{ rect: L.Rectangle; ai: number }[]>([])
+  // Each area is one shape made of its grid squares (one layer per area, not per square: some 100 to 300 layers rather
+  // than 1,500 to 3,500, which is most of the time a slow device spends building and fitting the map). Built once per
+  // grid; a change of weights or theme only recolours them (one canvas redraw).
+  const cells = useRef<{ rect: L.Polygon; ai: number }[]>([])
   useEffect(() => {
     const group = fill.current!
     group.clearLayers()
     const g = grid.columns
     const h = grid.cell / 2
-    const out: { rect: L.Rectangle; ai: number }[] = []
+    const squares = new Map<number, L.LatLngTuple[][][]>()
     for (let i = 0; i < g.lat.length; i++) {
       const ai = g.area[i]
       if (ai < 0) continue
-      const rect = L.rectangle([[g.lat[i] - h, g.lon[i] - h], [g.lat[i] + h, g.lon[i] + h]], { renderer: renderer.current!, stroke: false, fillOpacity: 0 })
+      const la = g.lat[i], lo = g.lon[i]
+      const ring: L.LatLngTuple[] = [[la - h, lo - h], [la + h, lo - h], [la + h, lo + h], [la - h, lo + h]]
+      const list = squares.get(ai)
+      if (list) list.push([ring]); else squares.set(ai, [[ring]])
+    }
+    const out: { rect: L.Polygon; ai: number }[] = []
+    squares.forEach((rings, ai) => {
+      const rect = L.polygon(rings, { renderer: renderer.current!, stroke: false, fillOpacity: 0 })
         .bindTooltip(() => tip.current(ai), { className: 'map-tip', sticky: true })
         .on('click', (e) => { L.DomEvent.stopPropagation(e); select.current(ai) })
         .addTo(group)
       out.push({ rect, ai })
-    }
+    })
     cells.current = out
   }, [grid])
 
   useEffect(() => {
-    const fills = new Map<number, SectionFill | null>()
     const none = cssVar('--surface-2')
     for (const { rect, ai } of cells.current) {
-      if (!fills.has(ai)) fills.set(ai, fillOf(ai))
-      const f = fills.get(ai)
+      const f = fillOf(ai)
       const fillColor = f ? f.color : none, fillOpacity = f ? f.opacity ?? 0.85 : 0
       if (rect.options.fillColor !== fillColor || rect.options.fillOpacity !== fillOpacity) rect.setStyle({ fillColor, fillOpacity })
     }

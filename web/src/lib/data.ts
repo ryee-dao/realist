@@ -215,6 +215,9 @@ function load<T>(path: string): Promise<T> {
   return cache.get(path) as Promise<T>
 }
 
+/** Start a file's download now, into the shared copy useData reads (so a page's data is not held behind its own code). */
+export function prefetch(path: string) { load(path).catch(() => {}) }
+
 export function useData<T>(path: string | null): { data: T | null; error: string | null } {
   const [state, setState] = useState<{ path: string | null; data: T | null; error: string | null }>({ path: null, data: null, error: null })
   useEffect(() => {
