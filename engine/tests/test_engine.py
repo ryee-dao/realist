@@ -720,9 +720,9 @@ class ListingsTests(unittest.TestCase):
         city = {"A": 60, "B": 10}                 # the whole city's sales in the same ZIPs
         f = analytics.listing_figures(zips, self.lookup(), city)
         self.assertEqual(f["active"], round(100 * 30 / 60 + 50 * 10 / 10))           # 50 + 50
-        self.assertEqual(f["activeYoY"], analytics.pct_change(100, 90))               # (50+50) vs (40+50)
+        self.assertAlmostEqual(f["activeYoY"], (100 / 90 - 1) * 100)                  # (50+50) vs (40+50), unrounded
         self.assertEqual(f["listPrice"], round((300000 * 30 + 100000 * 10) / 40))     # sales-weighted mean
-        self.assertEqual(f["priceCutShare"], round((0.2 * 30 + 0.4 * 10) / 40 * 100, 1))
+        self.assertAlmostEqual(f["priceCutShare"], (0.2 * 30 + 0.4 * 10) / 40 * 100)
         self.assertEqual(f["priceCutShareYoY"], round(((0.2 * 30 + 0.4 * 10) - (0.1 * 30 + 0.4 * 10)) / 40 * 100, 1))   # points
         self.assertIsNone(f["newListings"])                                           # no ZIP has it
         self.assertEqual(f["coverage"], 100)

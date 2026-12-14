@@ -5,7 +5,7 @@ import { StatBar } from '../components/StatBar'
 import AreaPicker from '../components/AreaPicker'
 import { caveatOf, type Direction } from '../lib/statBar'
 import { Area, Areas, City, Listings, useData } from '../lib/data'
-import { countChange, hasListingFigures, monthName, monthYear, newShare, pointsChange, sharePct } from '../lib/listingsCard'
+import { countChange, hasListingFigures, monthName, monthYear, pointsChange, sharePct } from '../lib/listingsCard'
 import { Theme, cssVar } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
@@ -462,7 +462,7 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
  *  share of homes for sale whose asking price was cut. Two rings for the two shares, never one pie: they overlap. */
 function ForSaleCard({ l }: { l: Listings }) {
   const month = monthName(l.month)
-  const share = newShare(l)
+  const share = l.newShare ?? null
   const cut = l.priceCutShare
   const activeNote = countChange(l.activeYoY), cutNote = pointsChange(l.priceCutShareYoY)
   return (

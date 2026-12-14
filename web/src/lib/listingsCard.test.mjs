@@ -1,6 +1,6 @@
 // Run with: node src/lib/listingsCard.test.mjs   (Node 22.18+ strips the TypeScript types in listingsCard.ts)
 import assert from 'node:assert/strict'
-import { countChange, hasListingFigures, monthName, monthYear, newShare, pointsChange, sharePct } from './listingsCard.ts'
+import { countChange, hasListingFigures, monthName, monthYear, pointsChange, sharePct } from './listingsCard.ts'
 
 assert.equal(monthName('2026-10'), 'October')
 assert.equal(monthYear('2026-01'), 'January 2026')
@@ -18,13 +18,10 @@ assert.equal(pointsChange(1), 'Up 1 point in a year')
 assert.equal(pointsChange(0.02), 'No change in a year')
 assert.equal(pointsChange(undefined), null)
 
-// newly listed as a share of those for sale: none where either is missing, none for sale, or new exceeds for sale
-assert.equal(newShare({ active: 244, newListings: 40 }), 40 / 244)
-assert.equal(newShare({ active: 2, newListings: 2 }), 1)
-assert.equal(newShare({ active: 5, newListings: 6 }), null)
-assert.equal(newShare({ active: null, newListings: 6 }), null)
-assert.equal(newShare({ active: 3, newListings: null }), null)
-assert.equal(newShare({ active: 0, newListings: 0 }), null)
+// a figure is rounded once, here, from the engine's unrounded value: a true 4.46% is "Up 4%", never 5% via 4.5
+assert.equal(countChange(4.4643), 'Up 4% in a year')
+assert.equal(sharePct(0.325), '33%')
+assert.equal(sharePct(0.3246), '32%')
 
 assert.equal(sharePct(40 / 244), '16%')
 assert.equal(sharePct(0.004), '<1%')
@@ -32,7 +29,7 @@ assert.equal(sharePct(0.996), '>99%')
 assert.equal(sharePct(1), '100%')
 assert.equal(sharePct(0), '0%')
 
-const base = { month: '2026-10', coverage: 100, activeYoY: null, newListingsYoY: null, listPrice: null, listPriceYoY: null, priceCutShareYoY: null }
+const base = { month: '2026-10', coverage: 100, activeYoY: null, newListingsYoY: null, listPrice: null, listPriceYoY: null, priceCutShareYoY: null, newShare: null }
 assert.equal(hasListingFigures(null), false)
 assert.equal(hasListingFigures({ ...base, active: null, newListings: null, priceCutShare: null }), false)
 assert.equal(hasListingFigures({ ...base, active: 3, newListings: null, priceCutShare: null }), true)
