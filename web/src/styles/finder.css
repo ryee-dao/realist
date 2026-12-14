@@ -1,13 +1,19 @@
-/* ---- Grade squares and tier tiles, shared by Find areas and Areas ---- */
+/* ---- Grade squares and fifths, shared by Find areas, Areas and New listings ---- */
 .g-sq { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; font: 700 10px/1 var(--mono); flex: none; cursor: default; vertical-align: middle; }
 .g-sq.e { background: var(--bad); color: #fff; }
 .g-sq.sm { width: 13px; height: 13px; font-size: 9px; border-radius: 3px; margin-left: 6px; opacity: 0.9; }
-.f-tier { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; font: 700 11px/1 var(--mono); flex: none; vertical-align: middle; }
-/* an area with no tier: the same square, muted, a little wider for "N/A" */
-.f-tier.na { width: auto; min-width: 20px; padding: 0 3px; box-sizing: border-box; font-size: 9px; letter-spacing: -0.02em; background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.f-tier.mid.na { width: auto; min-width: 28px; font-size: 11px; padding: 0 4px; }
-.f-tier.mid { width: 28px; height: 28px; border-radius: 6px; font-size: 14px; }
-.f-tier.big { width: 44px; height: 44px; border-radius: 8px; font-size: 22px; }
+/* an area's fifth (components/Fifths.tsx): five square pips, the filled ones in the ramp's darkest step, then the words */
+.fifths { display: inline-flex; align-items: center; gap: 8px; flex: none; vertical-align: middle; white-space: nowrap; }
+.fifths-pips { display: inline-flex; gap: 2px; }
+.fifths-pips i { display: block; width: 7px; height: 11px; box-sizing: border-box; border: 1px solid var(--seq-5); }
+.fifths-pips i.on { background: var(--seq-5); }
+.fifths-words { font: 500 13px/1 var(--font-head); color: var(--text); }
+.fifths.big { flex-direction: column; align-items: flex-start; gap: 5px; }
+.fifths.big .fifths-pips { gap: 3px; }
+.fifths.big .fifths-pips i { width: 11px; height: 17px; }
+.fifths.big .fifths-words { font-size: 15px; font-weight: 600; }
+/* an area with no rank: a small muted "N/A" in the pips' place */
+.fifths-na { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 4px; box-sizing: border-box; font: 500 10px/1 var(--mono); color: var(--muted); border: 1px solid var(--line-strong); vertical-align: middle; }
 .f-nodata { font: 500 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
 
 /* ---- Find areas ---- */
@@ -41,7 +47,7 @@
 /* map + detail */
 .f-split { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 14px; align-items: start; }
 .f-detail { display: grid; gap: 10px; scroll-margin: 16px; }
-.f-detail-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.f-detail-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; }
 .f-detail-title h2 { margin: 0; font-size: 18px; line-height: 1.2; overflow-wrap: anywhere; }
 .f-sub { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; margin-top: 2px; }
 .f-zips { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
@@ -58,10 +64,12 @@
 .f-fact-val { font: 600 13px var(--mono); text-align: right; white-space: nowrap; }
 .f-more { justify-self: start; text-decoration: none; }
 
-/* tier list summary */
-.f-tierlist .card-head { margin-bottom: 6px; }
-.f-tiers { display: grid; gap: 4px; }
-.f-tier-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; align-items: start; }
+/* every area by fifth */
+.f-fifthlist .card-head { margin-bottom: 6px; }
+.f-fifths { display: grid; gap: 6px; }
+.f-fifth-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px; align-items: start; }
+.f-fifth-row > .fifths { min-height: 28px; }
+.f-fifth-row.all { grid-template-columns: minmax(0, 1fr); }
 .f-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 28px; min-width: 0; font-size: 12px; }
 .f-chip { border: 1px solid var(--line); background: var(--surface-2); border-radius: 5px; padding: 2px 7px; font: 500 12px var(--font); color: var(--text-2); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-chip:hover { border-color: var(--line-strong); color: var(--text); }
@@ -157,7 +165,7 @@
 .f-ranked-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .f-ranked-none { flex-basis: 100%; margin: 0; font-size: 12px; }
 .f-among { font-weight: 400; font-size: 12px; color: var(--muted); }
-.f-tierlist .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.f-fifthlist .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
 /* the grade's slot: a fixed width after every graded figure, so figures line up whether it holds a letter, N/A or nothing */
 /* the grade slot is wide enough for the N/A box; letter grades sit centred in it, so columns line up either way */
 .g-slot { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 16px; flex: none; vertical-align: middle; }

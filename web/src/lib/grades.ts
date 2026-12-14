@@ -4,14 +4,17 @@ import { useMemo } from 'react'
 import type { Theme } from './hooks'
 
 export type Grade = 'A' | 'B' | 'C' | 'D' | 'E'
-export type Tier = 'S' | 'A' | 'B' | 'C' | 'D'
-export const TIERS: Tier[] = ['S', 'A', 'B', 'C', 'D']
+/** An area's rank in its ranked pool, in five equal groups: 1 the top fifth, 5 the bottom. */
+export type Fifth = 1 | 2 | 3 | 4 | 5
+export const FIFTHS: Fifth[] = [1, 2, 3, 4, 5]
+export const FIFTH_WORDS: Record<Fifth, string> = { 1: 'top fifth', 2: 'upper fifth', 3: 'middle fifth', 4: 'lower fifth', 5: 'bottom fifth' }
+/** Below this many ranked areas a fifth would not read true ("top fifth of 3"): the rank is shown alone. */
+export const FIFTH_MIN_POOL = 5
 
-/** Position on the --seq ramp (5 = strongest) for each tier and grade. */
-export const TIER_SEQ: Record<Tier, number> = { S: 5, A: 4, B: 3, C: 2, D: 1 }
+/** Position on the --seq ramp (5 = strongest) for each grade. */
 export const GRADE_SEQ: Record<Grade, number> = { A: 5, B: 4, C: 3, D: 2, E: 1 }
 
-/** Percentile below which a factor counts as weak (grade D or E). Used by "must" floors and the S-tier guard. */
+/** Percentile below which a factor counts as weak (grade D or E). Used by "must" floors and the heavyWeak note. */
 export const WEAK_BELOW = 40
 
 /**
@@ -59,28 +62,21 @@ export function activityPercentiles<T>(items: T[], key: (t: T) => string, sold: 
 export const gradeOf = (p: number | null | undefined): Grade | null =>
   p == null ? null : p >= 80 ? 'A' : p >= 60 ? 'B' : p >= 40 ? 'C' : p >= 20 ? 'D' : 'E'
 
-/**
- * Tier from a 0-based rank among n ranked items: S top 10%, A next 20%, B next 30%, C next 25%, D the rest.
- * S is never empty when there is at least one item.
- */
-export function tierOf(rank: number, n: number): Tier {
-  const ends = [0.1, 0.3, 0.6, 0.85].map((q) => Math.round(n * q))
-  ends[0] = Math.max(ends[0], Math.min(1, n))
-  for (let i = 1; i < ends.length; i++) ends[i] = Math.max(ends[i], ends[i - 1])
-  const t = ends.findIndex((e) => rank < e)
-  return TIERS[t < 0 ? 4 : t]
+/** Fifth from a 0-based rank among n ranked items: ceil((rank + 1) × 5 / n), held to 1–5. */
+export function fifthOf(rank0: number, n: number): Fifth {
+  return Math.min(5, Math.max(1, Math.ceil(((rank0 + 1) * 5) / n))) as Fifth
 }
 
 /**
- * Tiers for scores already sorted best first. Items with exactly the same score share the tier of
- * the first of them, so a tie that straddles a boundary goes to the higher tier.
+ * Fifths for scores already sorted best first. Items with exactly the same score share the fifth of
+ * the first of them, so a tie that straddles a boundary goes to the better fifth.
  */
-export function tiersForSorted(scores: number[]): Tier[] {
-  const out: Tier[] = []
+export function fifthsForSorted(scores: number[]): Fifth[] {
+  const out: Fifth[] = []
   let first = 0
   scores.forEach((s, i) => {
     if (i === 0 || s !== scores[i - 1]) first = i
-    out.push(tierOf(first, scores.length))
+    out.push(fifthOf(first, scores.length))
   })
   return out
 }
@@ -100,25 +96,20 @@ export function geoMean(parts: { p: number; w: number }[]): number {
   return den ? Math.exp(num / den) : 0
 }
 
-/** Even-weight blend for areaStandings' fixed tier (no page shows it now): geometric mean of the available percentiles. */
-export const blendOf = (pcts: number[]): number => geoMean(pcts.map((p) => ({ p, w: 1 })))
+// ---- the per-measure grades (Find areas, Areas) ----
 
-// ---- the per-measure grades (Find areas) and the fixed even-weight tier (kept for the research tests; no page shows it) ----
-
-/** The figures an area needs for its tier (a subset of lib/data.ts Area). */
-export interface TierArea extends YieldIn {
+/** The figures an area needs for its grades (a subset of lib/data.ts Area). */
+export interface GradeArea extends YieldIn {
   key: string; change5y: number | null; change5yWeight?: number | null
   medianYoY?: number | null; change1yWeight?: number | null
   sales12: number; violentRate: number | null; violentCount?: number | null; violentExpected?: number | null
   propertyRate?: number | null; propertyCount?: number | null; propertyMin?: number | null; propertyExpected?: number | null
-  listings?: { active?: number | null; newListings?: number | null } | null
 }
 /** Measures that get a grade, oriented so that A is the higher figure (fewer incidents grade higher).
  *  Property incidents per resident are graded in every city as the owner chose (analysis/property-v2, addendum 2):
- *  they are counted where they happen, so busy shopping and business districts read high. The 1-year change and
- *  property incidents are graded and weightable in Find areas, never part of the tier. */
+ *  they are counted where they happen, so busy shopping and business districts read high. */
 export type Graded = 'change5y' | 'change1y' | 'sales12' | 'yield' | 'violentRate' | 'propertyRate'
-export const GRADED: { id: Graded; label: string; value: (a: TierArea) => number | null }[] = [
+export const GRADED: { id: Graded; label: string; value: (a: GradeArea) => number | null }[] = [
   { id: 'change5y', label: '5-yr change', value: (a) => a.change5y },
   { id: 'change1y', label: '1-yr change', value: (a) => a.medianYoY ?? null },
   { id: 'sales12', label: 'Homes sold', value: (a) => a.sales12 },
@@ -126,16 +117,15 @@ export const GRADED: { id: Graded; label: string; value: (a: TierArea) => number
   { id: 'violentRate', label: 'Violent incidents (fewer is higher)', value: (a) => (a.violentRate == null ? null : -a.violentRate) },
   { id: 'propertyRate', label: 'Property incidents (fewer is higher)', value: (a) => (a.propertyRate == null ? null : -a.propertyRate) },
 ]
-/** The measures the Areas tier blends. Incidents are shown beside the tier, never in it (context audit, 2026-11-26:
- *  with incidents in, they decided most of the tier's spread while saying little about prices). */
-export const TIER_IDS: Graded[] = ['change5y', 'sales12', 'yield']
+/** The core measures an Areas standing lists as missing when the area has no figure for them. */
+const CORE_IDS: Graded[] = ['change5y', 'sales12', 'yield']
 /** Floor for a filled (solid) violent grade, in incidents a year; below it the grade is drawn hollow (rough). */
 export const VIOLENT_MIN = 50
 /** An incident grade is solid where the area's own count OR its expected count reaches the floor: max(own, expected)
  *  ≥ floor. Expected = the incidents it would have at the city's rate (engine violentExpected / propertyExpected =
  *  residents × the rate across rated areas, the rate its own is pulled toward), i.e. its size. So a large area with a
  *  genuinely low count is solid, a small area with many incidents is solid, and only a small area with few incidents
- *  is rough. Data with no expected count (older builds) falls back to the own count alone. Display only: grades, tiers
+ *  is rough. Data with no expected count (older builds) falls back to the own count alone. Display only: grades
  *  and Find areas use the shrunk rate. */
 export const violentGraded = (a: { violentCount?: number | null; violentExpected?: number | null }) =>
   Math.max(a.violentCount ?? 0, a.violentExpected ?? 0) >= VIOLENT_MIN
@@ -155,17 +145,17 @@ const BAND_CAP: Record<string, string> = { A: 'Top 20%', B: 'Top 40%', C: 'Middl
 /** Shown in a grade's place where the figure is too thin to grade (a change below GROWTH_SURE): the figure is shown,
  *  its grade is not. */
 export const NA = 'N/A'
-export interface Standing { pctl: Partial<Record<Graded, number>>; blend: number | null; tier: Tier | null; missing: Graded[] }
+export interface Standing { pctl: Partial<Record<Graded, number>>; missing: Graded[] }
 
 /** A 5-year (or 1-year) change's percentile pulled toward the city middle by how much of it is likely real (engine
  *  change5yWeight / change1yWeight, w = real spread² ÷ (real spread² + the area's noise²)): 50 + w × (p − 50). A thin
- *  area's lucky or unlucky median can neither make nor break its tier or Find areas score. Data with no weight is taken
+ *  area's lucky or unlucky median can neither make nor break its grade or Find areas score. Data with no weight is taken
  *  at face value (w = 1). */
 export const shrunkGrowth = (p: number, w: number | null | undefined): number => Math.round((50 + (w ?? 1) * (p - 50)) * 10) / 10
 /** Weight from which a 5-year or 1-year change shows its grade; below it N/A is shown in the grade's place. About three-quarters
  *  of its distance from the city middle is real there (check-rules review, 2026-11-28: "three-quarters of the
  *  spread is real at about 100–175 sales"), rounded down to 0.7. Display only, never tuned to particular areas: the
- *  tier uses the weight itself. */
+ *  ranking uses the weight itself. */
 export const GROWTH_SURE = 0.7
 export const growthSure = (a: { change5y: number | null; change5yWeight?: number | null }) =>
   a.change5y != null && (a.change5yWeight ?? 1) >= GROWTH_SURE
@@ -173,7 +163,7 @@ export const growth1Sure = (a: { medianYoY?: number | null; change1yWeight?: num
   a.medianYoY != null && (a.change1yWeight ?? 1) >= GROWTH_SURE
 /** Whether a measure's grade is shown solid (otherwise hollow / N/A): the changes from GROWTH_SURE, incidents unless the
  *  area is small and had few (violentGraded, propertyGraded). */
-export function gradeShown(a: TierArea, id: Graded): boolean {
+export function gradeShown(a: GradeArea, id: Graded): boolean {
   if (id === 'change5y') return growthSure(a)
   if (id === 'change1y') return growth1Sure(a)
   if (id === 'violentRate') return violentGraded(a)
@@ -183,7 +173,7 @@ export function gradeShown(a: TierArea, id: Graded): boolean {
 /** The reason a grade is N/A, with the count behind it (the N/A box's hover text and the detail's tap line); null when
  *  graded.
  *  `cityFlat`: the city's areas differ in that change no more than chance (engine spread at its floor). */
-export function whyNA(a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, cityFlat = false): string | null {
+export function whyNA(a: GradeArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, cityFlat = false): string | null {
   if (gradeShown(a, id)) return null
   const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en-US')
   if (id === 'violentRate' || id === 'propertyRate') {
@@ -197,15 +187,15 @@ export function whyNA(a: TierArea & { change1ySales?: number | null; change5ySal
 /** A grade is drawn hollow (outlined in its colour, same slot) where it rests on few sales, or a small area with few incidents: the
  *  figure is still graded, from the value already pulled toward the city middle (shrunkGrowth for the changes; the
  *  engine's rates are shrunk toward the city rate), so a thin figure lands near the middle grade. Filled from
- *  GROWTH_SURE / incidents unless the area is small and had few (gradeShown). Display only: the tier and Find areas
- *  use the same values. */
-export const gradeHollow = (a: TierArea, id: Graded) => !gradeShown(a, id)
+ *  GROWTH_SURE / incidents unless the area is small and had few (gradeShown). Display only: Find areas uses the
+ *  same values. */
+export const gradeHollow = (a: GradeArea, id: Graded) => !gradeShown(a, id)
 /** What a rough incident grade rests on, after "small area": "only 4 incidents" (rough only where the count is under
  *  the floor too). */
-const incidentRest = (a: TierArea, id: 'violentRate' | 'propertyRate') =>
+const incidentRest = (a: GradeArea, id: 'violentRate' | 'propertyRate') =>
   `only ${incidentsWord((id === 'violentRate' ? a.violentCount : a.propertyCount) ?? 0)}`
 /** What a hollow growth grade rests on: "36 sales". */
-function thinCount(a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded): string | null {
+function thinCount(a: GradeArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded): string | null {
   const c = id === 'change1y' ? a.change1ySales : id === 'change5y' ? a.change5ySales : null
   if (c == null) return null
   return `${c.toLocaleString('en-US')} ${c === 1 ? 'sale' : 'sales'}`
@@ -213,7 +203,7 @@ function thinCount(a: TierArea & { change1ySales?: number | null; change5ySales?
 /** Every city's areas differing by no more than chance in a year (a flat 1-year spread). */
 export const FLAT_LINE = 'Rough grade: areas here barely differ in one year'
 /** Why a grade is hollow, in one shared phrase: "Rough grade: only 36 sales", "Rough grade: small area, only 4 incidents". */
-export function hollowWhy(a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, cityFlat = false): string {
+export function hollowWhy(a: GradeArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, cityFlat = false): string {
   if (cityFlat && id === 'change1y') return FLAT_LINE
   // plenty of sales but still rough: the reason is the spread of prices or the short period, not the count
   const sales = id === 'change1y' ? a.change1ySales : id === 'change5y' ? a.change5ySales : null
@@ -223,43 +213,27 @@ export function hollowWhy(a: TierArea & { change1ySales?: number | null; change5
   return n ? `Rough grade: only ${n}` : 'Rough grade: few to go on'
 }
 /** A hollow grade's popover, one short line: "Rough grade: only 36 sales". */
-export const hollowTip = (a: TierArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, g: Grade, cityFlat = false) =>
+export const hollowTip = (a: GradeArea & { change1ySales?: number | null; change5ySales?: number | null }, id: Graded, g: Grade, cityFlat = false) =>
   (void g, hollowWhy(a, id, cityFlat))
 /** Real spread at or below this (log sd; engine stats.SPREAD_FLOOR is 0.01²) means the city's areas differ no more
  *  than chance in that change: every weight is near 0 and every grade N/A. */
 export const SPREAD_FLOOR_SD = 0.0101
 
-/** Each area's percentile on every graded measure within the city, the even-weight blend of the tier's measures and
- *  the tier. The 5-year change's percentile is shrunk toward 50 by its weight (shrunkGrowth). "Homes sold" in the
- *  blend is the Active market percentile (mostly sales, a minor part from current listings). An area missing more
- *  than half the tier's measures gets no tier. A measure with no figure at all (a flagged yield; under 10 sales five
- *  years back) counts as the city middle (50), as in Find areas, and keeps the area out of S: it is never ranked as
- *  if the missing figure matched its others. */
-export function areaStandings(areas: TierArea[]): Map<string, Standing> {
+/** Each area's percentile on every graded measure within the city (the grade squares), and which core measures it has
+ *  no figure for. The 5-year and 1-year changes' percentiles are shrunk toward 50 by their weights (shrunkGrowth). */
+export function areaStandings(areas: GradeArea[]): Map<string, Standing> {
   const out = new Map<string, Standing>()
   const byKey = new Map(areas.map((a) => [a.key, a]))
-  for (const a of areas) out.set(a.key, { pctl: {}, blend: null, tier: null, missing: [] })
+  for (const a of areas) out.set(a.key, { pctl: {}, missing: [] })
   for (const g of GRADED) percentiles(areas, (a) => a.key, g.value).forEach((p, k) => {
     out.get(k)!.pctl[g.id] = g.id === 'change5y' ? shrunkGrowth(p, byKey.get(k)!.change5yWeight)
       : g.id === 'change1y' ? shrunkGrowth(p, byKey.get(k)!.change1yWeight) : p
   })
-  const active = activityPercentiles(areas, (a) => a.key, (a) => a.sales12, [(a) => a.listings?.active ?? null, (a) => a.listings?.newListings ?? null])
-  const blended: Standing[] = []
-  out.forEach((s, key) => {
-    const ps = TIER_IDS.filter((id) => s.pctl[id] != null).map((id) => (id === 'sales12' ? active.get(key) ?? s.pctl[id]! : s.pctl[id]!))
-    if (ps.length * 2 < TIER_IDS.length) return
-    s.missing = TIER_IDS.filter((id) => s.pctl[id] == null)
-    s.blend = blendOf([...ps, ...s.missing.map(() => 50)])
-    blended.push(s)
-  })
-  blended.sort((x, y) => (y.blend as number) - (x.blend as number)).forEach((s, i) => {
-    const t = tierOf(i, blended.length)
-    s.tier = t === 'S' && s.missing.length ? 'A' : t     // as in Find areas, S is not backfilled
-  })
+  out.forEach((s) => { s.missing = CORE_IDS.filter((id) => s.pctl[id] == null) })
   return out
 }
 
-// ---- buyer competition: a neutral attribute (engine analytics.attention_levels), never graded, weighted or tiered ----
+// ---- buyer competition: a neutral attribute (engine analytics.attention_levels), never graded, weighted or ranked ----
 export const BUYER_LABEL = 'Buyer competition'
 export const BUYER_TIP = 'Views per listing here vs the rest of the city'
 const BUYER_WORD: Record<string, string> = { high: 'High', typical: 'Typical', low: 'Low' }
@@ -278,9 +252,6 @@ export const buyerMore = (a: { buyerViews?: number | null; buyerRank?: number | 
 }
 /** High / Typical / Low, or null where the area has no figure. */
 export const buyerLevel = (a: { buyerCompetition?: string | null }) => (a.buyerCompetition ? BUYER_WORD[a.buyerCompetition] ?? null : null)
-
-/** The tier's hover text, wherever a tier is shown. */
-export const TIER_TIP = 'Tier S–D: where this area ranks in its city on price change, homes sold and rent against price (S is the top 10%). The rank is not a rating of the area.'
 
 // ---- reported incidents, in plain words (Areas, Crime, Find areas, listing panel) ----
 
@@ -354,11 +325,11 @@ export function CHANGE_RANGE(a: Change): string {
 }
 
 type YieldIn = { yield: number | null; under50kShare?: number | null; apartmentShare?: number | null; rentBasis?: string | null }
-/** Share of sales under $50k above which a yield is flagged and left out of grades and tiers. */
+/** Share of sales under $50k above which a yield is flagged and left out of grades and ranks. */
 export const CHEAP_SHARE = 20
 export const CHEAP_NOTE = 'Many very cheap sales'
 export const FEES_NOTE = 'Not adjusted for co-op/HOA fees'
-/** The yield used for grades and tiers: none where many sales are under $50k. */
+/** The yield used for grades and ranks: none where many sales are under $50k. */
 export const gradedYield = (a: YieldIn): number | null => ((a.under50kShare ?? 0) > CHEAP_SHARE ? null : a.yield)
 /** The flags that go with a yield: homes needing work, condo and co-op fees. */
 export function yieldNotes(a: YieldIn): string[] {
@@ -382,9 +353,9 @@ export function weightLink(text: string, n = 7): number[] | null {
 
 export interface RankRow<F extends string> { key: string; pctl: Partial<Record<F, number>> }
 export interface Ranked<F extends string> {
-  key: string; score: number; rank: number; tier: Tier
+  key: string; score: number; rank: number; fifth: Fifth
   incomplete: F[]                       // weighted factors with no data, counted at the city median
-  demoted: boolean                      // ranked in the S share but held to A by the guard
+  heavyWeak: boolean                    // below WEAK_BELOW on a factor weighted 4 or more (a note only: the fifth stands)
 }
 export interface RankResult<F extends string> {
   ranked: Ranked<F>[]
@@ -392,12 +363,11 @@ export interface RankResult<F extends string> {
 }
 
 /**
- * Score and tier a pool of areas.
+ * Score, rank and place in fifths a pool of areas.
  * - score: weighted geometric mean of percentiles; missing weighted factors count as the median (50)
  * - areas missing more than 40% of the total weight are left out
  * - `must` factors remove areas below WEAK_BELOW (or with no data) on that factor
- * - tiers by rank share with ties at a boundary going up; an area cannot be S if it is incomplete or
- *   weak on any factor weighted 4 or more (it is shown as A; S is not backfilled)
+ * - fifths by rank share with ties at a boundary going up; no area is moved between fifths for any reason
  */
 export function rankPool<F extends string>(rows: RankRow<F>[], factors: F[], w: Record<F, number>, must: Iterable<F> = []): RankResult<F> {
   const musts = [...must]
@@ -422,11 +392,8 @@ export function rankPool<F extends string>(rows: RankRow<F>[], factors: F[], w: 
     scored.push({ key: r.key, score: Math.round(geoMean(parts)), incomplete, heavyWeak })
   }
   scored.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key))
-  const tiers = tiersForSorted(scored.map((s) => s.score))
-  const ranked = scored.map((s, i): Ranked<F> => {
-    const blocked = tiers[i] === 'S' && (s.heavyWeak || s.incomplete.length > 0)
-    return { key: s.key, score: s.score, rank: i + 1, tier: blocked ? 'A' : tiers[i], incomplete: s.incomplete, demoted: blocked }
-  })
+  const fifths = fifthsForSorted(scored.map((s) => s.score))
+  const ranked = scored.map((s, i): Ranked<F> => ({ key: s.key, score: s.score, rank: i + 1, fifth: fifths[i], incomplete: s.incomplete, heavyWeak: s.heavyWeak }))
   return { ranked, hidden }
 }
 
@@ -498,8 +465,9 @@ export function useRamp(theme: Theme): Ramp {
   }, [theme])
 }
 
-/** Inline style for a tier tile or grade square. Grade E is styled by the `.e` class instead. */
-export const tierStyle = (t: Tier, ramp: Ramp) => ({ background: ramp[TIER_SEQ[t]].bg, color: ramp[TIER_SEQ[t]].ink })
+/** Inline style for a fifth (map shading, key): the top fifth the strongest step of the ramp. */
+export const fifthStyle = (f: Fifth, ramp: Ramp) => ({ background: ramp[6 - f].bg, color: ramp[6 - f].ink })
+/** Inline style for a grade square. Grade E is styled by the `.e` class instead. */
 export const gradeStyle = (g: Grade, ramp: Ramp) => (g === 'E' ? undefined : { background: ramp[GRADE_SEQ[g]].bg, color: ramp[GRADE_SEQ[g]].ink })
 /** A hollow grade (gradeHollow): outlined in the grade's colour, no fill; E keeps its own colour from `.e.hollow`. */
 export const hollowStyle = (g: Grade, ramp: Ramp) => (g === 'E' ? undefined : { boxShadow: `inset 0 0 0 1.5px ${ramp[GRADE_SEQ[g]].bg}`, color: 'var(--text-2)' })

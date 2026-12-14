@@ -1,16 +1,17 @@
-// The goals (profiles) and weights behind every weighted area tier: Find areas ranks with them, and New listings shows
-// each home's area tier from the same goal and weights, so a tier means the same on both pages. The ranking itself is
+// The goals (profiles) and weights behind every weighted area rank: Find areas ranks with them, and New listings shows
+// each home's area fifth from the same goal and weights, so a fifth means the same on both pages. The ranking itself is
 // lib/grades.ts rankPool; this file holds the measures, the goal presets, the pool Find areas ranks, and the visitor's
 // saved choice (this browser only, no personal data).
 import type { Area, City } from './data'
 import type { Periods } from './period'
 import { activityPercentiles, gradedYield, noIncidentData, percentiles, PROPERTY_DEF, rankPool, shrunkGrowth, weightLink } from './grades'
-import type { RankResult, Tier } from './grades'
+import { FIFTH_WORDS } from './grades'
+import type { Fifth, RankResult } from './grades'
 import { yieldOn } from './rent'
 
 // The 1-year change is a weightable data point, off (0) in every goal: much of an area's one-year change in median is
 // the luck of which homes sold (tools/area_stress.py), so it is shrunk toward the middle by its engine weight
-// (change1yWeight) as the 5-year change is. It is never part of the Areas tier.
+// (change1yWeight) as the 5-year change is.
 // Property incidents are weightable and part of every goal, offered where the city publishes them (elsewhere their
 // weight counts as 0). Below their floor an area still ranks on the engine's shrunk rate; one with no rate counts at 50.
 // An old ?w= link that matches no goal opens as Custom with its own weights.
@@ -39,7 +40,7 @@ export const PRESETS: Preset[] = [
 // hold would take 56% and 57% of the weight; one point less keeps it near its share with incidents (45%, 44%): 43%, 50%.
 export const PRESETS_NO_INC: Preset[] = PRESETS.map((p) => (p.id === 'rental' ? { ...p, w: { ...p.w, yield: 3 } }
   : p.id === 'hold' ? { ...p, w: { ...p.w, growth5: 3 } } : p))
-/** Find areas' default "Min sales / yr": the pool New listings ranks in, so its tiers match Find areas' default view. */
+/** Find areas' default "Min sales / yr": the pool New listings ranks in, so its fifths match Find areas' default view. */
 export const MIN_SALES = 30
 
 export const sameWeights = (a: Weights, b: Weights) => IDS.every((id) => a[id] === b[id])
@@ -103,20 +104,24 @@ export function goalPool(areas: Area[], { max = Infinity, minSales = MIN_SALES, 
   }
   return list.map((a) => ({ area: a, key: a.key, pctl: Object.fromEntries(IDS.flatMap((id, i) => (pc[i].has(a.key) ? [[id, pc[i].get(a.key)]] : []))) as Partial<Record<Factor, number>> }))
 }
-/** Score, rank and tier the pool for the weights that count (lib/grades.ts rankPool). */
+/** Score, rank and place in fifths the pool for the weights that count (lib/grades.ts rankPool). */
 export const goalRank = (pool: PoolRow[], ew: Weights, must: Factor[] = []): RankResult<Factor> => rankPool(pool, IDS, ew, must)
 
-/** Each area's tier for a goal, ranked as Find areas ranks by default (every area with MIN_SALES sales or more, no price
- *  limit, no must-haves, all areas where incident coverage is partial). Areas outside that pool have no tier. */
-export function goalTiers(city: ScopeCity, areas: Area[], w: Weights): Map<string, Tier> {
-  const scope = goalScope(city, areas)
-  const out = new Map<string, Tier>()
-  goalRank(goalPool(areas), effectiveWeights(w, scope.offered)).ranked.forEach((r) => out.set(r.key, r.tier))
-  return out
+/** The ranking New listings shows: as Find areas ranks by default (every area with MIN_SALES sales or more, no price
+ *  limit, no must-haves, all areas where incident coverage is partial). Areas outside that pool have no fifth. */
+const defaultRank = (city: ScopeCity, areas: Area[], w: Weights) =>
+  goalRank(goalPool(areas), effectiveWeights(w, goalScope(city, areas).offered)).ranked
+/** Each area's fifth for a goal, in Find areas' default view. */
+export function goalFifths(city: ScopeCity, areas: Area[], w: Weights): Map<string, Fifth> {
+  return new Map(defaultRank(city, areas, w).map((r) => [r.key, r.fifth]))
 }
-/** A tier's hover text, naming the goal it is for: "Tier B for Homebuyer: …". */
-export const goalTierTip = (t: Tier, goal: string, cityName: string) =>
-  `Tier ${t} for ${goal === 'Custom' ? 'your custom weights' : goal}: this area's rank among ${cityName} areas on the measures weighted for that goal. S is the top 10%, then A 20%, B 30%, C 25%, D the last 15%. The rank is not a rating of the area.`
+/** How many areas that ranking holds (the N of "top fifth of N"). */
+export const goalPoolSize = (city: ScopeCity, areas: Area[], w: Weights): number => defaultRank(city, areas, w).length
+/** A fifth's hover text, naming the pool and the goal it is for: "Upper fifth of 102 Philadelphia areas for Homebuyer: …". */
+export function goalFifthTip(f: Fifth, n: number, goal: string, cityName: string): string {
+  const words = FIFTH_WORDS[f]
+  return `${words[0].toUpperCase()}${words.slice(1)} of ${n} ${cityName} areas for ${goal === 'Custom' ? 'your custom weights' : goal}: this area's rank on the measures weighted for that goal. The rank is not a rating of the area.`
+}
 
 // ---- the visitor's choice, kept in this browser (never required: a private window just forgets) ----
 

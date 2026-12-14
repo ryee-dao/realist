@@ -83,10 +83,11 @@ for (const city of cities) {
       }
     }
   }
-  // New listings' tiers: Find areas' default view (min sales 30, no price limit, all areas, no must-haves)
+  // New listings' fifths: Find areas' default view (min sales 30, no price limit, all areas, no must-haves)
   for (const p of G.goalScope(city, areas).presets) {
     const ref = rankPool(refPool(areas, Infinity, 30, false), IDS, Object.fromEntries(IDS.map((id) => [id, refOffered(city, areas, false)(id) ? p.w[id] : 0])))
-    assert.deepEqual([...G.goalTiers(city, areas, p.w)], ref.ranked.map((r) => [r.key, r.tier]), `${city.id} ${p.id}`)
+    assert.deepEqual([...G.goalFifths(city, areas, p.w)], ref.ranked.map((r) => [r.key, r.fifth]), `${city.id} ${p.id}`)
+    assert.equal(G.goalPoolSize(city, areas, p.w), ref.ranked.length, `${city.id} ${p.id}`)
   }
 }
 assert.ok(compared > 100)
@@ -158,9 +159,10 @@ const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? nu
 }
 
 // 6. the hover text names the goal, and stays a rank
-assert.match(G.goalTierTip('B', 'Homebuyer', 'Philadelphia'), /^Tier B for Homebuyer: /)
-assert.match(G.goalTierTip('B', 'Custom', 'Philadelphia'), /^Tier B for your custom weights: /)
-assert.match(G.goalTierTip('S', 'Rental income', 'Philadelphia'), /The rank is not a rating of the area\.$/)
-for (const word of [/\bsafe\b/i, /\bunsafe\b/i, /\bgood\b/i, /\bbad\b/i]) assert.doesNotMatch(G.goalTierTip('A', 'Balanced', 'Chicago'), word)
+assert.match(G.goalFifthTip(2, 102, 'Homebuyer', 'Philadelphia'), /^Upper fifth of 102 Philadelphia areas for Homebuyer: /)
+assert.match(G.goalFifthTip(1, 48, 'Custom', 'Norfolk'), /for your custom weights: /)
+assert.match(G.goalFifthTip(5, 102, 'Rental income', 'Philadelphia'), /The rank is not a rating of the area\.$/)
+for (const word of [/\bsafe\b/i, /\bunsafe\b/i, /\bgood\b/i, /\bbad\b/i]) assert.doesNotMatch(G.goalFifthTip(1, 77, 'Balanced', 'Chicago'), word)
+assert.equal(G.goalFifthTip(1, 48, 'Custom', 'Norfolk'), "Top fifth of 48 Norfolk areas for your custom weights: this area's rank on the measures weighted for that goal. The rank is not a rating of the area.")
 
 console.log(`goal tests passed (${compared} rankings compared with Find areas' own)`)

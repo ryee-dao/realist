@@ -2,8 +2,9 @@
 import '../styles/areas.css'
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, City, useData } from '../lib/data'
-import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Ramp, Tier, TIER_TIP, tierStyle, violentGraded, whyThin } from '../lib/grades'
+import { incidentsWord, noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyGraded, propertyHead, Fifth, FIFTH_MIN_POOL, violentGraded, whyThin } from '../lib/grades'
 import { InfoTip } from './InfoTip'
+import { Fifths } from './Fifths'
 import { photoReason } from '../lib/reasons'
 import { LastSoldLines } from './LastSold'
 import { NAVal } from './bits'
@@ -43,10 +44,11 @@ type Tab = 'overview' | 'photos' | 'price' | 'area'
 type Crop = { src: string; caption: string; evidence: string | null; short?: string; low?: boolean; mark?: Mark; point?: Point }
 
 interface Props {
-  c: Card; city: City; area: Area | null; areas: Area[]; tier: Tier | undefined; ramp: Ramp
-  /** the tier's hover text, naming the goal it is ranked for (components/ListingGoal.tsx); `tierGoal` its goal's name */
-  tierTip?: (t: Tier) => string; tierGoal?: string
-  /** why the area has no tier, shown in an N/A square (components/ListingGoal.tsx naTip); none, no square */
+  c: Card; city: City; area: Area | null; areas: Area[]; fifth: Fifth | undefined
+  /** how many areas are ranked; the fifth's hover text, naming the goal it is ranked for (components/ListingGoal.tsx);
+   *  `rankGoal` its goal's name */
+  n: number; fifthTip: (f: Fifth) => string; rankGoal?: string
+  /** why the area has no rank, shown in an N/A mark (components/ListingGoal.tsx naTip); none, no mark */
   naTip?: string | null
   cityGrowth: number | null; photoCity: boolean; hidden: boolean; daysSince: (d: string | null) => number
   /** false where no home in the place has an estimate: the panel then says nothing about one */
@@ -54,7 +56,7 @@ interface Props {
   onHide: () => void; onClose: () => void
 }
 
-export default function ListingPanel({ c, city, area, areas, tier, tierTip, tierGoal, naTip, ramp, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
+export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip, rankGoal, naTip, cityGrowth, photoCity, hidden, onHide, onClose, priced = true }: Props) {
   const { data: detail } = useData<Detail>(c.detail ? `${city.id}/listing-detail/${c.detail}.json` : null)
   const [tab, setTab] = useState<Tab>('overview')
   const [zoom, setZoom] = useState<number | null>(null)
@@ -112,9 +114,9 @@ export default function ListingPanel({ c, city, area, areas, tier, tierTip, tier
         </div>
         <div className="lp-addr">{c.address ?? 'Address not given'}</div>
         {c.area && <div className="lc-area">
-          {tier && <span className="f-tier" style={tierStyle(tier, ramp)} title={tierTip ? tierTip(tier) : TIER_TIP} aria-hidden="true">{tier}</span>}
-          {!tier && naTip && <InfoTip tip={naTip} label="Tier not available"><span className="f-tier na">N/A</span></InfoTip>}
-          <span title={tier ? (tierTip ? tierTip(tier) : TIER_TIP) : undefined}>{tier ? `Tier ${tier}${tierGoal ? ` for ${tierGoal}` : ''} · ` : ''}{city.areaNoun}: {c.area.name}</span>
+          {fifth && <Fifths fifth={fifth} n={n} tip={fifthTip(fifth)} />}
+          {!fifth && naTip && <InfoTip tip={naTip} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip>}
+          <span>{fifth && n >= FIFTH_MIN_POOL && rankGoal ? `for ${rankGoal.toLowerCase()}, ` : ''}{city.areaNoun}: {c.area.name}</span>
         </div>}
         <div className="lp-tabs" role="tablist">
           {([['overview', 'Overview'], ['photos', photoCity && c.photo ? `Findings (${findingCount})` : 'Findings'], ['price', 'Price'], ['area', 'Area']] as [Tab, string][]).map(([id, label]) =>
@@ -127,7 +129,7 @@ export default function ListingPanel({ c, city, area, areas, tier, tierTip, tier
         {tab === 'photos' && <Photos c={c} detail={detail} photoCity={photoCity} rooms={rooms} odd={odd} hasCrops={crops.length > 0} open={setZoom} publisher={publisher}
           count={findingCount} lowCount={lowCount} showLow={showLow} setShowLow={setShowLow} />}
         {tab === 'price' && <Price c={c} detail={detail} priced={priced} cityId={city.id} />}
-        {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} tier={tier} tierTitle={tier && tierTip ? tierTip(tier) : TIER_TIP} naTip={naTip} ramp={ramp} cityGrowth={cityGrowth} />}
+        {tab === 'area' && <AreaTab c={c} area={area} areas={areas} city={city} fifth={fifth} n={n} fifthTip={fifthTip} naTip={naTip} cityGrowth={cityGrowth} />}
       </div>
 
       <footer className="lp-foot">
@@ -308,7 +310,7 @@ function Price({ c, detail, priced, cityId }: { c: Card; detail: Detail | null; 
   </>
 }
 
-function AreaTab({ c, area, areas, city, tier, tierTitle, naTip, ramp, cityGrowth }: { c: Card; area: Area | null; areas: Area[]; city: City; tier: Tier | undefined; tierTitle: string; naTip?: string | null; ramp: Ramp; cityGrowth: number | null }) {
+function AreaTab({ c, area, areas, city, fifth, n, fifthTip, naTip, cityGrowth }: { c: Card; area: Area | null; areas: Area[]; city: City; fifth: Fifth | undefined; n: number; fifthTip: (f: Fifth) => string; naTip?: string | null; cityGrowth: number | null }) {
   const top = useMemo(() => {
     const q95 = (f: (a: Area) => number | null | undefined) => {
       const v = areas.map(f).filter((x): x is number => x != null).map(Math.abs).sort((a, b) => a - b)
@@ -343,8 +345,8 @@ function AreaTab({ c, area, areas, city, tier, tierTitle, naTip, ramp, cityGrowt
   ])
   return <>
     <div className="lp-area-head">
-      {tier && <span className="f-tier mid" style={tierStyle(tier, ramp)} title={tierTitle}>{tier}</span>}
-      {!tier && naTip && <InfoTip tip={naTip} label="Tier not available"><span className="f-tier mid na">N/A</span></InfoTip>}
+      {fifth && <Fifths fifth={fifth} n={n} tip={fifthTip(fifth)} />}
+      {!fifth && naTip && <InfoTip tip={naTip} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip>}
       <b>{c.area.name}</b>
       {zipsBeside(c.area.name, area.zips).length > 0 && <span className="muted lp-zip">ZIP {zipsBeside(c.area.name, area.zips).join(', ')}</span>}
       <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>

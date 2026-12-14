@@ -3,22 +3,22 @@ import '../styles/finder-list.css'
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react'
 import { Area } from '../lib/data'
 import { usdCompact } from '../lib/format'
-import { Tier } from '../lib/grades'
+import { Fifth } from '../lib/grades'
 import { revealInBox } from '../lib/scrollWithin'
 
-export interface Row { area: Area; tier: Tier; rank: number }
+export interface Row { area: Area; fifth: Fifth; rank: number }
 /** the fade at the box's foot: a row brought into view clears it */
 const FADE = 40
 
 /** Every ranked area, best match first, in a box about six rows tall that scrolls on its own. A new selection (from
  *  the map, the keyboard or a row) is brought into view inside the box only; the page never moves. Arrow keys,
  *  Home and End move the selection. */
-export function RankList({ rows, selKey, select, open, mark, figure, onTiers, medianWindow }: {
+export function RankList({ rows, selKey, select, open, mark, figure, onFifths, medianWindow }: {
   rows: Row[]; selKey: string | undefined
   medianWindow: string             // the median's window in words: "12 months to Jul 2026"
   select: (key: string) => void   // choose without moving the page (map, keyboard)
   open: (key: string) => void     // a tap or click on a row
-  mark: (a: Area) => ReactNode; figure: (a: Area) => string | null; onTiers: () => void
+  mark: (a: Area) => ReactNode; figure: (a: Area) => string | null; onFifths: () => void
 }) {
   const box = useRef<HTMLOListElement>(null)
   const [atEnd, setAtEnd] = useState(false)
@@ -36,7 +36,7 @@ export function RankList({ rows, selKey, select, open, mark, figure, onTiers, me
   }
   return <section className="card tv-top">
     <header className="tv-head"><h3>Best matches for your goal</h3><span className="muted tv-count">{rows.length} areas</span>
-      <button className="ghost small" onClick={onTiers}>View by tier</button>
+      <button className="ghost small" onClick={onFifths}>View by fifth</button>
       <p className="tv-hint">Median sale prices over the {medianWindow}. Star an area to follow its homes for sale.</p></header>
     <div className={`tv-scroll ${atEnd ? 'end' : ''}`}>
       <ol className="tv-toplist" ref={box} tabIndex={0} aria-label={`${rows.length} areas, best match first`} onKeyDown={onKey}

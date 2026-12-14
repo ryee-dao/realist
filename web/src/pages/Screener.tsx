@@ -4,19 +4,20 @@ import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, yieldRange } from '../lib/rent'
-import { change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Tier, TIER_SEQ, TIERS, tierStyle, useRamp, WEAK_BELOW } from '../lib/grades'
-import { goalLabel, effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
+import { change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Fifth, FIFTH_MIN_POOL, FIFTH_WORDS, FIFTHS, fifthStyle, useRamp, WEAK_BELOW } from '../lib/grades'
+import { goalFifthTip, goalLabel, effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
 import { useGoal } from '../lib/useGoal'
 import { GoalPicker, WeightSliders } from '../components/GoalWeights'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
 import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
+import { Fifths } from '../components/Fifths'
 import { listingsHref, useWatchlist } from '../lib/areaPick'
 import { noRanking, periods, Periods, spanNote } from '../lib/period'
 import DatedAreas from '../components/DatedAreas'
 import { RankList, YourAreas } from '../components/RankList'
 
-// The goals, factors, weights, pool and ranking are shared with New listings (lib/goal.ts), so a tier means the same
+// The goals, factors, weights, pool and ranking are shared with New listings (lib/goal.ts), so a fifth means the same
 // on both pages; the chosen goal and weights are kept in this browser (lib/useGoal.ts).
 /** Shown where a county's areas carry property incidents only (Alameda County). */
 const VIOLENT_NONE = 'No violent incident figures: the published files don’t match official counts.'
@@ -47,15 +48,16 @@ const GRADED_OF: Partial<Record<Factor, Graded>> = { growth5: 'change5y', growth
 /** Factors whose figure is missing only for being too thin (too few sales or residents): shown as N/A. */
 const THIN: Partial<Record<Factor, Thin>> = { growth1: 'change1y', growth5: 'change5y', crime: 'violent', property: 'property' }
 
-interface Scored { area: Area; score: number; pctl: Partial<Record<Factor, number>>; missing: Factor[]; rank: number; tier: Tier; demoted: boolean }
+interface Scored { area: Area; score: number; pctl: Partial<Record<Factor, number>>; missing: Factor[]; rank: number; fifth: Fifth; heavyWeak: boolean }
 const INC: Factor[] = ['crime', 'property']
 const howFor = (P: Periods) => [
   P.dated ? `Each area is ranked against the city on each factor, on ${P.tag12} figures.` : 'Each area is ranked against the city on each factor, today.',
   'A weak result on a heavily weighted factor pulls hard.',
-  'Tiers S to D: closest to your weights first.',
+  'Fifths: closest to your weights first.',
 ]
-/** Under "By tier": what a tier is, in plain words (lib/grades.ts tierOf). */
-const TIER_LINE = 'Tiers are percentile ranks on the measures above, weighted for your goal: S top 10%, then A 20%, B 30%, C 25%, D the last 15%. The rank is not a rating of the area.'
+/** Under "By fifth": what a fifth is, in plain words (lib/grades.ts fifthOf). */
+const FIFTH_LINE = 'Fifths split the ranked areas into five equal groups on the measures above, weighted for your goal. The rank is not a rating of the area.'
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 /** Optional URL seeds for screenshots and sharing: ?w=5,0,1,1,2,1,0 (lib/goal.ts LINK_ORDER) and ?must=crime,yield. */
 function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
@@ -83,7 +85,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'rank', dir: 1 })
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
-  const [allTiers, setAllTiers] = useState(false)   // the ranked list, or every area's chip grouped by tier
+  const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
 
 
   const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
@@ -97,7 +99,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const partial = (city.context.incidentTowns?.length ?? 0) > 0
   const [incOnly, setIncOnly] = useState(SEED.inc)
   const incPool = partial && incOnly
-  // The controls answer at once; the scoring, tier list, map and table follow from these deferred copies, so a slider
+  // The controls answer at once; the scoring, fifth list, map and table follow from these deferred copies, so a slider
   // drag or typing a price skips the in-between results instead of queueing a full re-render for each.
   // incidents and rent yield are offered where the city has them; elsewhere their weight counts as 0. With partial
   // incident coverage, incidents are offered only when the pool is the areas with incident data.
@@ -111,7 +113,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const { w } = goal
   const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
   const shown = FACTORS_HERE.filter((f) => offered(f.id))
-  // tiers in the incident-data view rank only the covered towns' areas: said so wherever the tier shows
+  // ranks in the incident-data view cover only the covered towns' areas: said so wherever the rank shows
   const amongTowns = incPool && city.context.incidentTowns?.length ? `among ${city.context.incidentTowns.join(' and ')}` : null
   const ew = useMemo(() => effectiveWeights(dw, offered), [dw, offered])
 
@@ -122,12 +124,12 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
     const byKey = new Map(pool.map((r) => [r.key, r]))
     const r = goalRank(pool, ew, dmust.filter(offered))
     return {
-      scored: r.ranked.map((x): Scored => ({ area: byKey.get(x.key)!.area, pctl: byKey.get(x.key)!.pctl, score: x.score, rank: x.rank, tier: x.tier, missing: x.incomplete, demoted: x.demoted })),
+      scored: r.ranked.map((x): Scored => ({ area: byKey.get(x.key)!.area, pctl: byKey.get(x.key)!.pctl, score: x.score, rank: x.rank, fifth: x.fifth, missing: x.incomplete, heavyWeak: x.heavyWeak })),
       hidden: r.hidden.map((h) => ({ area: byKey.get(h.key)!.area, reasons: h.reasons })),
     }
   }, [pool, ew, dmust, incPool])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the map: every area as a filled section, coloured by tier; areas left out by the filters or must-haves are muted
+  // the map: every area as a filled section, shaded by fifth; areas left out by the filters or must-haves are muted
   const { data: grid } = useData<Grid>(`${city.id}/grid.json`)
   const { fillOf, tipOf } = useMemo(() => {
     const list = data?.areas ?? []
@@ -139,14 +141,15 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
         const a = list[ai]
         if (!a) return null
         const s = byKey.get(a.key)
-        return s ? { color: ramp[TIER_SEQ[s.tier]].bg, opacity: 0.85 } : { color: muted, opacity: 0.35 }
+        // under FIFTH_MIN_POOL ranked areas no fifths are claimed: every ranked area takes the one strongest shade
+        return s ? { color: fifthStyle(byKey.size >= FIFTH_MIN_POOL ? s.fifth : 1, ramp).background, opacity: 0.85 } : { color: muted, opacity: 0.35 }
       },
       tipOf: (ai: number) => {
         const a = list[ai]
         if (!a) return ''
         const s = byKey.get(a.key)
         const name = `<b>${escapeHtml(a.name)}</b>`
-        if (s) return `${name}<br>${s.tier} tier · #${s.rank} of ${scored.length} · score ${s.score}`
+        if (s) return `${name}<br>${scored.length >= FIFTH_MIN_POOL ? `${cap(FIFTH_WORDS[s.fifth])}, ` : ''}${s.rank} of ${scored.length}, score ${s.score}`
         return `${name}<br>${incPool && noIncidentData(a) ? 'No open incident data' : hiddenKeys.has(a.key) ? 'Hidden by a must-have' : 'Left out by max price or min sales'}`
       },
     }
@@ -184,7 +187,8 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
     return <button className={`${className} ${on ? 'on' : ''}`} aria-pressed={on} aria-label={on ? `Remove ${a.name} from your areas` : `Save ${a.name} to your areas`} title={on ? 'Saved: its listings are in New listings' : 'Save: follow its listings'}
       onClick={(e) => { e.stopPropagation(); toggleWatch(a.key) }}>{on ? '★' : '☆'}</button>
   }
-  const tierBadge = (t: Tier, size = '') => <span className={`f-tier ${size}`} style={tierStyle(t, ramp)} aria-label={`${t} tier`}>{t}</span>
+  // a fifth's popover: where the area sits, the pool and the goal
+  const fifthTip = (s: Scored) => goalFifthTip(s.fifth, scored.length, goalLabel(goal.preset, presets), city.name)
   // the grade square's instant popover: what a letter is ranked on, or why N/A (with the count); `more` adds the cell's
   // own detail (a range, rent lines)
   const gradeBox = (s: Scored, f: Factor, more?: string | null) => {
@@ -247,23 +251,24 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
       </section>
 
       <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
-      {scored.length > 0 && !allTiers && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onTiers={() => setAllTiers(true)}
+      {scored.length > 0 && !byFifth && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onFifths={() => setByFifth(true)}
         medianWindow={`12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`}
         figure={figure} mark={(a) => starButton(a, 'sv-star tv-star')} />}
-      {scored.length > 0 && allTiers && (
-        <section className="card f-tierlist">
+      {scored.length > 0 && byFifth && (
+        <section className="card f-fifthlist">
           <header className="card-head">
-            <div><h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={TIER_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
+            <div><h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={FIFTH_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
               {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}</div>
-            <button className="ghost small" onClick={() => setAllTiers(false)}>Back to list</button>
+            <button className="ghost small" onClick={() => setByFifth(false)}>Back to list</button>
             <p className="tv-hint">Star an area to follow its homes for sale.</p>
           </header>
-          <div className="f-tiers">
-            {TIERS.map((t) => {
-              const list = scored.filter((s) => s.tier === t)
+          <div className="f-fifths">
+            {/* under FIFTH_MIN_POOL ranked areas, one group in rank order: a fifth of so few would not read true */}
+            {(scored.length >= FIFTH_MIN_POOL ? FIFTHS : [null]).map((t) => {
+              const list = t == null ? scored : scored.filter((s) => s.fifth === t)
               return (
-                <div className="f-tier-row" key={t}>
-                  {tierBadge(t, 'mid')}
+                <div className={`f-fifth-row ${t == null ? 'all' : ''}`} key={t ?? 'all'}>
+                  {t != null && <Fifths fifth={t} n={scored.length} />}
                   <div className="f-chips">
                     {list.length === 0 && <span className="muted">none</span>}
                     {list.map((s) => (
@@ -290,7 +295,8 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
               onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
             : <div className="map loading" style={{ height: window.innerWidth < 600 ? 300 : 420 }}>Loading the map…</div>}
           <div className="map-legend">
-            {TIERS.map((t) => <span key={t}><i className="key-box" style={{ background: ramp[TIER_SEQ[t]].bg }} />{t} tier</span>)}
+            {scored.length >= FIFTH_MIN_POOL ? FIFTHS.map((t) => <span key={t}><i className="key-box" style={{ background: fifthStyle(t, ramp).background }} />{cap(FIFTH_WORDS[t])}</span>)
+              : <span><i className="key-box" style={{ background: fifthStyle(1, ramp).background }} />Ranked</span>}
             <span><i className="key-box f-key-out" />Left out</span>
             {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
           </div>
@@ -299,7 +305,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
         <section className="card f-detail" ref={detailRef}>
           {sel ? <>
             <header className="f-detail-head">
-              {tierBadge(sel.tier, 'big')}
+              <span><Fifths fifth={sel.fifth} n={scored.length} tip={fifthTip(sel)} size="big" /></span>
               <div className="f-detail-title">
                 <h2>{sel.area.name}</h2>
                 <div className="muted f-sub">
@@ -309,9 +315,9 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
               </div>
               <div className="f-detail-score"><b>{sel.score}</b><span>#{sel.rank} of {scored.length}</span>{amongTowns && <span className="f-among">{amongTowns}</span>}</div>
             </header>
-            {(sel.demoted || sel.missing.length > 0) && (
+            {(sel.heavyWeak || sel.missing.length > 0) && (
               <div className="f-why">
-                {sel.demoted && <span className="f-warn">Held out of S: weak on a heavily weighted factor</span>}
+                {sel.heavyWeak && <span>Weak on a heavily weighted measure</span>}
                 {sel.missing.length > 0 && <span className="f-warn">No {sel.missing.map((f) => missingWord(sel.area, f)).join(', ')}</span>}
               </div>
             )}
@@ -354,7 +360,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                 <th className="f-star-h" title="Your areas" aria-label="Save">★</th>
                 <SortHead id="rank" label="#" sort={sort} onSort={onSort} />
                 <SortHead id="name" label={city.areaNoun} sort={sort} onSort={onSort} />
-                <SortHead id="score" label="Tier · score" sort={sort} onSort={onSort} />
+                <SortHead id="score" label="Fifth, score" sort={sort} onSort={onSort} />
                 {active.map((f) => f.id === 'property'
                   ? <SortHeadTip key={f.id} id={f.id} label={propertyHead()} tip={PROPERTY_DEF} sort={sort} onSort={onSort} num className="f-inc-h" />
                   : <SortHead key={f.id} id={f.id} label={f.id === 'crime' ? 'Violent / 1k' : f.id === 'yield' ? 'Gross yield' : f.short} sort={sort} onSort={onSort} num className={f.id === 'crime' ? 'f-inc-h' : undefined} />)}
@@ -367,7 +373,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                       <td className="f-star-c">{starButton(s.area)}</td>
                       <td className="rank">{s.rank}</td>
                       <td className="f-name" title={`${s.area.name}${sub ? ` · ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
-                      <td><span className="f-ts">{tierBadge(s.tier)}<b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
+                      <td><span className="f-ts"><Fifths fifth={s.fifth} n={scored.length} tip={fifthTip(s)} words={false} /><b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
                       {active.map((f) => {
                         const v = value(s.area, f.id)
                         return (

@@ -3,10 +3,10 @@ import '../styles/listing-cards.css'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Areas, City, useData } from '../lib/data'
-import { Theme } from '../lib/hooks'
-import { Tier, TIERS, tierStyle, useRamp } from '../lib/grades'
-import { ListingGoal, useListingTiers } from '../components/ListingGoal'
-import { tiersShown } from '../lib/period'
+import { Fifth, FIFTH_WORDS } from '../lib/grades'
+import { ListingGoal, useListingFifths } from '../components/ListingGoal'
+import { Fifths } from '../components/Fifths'
+import { rankShown } from '../lib/period'
 import type { ListingPin } from '../components/ListingsMap'
 import ListingPanel from '../components/ListingPanel'
 import { Breakdown, Card, CardsDoc, CONDO_BASIS, CropImage, EstChip, estimateLabel, FactsLine, modelEstimate, money, NONE_SEEN, OddMark, PHOTO_METHOD, RangeBar, seenCount, shortDate } from '../components/listingParts'
@@ -18,7 +18,7 @@ import { safeUrl } from '../lib/safeUrl'
 import { areasFromParam, areasParam, useWatchlist } from '../lib/areaPick'
 import { cityToday, daysBetween, DEFAULTS, Filters, hashFor, listedAgo, pinLabel, readFilters, writeFilters } from '../lib/listingFilters'
 
-// ---- area tiers: Find areas' own for the visitor's goal and weights (components/ListingGoal.tsx, lib/goal.ts) ----
+// ---- area fifths: Find areas' own for the visitor's goal and weights (components/ListingGoal.tsx, lib/goal.ts) ----
 const PER_PAGE = 10
 const STALE_DAYS = 14   // a home no publisher's read has listed for this long may have sold
 // ---- browser storage (never required: a private window just forgets) ----
@@ -34,18 +34,6 @@ const SORTS = [['new', 'Newest'], ['old', 'Oldest'], ['plo', 'Price: low to high
 /** Only where the price model is tested (Philadelphia): homes asking below the usual range first. */
 const BELOW_SORT = ['below', 'Below range first']
 
-/** The page is not handed the theme, so follow the attribute the app sets on <html>. */
-function useDocTheme(): Theme {
-  const get = (): Theme => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
-  const [theme, setTheme] = useState<Theme>(get)
-  useEffect(() => {
-    const mo = new MutationObserver(() => setTheme(get()))
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => mo.disconnect()
-  }, [])
-  return theme
-}
-
 // The map (and Leaflet) loads as its own chunk. On a phone the page opens on the list with the map hidden, so the
 // map is only made once Map is first chosen; where it shows beside the list, its chunk starts loading straight away.
 const PHONE = '(max-width: 760px)'   // the breakpoint where styles/listing-cards.css stacks the map and list
@@ -59,8 +47,6 @@ const hasSignal = (c: Card, ...names: string[]) => names.some((n) => c.signals?.
 export default function NewListings({ city }: { city: City }) {
   const { data, error } = useData<CardsDoc>(`${city.id}/listing-cards.json`)
   const { data: areasDoc } = useData<Areas>(`${city.id}/areas.json`)
-  const theme = useDocTheme()
-  const ramp = useRamp(theme)
   const [hidden, setHidden] = useState<string[]>(() => readJSON<string[]>(HIDE_KEY(city.id), []))
   const [showHidden, setShowHidden] = useState(false)
   const [hover, setHover] = useState<string | null>(null)
@@ -96,10 +82,10 @@ export default function NewListings({ city }: { city: City }) {
   const today = cityToday(timeZone)
   const daysSince = (d: string | null) => (d ? daysBetween(today, d) : 0)
 
-  // area tiers as Find areas ranks them for the visitor's goal and weights; none where Find areas ranks nothing (lib/period.ts tiersShown)
-  const tierOn = tiersShown(city)
-  const goalTiers = useListingTiers(city, areasDoc?.areas, areasDoc?.through, tierOn)
-  const { tiers, tierTip, naTip } = goalTiers
+  // area fifths as Find areas ranks them for the visitor's goal and weights; none where Find areas ranks nothing (lib/period.ts rankShown)
+  const rankOn = rankShown(city)
+  const goalFifths = useListingFifths(city, areasDoc?.areas, areasDoc?.through, rankOn)
+  const { fifths, n: rankN, fifthTip, naTip } = goalFifths
 
   const hiddenSet = useMemo(() => new Set(hidden), [hidden])
   // homes listed per area, for the "+ Neighborhood" list: one pass over the cards, not one per area on every hover
@@ -120,14 +106,14 @@ export default function NewListings({ city }: { city: City }) {
   const filtered = useMemo(() => {
     const f = { min: fMin, max: fMax, beds: fBeds, baths: fBaths, tier: fTier, cond: fCond, est: fEst, sort: fSort }
     const min = +f.min || 0, max = +f.max || Infinity
-    const tierMax = f.tier ? TIERS.indexOf(f.tier as Tier) : 4
+    const fifthMax = +f.tier || 5   // the `tier` link field holds the fifth: '1' to '4', that fifth or better (lib/listingFilters.ts)
     const out = (data?.cards ?? []).filter((c) => {
       if (!showHidden && hiddenSet.has(c.id)) return false
       if (areaSet && !(c.area && areaSet.has(c.area.key))) return false
       if ((f.min || f.max) && (c.price == null || c.price < min || c.price > max)) return false
       if (f.beds && !((c.facts.beds ?? -1) >= +f.beds)) return false
       if (f.baths && !((c.facts.baths ?? -1) >= +f.baths)) return false
-      if (f.tier && tierOn) { const t = c.area && tiers.get(c.area.key); if (!t || TIERS.indexOf(t) > tierMax) return false }
+      if (f.tier && rankOn) { const t = c.area && fifths.get(c.area.key); if (!t || t > fifthMax) return false }
       if (f.cond === 'defects' && !clearCount(c.photo)) return false   // clear findings only (lib/findings.ts)
       if (f.cond === 'asis' && !hasSignal(c, 'as_is', 'needs_work', 'investor_special')) return false
       if (f.cond === 'renovated' && !hasSignal(c, 'renovated', 'new_construction')) return false
@@ -147,7 +133,7 @@ export default function NewListings({ city }: { city: City }) {
       },
     }[f.sort] ?? (() => 0)
     return out.sort(by)
-  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, tiers, tierOn, hiddenSet, showHidden, areaSet])
+  }, [data, fMin, fMax, fBeds, fBaths, fTier, fCond, fEst, fSort, fifths, rankOn, hiddenSet, showHidden, areaSet])
 
   const pages = Math.max(1, Math.ceil(filtered.length / PER_PAGE))
   const page = Math.min(pages, Math.max(1, +f.page || 1))
@@ -201,7 +187,7 @@ export default function NewListings({ city }: { city: City }) {
   const tested = data.model != null          // a tested price model (Philadelphia); elsewhere area figures only
   // a place with no estimate for any home (San Francisco, Alameda County): no "No estimate" chip on every card
   const priced = tested || data.cards.some((c) => c.estimate)
-  const cardProps = { city, tiers, tierTip, naTip, ramp, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced }
+  const cardProps = { city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced }
   const sorts = tested ? [...SORTS, BELOW_SORT] : SORTS
   // the active filters as removable chips: [key, label, clear]
   const areaName = (k: string) => areasDoc?.areas.find((a) => a.key === k)?.name ?? data.cards.find((c) => c.area?.key === k)?.area?.name ?? k.split('|')[0]
@@ -212,14 +198,14 @@ export default function NewListings({ city }: { city: City }) {
     ...(f.min || f.max ? [['price', f.min && f.max ? `${k$(f.min)}–${k$(f.max)}` : f.min ? `From ${k$(f.min)}` : `Up to ${k$(f.max)}`, () => set({ min: '', max: '' })] as [string, string, () => void]] : []),
     ...(f.beds ? [['beds', `${f.beds}+ beds`, () => set({ beds: '' })] as [string, string, () => void]] : []),
     ...(f.baths ? [['baths', `${f.baths}+ baths`, () => set({ baths: '' })] as [string, string, () => void]] : []),
-    ...(f.tier && tierOn ? [['tier', `Area rank ${f.tier}${f.tier === 'S' ? '' : ' or better'}`, () => set({ tier: '' })] as [string, string, () => void]] : []),
+    ...(f.tier && rankOn ? [['tier', `Area rank: ${FIFTH_WORDS[+f.tier as Fifth]}${f.tier === '1' ? ' only' : ' or better'}`, () => set({ tier: '' })] as [string, string, () => void]] : []),
     ...(f.cond ? [['cond', COND[f.cond] ?? f.cond, () => set({ cond: '' })] as [string, string, () => void]] : []),
     ...(f.est ? [['est', EST[f.est] ?? f.est, () => set({ est: '' })] as [string, string, () => void]] : []),
     ...(watchOn ? [['watch', 'My watchlist', () => set({ watch: '' })] as [string, string, () => void]] : []),
     ...(allChips || areaKeys.length <= CHIPS_SHOWN + 1 ? areaKeys : areaKeys.slice(0, CHIPS_SHOWN)).map((k) => [`a:${k}`, areaName(k), () => setAreas(areaKeys.filter((x) => x !== k))] as [string, string, () => void]),
     ...(areaKeys.length > CHIPS_SHOWN + 1 && !allChips ? [['more', `+${areaKeys.length - CHIPS_SHOWN} more`, () => setAllChips(true)] as [string, string, () => void]] : []),
   ]
-  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k] && (k !== 'tier' || tierOn)).length + (watchOn ? 1 : 0)
+  const activeCount = (['min', 'max', 'beds', 'baths', 'tier', 'cond', 'est', 'areas'] as const).filter((k) => f[k] && (k !== 'tier' || rankOn)).length + (watchOn ? 1 : 0)
 
   return <div className="lc">
     {badge}
@@ -250,9 +236,10 @@ export default function NewListings({ city }: { city: City }) {
           <select value={f.beds} onChange={(e) => set({ beds: e.target.value })}><option value="">Any</option>{[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
         <label className="lc-f"><span>Baths</span>
           <select value={f.baths} onChange={(e) => set({ baths: e.target.value })}><option value="">Any</option>{[1, 2, 3].map((n) => <option key={n} value={n}>{n}+</option>)}</select></label>
-        {tierOn && <label className="lc-f"><span>Area rank</span>
+        {rankOn && <label className="lc-f"><span>Area rank</span>
           <select value={f.tier} onChange={(e) => set({ tier: e.target.value })}><option value="">Any</option>
-            {TIERS.slice(0, 4).map((t, i) => <option key={t} value={t}>{i ? `${t} or better` : 'S only'}</option>)}</select></label>}
+            <option value="1">Top fifth only</option><option value="2">Upper fifth or better</option>
+            <option value="3">Middle fifth or better</option><option value="4">Lower fifth or better</option></select></label>}
         <label className="lc-f"><span>Condition</span>
           <select value={f.cond} onChange={(e) => set({ cond: e.target.value })}><option value="">Any</option>
             {data.photoTagging && <option value="defects">Findings in photos</option>}
@@ -269,7 +256,7 @@ export default function NewListings({ city }: { city: City }) {
             ★ My watchlist ({watchlist.length})</button>}
         </div>
       </div>
-      {tierOn && areasDoc && <ListingGoal t={goalTiers} cityName={city.name} />}
+      {rankOn && areasDoc && <ListingGoal t={goalFifths} cityName={city.name} />}
     </section>
 
     <div className={`lc-split view-${view}`}>
@@ -291,7 +278,7 @@ export default function NewListings({ city }: { city: City }) {
     </div>
 
     {openCard && <ListingPanel c={openCard} city={city} area={areasDoc?.areas.find((a) => a.key === openCard.area?.key) ?? null}
-      areas={areasDoc?.areas ?? []} tier={openCard.area ? tiers.get(openCard.area.key) : undefined} tierTip={tierTip} tierGoal={goalTiers.label} naTip={openCard.area ? naTip(openCard.area.key) : null} ramp={ramp}
+      areas={areasDoc?.areas ?? []} fifth={openCard.area ? fifths.get(openCard.area.key) : undefined} n={rankN} fifthTip={fifthTip} rankGoal={goalFifths.label} naTip={openCard.area ? naTip(openCard.area.key) : null}
       cityGrowth={data.cityFigures?.growth1 ?? null} photoCity={data.photoTagging} priced={priced} hidden={hiddenSet.has(openCard.id)}
       daysSince={daysSince} onHide={() => toggleHide(openCard.id)} onClose={closeHome} />}
   </div>
@@ -343,20 +330,20 @@ function Pager({ page, pages, go }: { page: number; pages: number; go: (p: numbe
 interface CardProps {
   onOpen: (id: string) => void
   c: Card; on: boolean; onHover: (id: string | null) => void
-  city: City; tiers: Map<string, Tier>; tierTip: (t: Tier) => string; naTip: (key: string) => string | null; ramp: ReturnType<typeof useRamp>; daysSince: (d: string | null) => number
+  city: City; fifths: Map<string, Fifth>; rankN: number; fifthTip: (f: Fifth) => string; naTip: (key: string) => string | null; daysSince: (d: string | null) => number
   hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean; priced: boolean
 }
 
-function ListingCard({ c, on, onHover, city, tiers, tierTip, naTip, ramp, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced }: CardProps) {
-  const t = c.area ? tiers.get(c.area.key) : undefined
+function ListingCard({ c, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced }: CardProps) {
+  const t = c.area ? fifths.get(c.area.key) : undefined
   const isHidden = hiddenSet.has(c.id)
   const stale = c.lastSeen && daysSince(c.lastSeen) > STALE_DAYS
   const e = modelEstimate(c)
-  // the tier and neighbourhood: right-aligned under the estimate; on a phone, under the address (.lk-area-l). The tier
-  // square (or N/A where the area is not ranked) is a tip beside the link, never inside it
+  // the fifth and neighbourhood: right-aligned under the estimate; on a phone, under the address (.lk-area-l). The
+  // fifth (or N/A where the area is not ranked) is a tip beside the link, never inside it
   const na = c.area && !t ? naTip(c.area.key) : null
-  const square = t ? <InfoTip tip={tierTip(t)} label={`Tier ${t}`}><span className="f-tier" style={tierStyle(t, ramp)}>{t}</span></InfoTip>
-    : na ? <InfoTip tip={na} label="Tier not available"><span className="f-tier na">N/A</span></InfoTip> : null
+  const square = t ? <Fifths fifth={t} n={rankN} tip={fifthTip(t)} />
+    : na ? <InfoTip tip={na} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip> : null
   const areaLink = (cls: string) => c.area && <span className={`lk-area ${cls}`}>
     {square}
     <a href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`} title={`${city.areaNoun}: ${c.area.name}. Detailed view`}>

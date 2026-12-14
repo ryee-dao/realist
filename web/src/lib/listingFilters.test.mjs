@@ -13,6 +13,12 @@ const f = { ...DEFAULTS, min: '200000', beds: '3', sort: 'plo', page: '2', home:
 const h = hashFor(f, '#/philadelphia/listings')
 assert.equal(h, '#/philadelphia/listings?min=200000&beds=3&sort=plo&page=2&home=abc123&watch=1')
 assert.deepEqual(readFilters(h), f)
+// the area-rank filter: '1' to '4' mean that fifth or better; an old letter link (tier=A) reads as Any
+assert.equal(readFilters('#/philadelphia/listings?tier=A').tier, '')
+assert.equal(readFilters('#/philadelphia/listings?tier=S').tier, '')
+assert.equal(readFilters('#/philadelphia/listings?tier=5').tier, '')
+assert.equal(readFilters('#/philadelphia/listings?tier=2').tier, '2')
+assert.equal(readFilters('#/philadelphia/listings?tier=1').tier, '1')
 
 // 2. area keys hold "|", spaces and "&": kept encoded, one comma-joined list, read back to the same keys
 const areas = 'Grays%20Ferry%7C,Montclair%20%26%20Piedmont%20Pines%20%C2%B7%20Oakland%7C'

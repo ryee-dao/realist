@@ -1,4 +1,4 @@
-/* New listings: the area tier goal and weights (components/ListingGoal.tsx), kept to a short block above the cards. */
+/* New listings: the area rank goal and weights (components/ListingGoal.tsx), kept to a short block above the cards. */
 .lc-goal { flex: 1 1 100%; order: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
 .lc-goal-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .lc-goal-k { font-size: 11.5px; font-weight: 600; color: var(--muted); }

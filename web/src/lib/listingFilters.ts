@@ -11,6 +11,7 @@ export function readFilters(hash = window.location.hash): Filters {
   const f = Object.fromEntries(Object.entries(DEFAULTS).map(([k, v]) => [k, q.get(k) ?? v])) as Filters
   if (f.sort === 'gap') f.sort = 'below'                    // the old "Most under estimate" link
   if (!['', 'under', 'over', 'in'].includes(f.est)) f.est = ''
+  if (!['', '1', '2', '3', '4'].includes(f.tier)) f.tier = ''   // area rank: that fifth or better; an old letter link reads as Any
   f.areas = areasParam(areasFromParam(rawHashParam('areas', hash) ?? ''))
   return f
 }

@@ -182,24 +182,24 @@ const TOPICS: Topic[] = [
     ],
   },
   {
-    id: 'areas', title: 'Areas', sub: 'Tiers, trends, rents and incidents',
+    id: 'areas', title: 'Areas', sub: 'Ranks, trends, rents and incidents',
     icon: 'M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11zm0-8.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
     rows: [
       {
-        id: 'tier', q: 'Do top-tier areas rise more?', v: 'part',
-        ev: 'On middle sale prices, no better than chance. On homes sold twice, top tiers rose more about 6 in 10 times.',
-        note: 'Tiers rank past figures. They are not a forecast.',
-        plain: 'We went back four years and compared top-tier areas with lower-tier ones over the next year. On middle sale prices, the top tier rose more only half the time. On the same homes sold twice, about 6 in 10 times.',
+        id: 'tier', q: 'Do the top-ranked areas rise more?', v: 'part',
+        ev: 'On middle sale prices, no better than chance. On homes sold twice, the top-ranked areas rose more about 6 in 10 times.',
+        note: 'Ranks describe past figures. They are not a forecast.',
+        plain: 'We went back four years and compared the top-ranked 30% of areas with the bottom 40% over the next year. On middle sale prices, the top-ranked areas rose more only half the time. On the same homes sold twice, about 6 in 10 times. The site now shows the rank as fifths; this check was run on the earlier five groups.',
         tech: <>
           <Eq><var>p</var> = (rank − 0.5) / {n} × 100</Eq>
           <Eq>blend = (Π<sub><var>j</var></sub> <var>p</var><sub><var>j</var></sub>)<sup>1/<var>m</var></sup></Eq>
-          <p><var>m</var> within-city percentiles (5-year change, homes sold, rent against price); geometric mean. S top 10%, A 20%, B 30%, C 25%, D rest.</p>
+          <p><var>m</var> within-city percentiles (5-year change, homes sold, rent against price); geometric mean. The earlier five groups: top 10%, then 20%, 30%, 25% and the rest.</p>
           <KV rows={[
             ['Test', 'cut-offs Dec 2021–24, 3 cities, 15 city-years; next 12 months'],
-            ['Statistic', 'share of (S/A, C/D) area pairs where S/A rose more; chance = 50%; 95% CI resampling areas'],
+            ['Statistic', 'share of (top 30%, bottom 40%) area pairs where the top 30% rose more; chance = 50%; 95% CI resampling areas'],
             ['Medians', '50.7% (47.2–53.6); a true gap of 2.2 points a year would be caught 97% of the time'],
             ['Same homes', '61.1% (55.9–65.8), +2.9 points a year (+1.4 to +4.3); confirm years alone 57.4% (50.0–65.6)'],
-            ['Limits', 'past tiers use today’s rents; resales may include renovations'],
+            ['Limits', 'past ranks use today’s rents; resales may include renovations'],
           ]} />
         </>,
       },
@@ -293,14 +293,14 @@ const TOPICS: Topic[] = [
       {
         id: 'live', q: 'Will today’s figures hold up on future sales?', v: 'wait',
         ev: 'We froze today’s figures on 1 Dec 2026. Results come in June 2027, pass or fail.',
-        plain: 'On 1 Dec 2026 we froze today’s prices, ranges and tiers and wrote down what counts as a pass. From June 2027 we check them against real sales and publish the result either way.',
+        plain: 'On 1 Dec 2026 we froze today’s prices, ranges and area ranks and wrote down what counts as a pass. From June 2027 we check them against real sales and publish the result either way.',
         tech: <>
-          <p>Frozen 1 Dec 2026 (sha256 of the snapshot begins 7a1599a968a895eb, of the rule d61fa60ee36e5f98; rule version 2, replacing a 28 Nov draft before any grading): 132 Philadelphia listing estimates shown against the asking price, and the tiers and 5-year changes of 444 areas. Graded at 6 months (1 Jun 2027) and 12 months (1 Dec 2027); a run in the 90 days after is a first read, then final; no interim looks kept. Pass rules, written that day:</p>
+          <p>Frozen 1 Dec 2026 (sha256 of the snapshot begins 7a1599a968a895eb, of the rule d61fa60ee36e5f98; rule version 2, replacing a 28 Nov draft before any grading): 132 Philadelphia listing estimates shown against the asking price, and the area ranks (in the earlier five groups) and 5-year changes of 444 areas. Graded at 6 months (1 Jun 2027) and 12 months (1 Dec 2027); a run in the 90 days after is a first read, then final; no interim looks kept. Pass rules, written that day:</p>
           <KV rows={[
             ['Range', <>95% Wilson interval of P({y} ∈ range) contains 0.80; ≥ 30 sales</>],
             ['Accuracy', <>95% bootstrap interval of median |{y}/{yh} − 1| starts at or below the stated 19.4%; asking price’s miss reported beside it</>],
             ['Bargain', <><var>b</var> in the asking-price test: interval contains 0, upper end &lt; 0.25</>],
-            ['Tiers', '12 months, same-home pairing share: interval above 50% holds, ≤ 50% fails (past ≈ 61%); on medians the interval should contain 50%'],
+            ['Area ranks', '12 months, same-home pairing share: interval above 50% holds, ≤ 50% fails (past ≈ 61%); on medians the interval should contain 50%'],
             ['Ungraded', 'a year on, ungraded 5-year changes move more than graded ones: difference > 0 with its interval above 0'],
             ['Also logged', 'buyer competition, 12-month price momentum and price level against the next year’s ZIP prices'],
           ]} />
@@ -311,7 +311,7 @@ const TOPICS: Topic[] = [
 ]
 
 const WORDS: [string, string][] = [
-  ['Tier', 'An area’s rank in its city for your chosen goal, on Find areas and New listings. S is the top tenth.'],
+  ['Fifth', 'An area’s rank in its city for your chosen goal, split into five equal groups, on Find areas and New listings.'],
   ['Grades A–E', 'Fifths within the city. Hollow letters are rough grades: few sales, or a small area with few incidents.'],
   ['Price range', 'The span that held 8 in 10 similar sales.'],
   ['Yield', 'A year’s rent over the typical price, before fees, taxes and repairs.'],

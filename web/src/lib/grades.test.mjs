@@ -1,7 +1,7 @@
 // Run with: node src/lib/grades.test.mjs   (Node 22.18+ strips the TypeScript types in grades.ts)
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { activityPercentiles, areaStandings, blendOf, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, TIER_IDS, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, changeMapShown, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, tiersForSorted, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
+import { activityPercentiles, areaStandings, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, changeMapShown, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, fifthOf, fifthsForSorted, FIFTH_WORDS, FIFTH_MIN_POOL, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
 
 const F = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime']
 
@@ -39,7 +39,7 @@ const F = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime']
   assert.deepEqual(m.hidden, [{ key: 'X', reasons: ['crime'] }])
 }
 
-// 3. S-tier guard: top-scoring area weak on a factor weighted 4+ is held to A, S is not backfilled
+// 3. no guard: the top-scoring area weak on a factor weighted 4+ keeps its fifth and is flagged heavyWeak
 {
   const w = { yield: 5, growth1: 0, growth5: 0, price: 0, activity: 0, crime: 4 }
   const rows = Array.from({ length: 10 }, (_, i) => ({ key: `r${i}`, pctl: { yield: 60 - i * 5, crime: 60 } }))
@@ -47,33 +47,43 @@ const F = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime']
   const r = rankPool(rows, F, w)
   const top = r.ranked[0]
   assert.equal(top.key, 'r0')
-  assert.equal(top.tier, 'A')
-  assert.ok(top.demoted)
-  assert.equal(r.ranked.filter((x) => x.tier === 'S').length, 0)
-  // missing data: counted at 50, marked incomplete, never S
+  assert.equal(top.fifth, 1); assert.ok(top.heavyWeak); assert.equal('demoted' in top, false)
+  assert.ok(!r.ranked[1].heavyWeak)
+  // missing data: counted at 50, marked incomplete, its fifth left as its rank gives it
   const rows2 = [{ key: 'm', pctl: { yield: 99 } }, ...Array.from({ length: 9 }, (_, i) => ({ key: `n${i}`, pctl: { yield: 50 - i, crime: 50 } }))]
   const r2 = rankPool(rows2, F, { ...w, crime: 1 })
   const m = r2.ranked.find((x) => x.key === 'm')
   assert.deepEqual(m.incomplete, ['crime'])
-  assert.notEqual(m.tier, 'S')
+  assert.equal(m.rank, 1); assert.equal(m.fifth, 1)
   // > 40% of weight missing: left out
   const r3 = rankPool([{ key: 'z', pctl: { yield: 99 } }], F, { ...w, crime: 5 })
   assert.equal(r3.ranked.length, 0)
 }
 
-// 4. boundary tie: equal scores straddling the S/A cut both go to S
+// 4. fifths: five equal groups by rank; equal scores share the first one's (better) fifth; a pool under five gets no
+// words (components/Fifths.tsx), the maths still returns a fifth
 {
-  const t = tiersForSorted([90, 80, 80, 70, 60, 50, 40, 30, 20, 10])   // S share of 10 = 1 item
-  assert.deepEqual(t.slice(0, 3), ['S', 'A', 'A'])
-  const t2 = tiersForSorted([90, 90, 80, 70, 60, 50, 40, 30, 20, 10])
-  assert.deepEqual(t2.slice(0, 3), ['S', 'S', 'A'])
+  assert.equal(fifthOf(0, 102), 1); assert.equal(fifthOf(19, 102), 1); assert.equal(fifthOf(20, 102), 2)
+  assert.equal(fifthOf(40, 102), 3); assert.equal(fifthOf(101, 102), 5); assert.equal(fifthOf(0, 1), 5)
+  assert.deepEqual([0, 1, 2].map((i) => fifthOf(i, 3)), [2, 4, 5])
+  assert.deepEqual(fifthsForSorted([90, 80, 80, 70, 60, 50, 40, 30, 20, 10]), [1, 1, 1, 2, 3, 3, 4, 4, 5, 5])
+  assert.deepEqual(fifthsForSorted([90, 90, 80, 70, 60, 50, 40, 30, 20, 10]).slice(0, 3), [1, 1, 2])   // the second 90 is also fifth 1
+  assert.deepEqual(fifthsForSorted([10, 10, 10, 10, 10]), [1, 1, 1, 1, 1])
+  assert.deepEqual(fifthsForSorted([]), [])
+  for (let n = 1; n <= 120; n++) {
+    const f = Array.from({ length: n }, (_, i) => fifthOf(i, n))
+    assert.ok(f.every((x, i) => x >= 1 && x <= 5 && (i === 0 || x >= f[i - 1])))
+    if (n >= 5) for (const k of [1, 2, 3, 4, 5]) assert.ok(Math.abs(f.filter((x) => x === k).length - n / 5) < 1, `${n} ${k}`)
+  }
+  assert.deepEqual(FIFTH_WORDS, { 1: 'top fifth', 2: 'upper fifth', 3: 'middle fifth', 4: 'lower fifth', 5: 'bottom fifth' })
+  assert.equal(FIFTH_MIN_POOL, 5)
 }
 
-// 5. grades and even blend
+// 5. grades
 assert.equal(gradeOf(80), 'A'); assert.equal(gradeOf(39.9), 'D'); assert.equal(gradeOf(19), 'E')
-assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
 
-// 6. real data: Philadelphia, incidents weight 5: no S-tier area graded D or E on incidents
+// 6. real data: Philadelphia, incidents weight 5: every area's fifth follows its rank; heavyWeak marks exactly the
+// areas below WEAK_BELOW on yield or incidents (both weighted 5)
 {
   const raw = {
     yield: (a) => a.yield, growth1: (a) => a.priceGrowth1 ?? a.medianYoY, growth5: (a) => a.priceGrowth5 ?? a.change5y,
@@ -88,10 +98,15 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   const r = rankPool(rows, F, w)
   const byKey = new Map(rows.map((x) => [x.key, x]))
   const name = new Map(pool.map((a) => [a.key, a.name]))
-  const s = r.ranked.filter((x) => x.tier === 'S')
-  console.log(`Philadelphia, w=5,1,1,1,2,5: ${r.ranked.length} ranked, S tier:`, s.map((x) => `${name.get(x.key)} ${x.score} incidents ${gradeOf(byKey.get(x.key).pctl.crime)}`).join('; '))
-  console.log('  held from S by the guard:', r.ranked.filter((x) => x.demoted).map((x) => name.get(x.key)).join(', ') || 'none')
-  for (const x of s) assert.ok(!['D', 'E'].includes(gradeOf(byKey.get(x.key).pctl.crime)))
+  const s = r.ranked.filter((x) => x.fifth === 1)
+  console.log(`Philadelphia, w=5,1,1,1,2,5: ${r.ranked.length} ranked, top fifth: ${s.length}, of them weak on a heavy measure:`,
+    s.filter((x) => x.heavyWeak).map((x) => name.get(x.key)).join(', ') || 'none')
+  const sc = r.ranked.map((x) => x.score)
+  for (const x of r.ranked) {
+    assert.equal(x.fifth, fifthOf(sc.indexOf(x.score), r.ranked.length))
+    const p = byKey.get(x.key).pctl
+    assert.equal(x.heavyWeak, (p.yield ?? 100) < 40 || (p.crime ?? 100) < 40)
+  }
   const m = rankPool(rows, F, w, ['crime'])
   console.log(`  with must on incidents: ${m.ranked.length} ranked, ${m.hidden.length} hidden`)
   const t0 = performance.now()
@@ -123,7 +138,7 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.deepEqual([...p.entries()].sort((x, y) => x[1] - y[1]).map((e) => e[0]), order)
 }
 
-// 8. Philadelphia, default weights (Rental income): S tier before (sales only) vs after (sales + listings)
+// 8. Philadelphia, default weights (Rental income): top fifth before (sales only) vs after (sales + listings)
 {
   const data = JSON.parse(readFileSync(new URL('../../public/data/philadelphia/areas.json', import.meta.url)))
   const pool = data.areas.filter((a) => a.median12 != null && a.sales12 >= 30)
@@ -141,14 +156,14 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   const w = { yield: 5, growth1: 1, growth5: 1, price: 1, activity: 2, crime: 1 }
   const name = new Map(pool.map((a) => [a.key, a.name]))
   const before = rankPool(build(false), F, w).ranked, after = rankPool(build(true), F, w).ranked
-  const fmt = (r) => r.filter((x) => x.tier === 'S').map((x) => `${name.get(x.key)} ${x.score}`).join(', ')
+  const fmt = (r) => r.filter((x) => x.fifth === 1).slice(0, 10).map((x) => `${name.get(x.key)} ${x.score}`).join(', ')
   console.log(`Philadelphia default weights, ${pool.filter((a) => a.listings).length}/${pool.length} areas with listing figures`)
-  console.log('  S before:', fmt(before))
-  console.log('  S after: ', fmt(after))
+  console.log('  top fifth before (first 10):', fmt(before))
+  console.log('  top fifth after (first 10): ', fmt(after))
   const rb = new Map(before.map((x) => [x.key, x.rank]))
   const moves = after.map((x) => Math.abs(x.rank - rb.get(x.key)))
-  const tierMoves = after.filter((x) => before.find((y) => y.key === x.key).tier !== x.tier).length
-  console.log(`  rank change: median ${moves.sort((a, b) => a - b)[moves.length >> 1]}, max ${Math.max(...moves)}; ${tierMoves} of ${after.length} areas changed tier`)
+  const fifthMoves = after.filter((x) => before.find((y) => y.key === x.key).fifth !== x.fifth).length
+  console.log(`  rank change: median ${moves.sort((a, b) => a - b)[moves.length >> 1]}, max ${Math.max(...moves)}; ${fifthMoves} of ${after.length} areas changed fifth`)
 }
 
 // 9. a 1-yr change is "clear" only when its likely range is all one side of zero; flagged yields are not graded
@@ -163,30 +178,23 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(yieldNotes({ yield: 5, under50kShare: 0, apartmentShare: 51 }).length, 1)
 }
 
-// 10. the shared Areas-page tier (listing cards use the same one): an even blend of three measures (5-yr change,
-// homes sold, yield); incidents and any 1-year figure play no part; an area missing more than half gets none
+// 10. the Areas page's per-measure percentiles; `missing` lists the core measures (5-yr change, homes sold, yield)
+// with no figure
 {
   const mk = (key, v, extra = {}) => ({ key, change5y: v, sales12: v, yield: v, violentRate: -v, ...extra })
   const areas = Array.from({ length: 20 }, (_, i) => mk(`a${i}`, i + 1, { medianYoY: (i * 37) % 11 - 5 }))
   areas.push({ key: 'thin', change5y: null, sales12: 3, yield: null, violentRate: 1 })
   const st = areaStandings(areas)
-  assert.equal(st.get('a19').tier, 'S')
-  assert.equal(st.get('a0').tier, 'D')
-  assert.equal(st.get('thin').tier, null)
-  const again = areaStandings(areas.map((a) => ({ ...a, medianYoY: -(a.medianYoY ?? 0), violentRate: Math.random() * 50 })))
-  assert.deepEqual([...again].map(([k, s]) => [k, s.tier]), [...st].map(([k, s]) => [k, s.tier]))   // incidents move no tier
-  assert.ok(st.get('a19').pctl.violentRate != null)        // ...but violent incidents still get their own grade
-  // a missing 5-yr change counts as the middle (50) and keeps the area out of S, never as if it matched its other parts
+  assert.ok(st.get('a19').pctl.violentRate != null)        // violent incidents get their own grade
+  assert.deepEqual(st.get('thin').missing, ['change5y', 'yield'])
   const gap = areaStandings([...areas, { key: 'nogrowth', change5y: null, sales12: 99, yield: 99, violentRate: 1 }])
-  const ng = gap.get('nogrowth')
-  assert.deepEqual(ng.missing, ['change5y'])
-  assert.ok(Math.abs(ng.blend - Math.cbrt(ng.pctl.sales12 * ng.pctl.yield * 50)) < 1e-9)
-  assert.equal(ng.tier, 'A')                                // top blend of two parts would have been S
+  assert.deepEqual(gap.get('nogrowth').missing, ['change5y'])
+  assert.equal(gap.get('nogrowth').pctl.change5y, undefined)
   assert.deepEqual(gap.get('a19').missing, [])
 }
 
 // 10b. a noisy 5-yr change is pulled toward the middle by its weight (engine change5yWeight), not dropped; it does not
-// count as missing and does not bar S
+// count as missing
 {
   assert.equal(shrunkGrowth(90, 0.5), 70)
   assert.equal(shrunkGrowth(10, 0.25), 40)
@@ -200,10 +208,6 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(st.get('thinlow').pctl.change5y, Math.round((50 + 0.1 * (raw - 50)) * 10) / 10)
   assert.equal(st.get('surelow').pctl.change5y, 7.5)
   assert.deepEqual(st.get('thinlow').missing, [])
-  assert.ok(st.get('thinlow').blend > st.get('surelow').blend)
-  // the same area with sales and yield on top of the city and a noisy, middling change can reach S
-  const top = areaStandings([...areas, mk('noisytop', 3, 0.2, { sales12: 999, yield: 99 })])
-  assert.equal(top.get('noisytop').tier, 'S')
   assert.equal(growthSure({ change5y: 3, change5yWeight: GROWTH_SURE }), true)
   assert.equal(growthSure({ change5y: 3, change5yWeight: 0.69 }), false)
   assert.equal(growthSure({ change5y: null, change5yWeight: 1 }), false)
@@ -211,18 +215,13 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(change5Range({ change5yLow: null, change5yHigh: 4 }), null)
 }
 
-// 10c. the 1-year change is graded on its shrunk percentile but never enters the tier; thin figures read N/A with
-// the count behind them
+// 10c. the 1-year change is graded on its shrunk percentile; thin figures read N/A with the count behind them
 {
   const mk = (key, g1, w1, extra = {}) => ({ key, change5y: 5, change5yWeight: 1, medianYoY: g1, change1yWeight: w1, change1ySales: 30, change5ySales: 40, sales12: 50, yield: 5, violentRate: 1, violentCount: 80, violentExpected: 90, ...extra })
   const areas = [mk('sure', 30, 0.9), mk('thin', 31, 0.1), ...Array.from({ length: 18 }, (_, i) => mk(`m${i}`, i, 0.9))]
   const st = areaStandings(areas)
   assert.equal(st.get('sure').pctl.change1y, Math.round((50 + 0.9 * (92.5 - 50)) * 10) / 10)
   assert.equal(st.get('thin').pctl.change1y, Math.round((50 + 0.1 * (97.5 - 50)) * 10) / 10)
-  assert.deepEqual(TIER_IDS, ['change5y', 'sales12', 'yield'])
-  // the tier is the same whatever the 1-year figures are
-  const flat = areaStandings(areas.map((a) => ({ ...a, medianYoY: null, change1yWeight: null })))
-  for (const a of areas) assert.equal(st.get(a.key).tier, flat.get(a.key).tier)
   assert.equal(growth1Sure(mk('x', 3, GROWTH_SURE)), true)
   assert.equal(growth1Sure(mk('x', 3, 0.69)), false)
   assert.equal(growth1Sure(mk('x', null, 1)), false)
@@ -270,7 +269,7 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(priceWhyMuted('similar'), false)
 }
 
-// 12. property incidents: graded from the city's floor, N/A below with the count, fewer grades higher, never in the tier
+// 12. property incidents: graded from the city's floor, N/A below with the count, fewer grades higher
 {
   assert.equal(propertyGraded({ propertyCount: 40, propertyExpected: 149.9, propertyMin: 150 }), false)
   assert.equal(propertyGraded({ propertyCount: 40, propertyExpected: 150, propertyMin: 150 }), true)
@@ -286,14 +285,7 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   const areas = Array.from({ length: 20 }, (_, i) => mk(`a${i}`, i))
   const st = areaStandings(areas)
   assert.ok(st.get('a0').pctl.propertyRate > st.get('a19').pctl.propertyRate)      // fewer incidents grade higher
-  assert.ok(!TIER_IDS.includes('propertyRate'))
-  // tiers and blends do not move when the property figures change or disappear
-  const flipped = areaStandings(areas.map((a) => ({ ...a, propertyRate: -a.propertyRate })))
   const gone = areaStandings(areas.map((a) => ({ ...a, propertyRate: null, propertyCount: null })))
-  for (const a of areas) {
-    assert.equal(flipped.get(a.key).tier, st.get(a.key).tier); assert.equal(flipped.get(a.key).blend, st.get(a.key).blend)
-    assert.equal(gone.get(a.key).tier, st.get(a.key).tier); assert.equal(gone.get(a.key).blend, st.get(a.key).blend)
-  }
   assert.equal(gone.get('a0').pctl.propertyRate, undefined)
   assert.equal(gradeShown(mk('x', 3, { propertyCount: 40 }), 'propertyRate'), true)                     // large area (220 expected): solid
   assert.equal(gradeShown(mk('x', 3, { propertyCount: 40, propertyExpected: 60 }), 'propertyRate'), false)
@@ -358,7 +350,7 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(whyThin({ crimeChangeFewest: 1 }, 'crime'), 'Only 1 incident, too few to tell')
 }
 
-// 16. buyer competition: a plain word, never a grade; the tier is the same with or without it
+// 16. buyer competition: a plain word, never a grade; no percentile moves with or without it
 {
   assert.equal(BUYER_LABEL, 'Buyer competition')
   assert.equal(BUYER_TIP, 'Views per listing here vs the rest of the city')
@@ -370,8 +362,8 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   const data = JSON.parse(readFileSync(new URL('../../public/data/philadelphia/areas.json', import.meta.url)))
   const strip = data.areas.map(({ buyerCompetition, buyerAttention, ...a }) => a)
   const flip = data.areas.map((a) => ({ ...a, buyerCompetition: a.buyerCompetition === 'high' ? 'low' : 'high', buyerAttention: -(a.buyerAttention ?? 0) }))
-  const tiers = (xs) => [...areaStandings(xs)].map(([k, v]) => `${k}:${v.tier}`).join()
-  assert.equal(tiers(flip), tiers(strip))
+  const pctls = (xs) => JSON.stringify([...areaStandings(xs)])
+  assert.equal(pctls(flip), pctls(strip))
 }
 
 console.log('all grades checks passed')

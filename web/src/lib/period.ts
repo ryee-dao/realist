@@ -7,7 +7,7 @@
  *  RELATIVE_MAX_MONTHS = 9: a 12-month window that ended more than 9 months ago shares under a quarter of its months
  *  with the real last 12 months, so it mostly describes the year before. The fresh cities' normal lag (deeds recorded
  *  late, plus the complete-month rule) is 3 to 8 months, so they keep the relative words.
- *  RANK_MAX_MONTHS = 18: past this, Find areas stops ranking areas for a buyer (no tiers or scores), and shows the
+ *  RANK_MAX_MONTHS = 18: past this, Find areas stops ranking areas for a buyer (no ranks or scores), and shows the
  *  figures as a dated comparison: the newest window ended more than a year and a half ago, a full extra year of
  *  sales the page cannot see. Between the two, areas are still ranked, with the period named.
  *  Age is counted in whole calendar months from `through` to today (Dec 2024 to Dec 2026 = 24). */
@@ -26,9 +26,9 @@ export const dataAge = (through: string) => thisMonth() - index(through)
 export const isDated = (city: Pick<City, 'through'>) => dataAge(city.through) > RELATIVE_MAX_MONTHS
 /** True where ranking areas for a buyer would mislead (Find areas shows a dated comparison instead). */
 export const noRanking = (city: Pick<City, 'through'>) => dataAge(city.through) > RANK_MAX_MONTHS
-/** Whether area tiers (S to D) are shown anywhere for the city: the same rule as Find areas, so a tier badge, filter
- *  or column never appears where Find areas ranks nothing (Areas, New listings cards and filter, the listing panel). */
-export const tiersShown = (city: Pick<City, 'through'>) => !noRanking(city)
+/** Whether area ranks (fifths) are shown anywhere for the city: the same rule as Find areas, so a rank, filter or
+ *  column never appears where Find areas ranks nothing (New listings cards and filter, the listing panel). */
+export const rankShown = (city: Pick<City, 'through'>) => !noRanking(city)
 
 export const shiftMonth = (m: string, k: number) => { const i = index(m) + k; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}` }
 /** A 12-month window by its end month: "2024" for a calendar year, else "12 months to Aug 2025". */
