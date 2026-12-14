@@ -1174,7 +1174,11 @@ HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
                             r"(?<!owner )(?<!owner-)(?<!seller )(?<!seller-)\boccupied\b(?! by (?:the )?(?:owners?|sellers?)\b)",
                             re.I)}
 HEADLINE_MUST = tuple(HEADLINE_TERMS)
-# A mild term never stands in for a severe one: "dated kitchen" does not tell a buyer about fire damage.
+# Which term a headline must say, most serious first: a condition term (damage, needs work, no access, violations)
+# is said by a condition term only, never by a sale term or occupancy ("Sold as-is" does not tell a buyer about fire
+# damage); a mild term never stands in for any other ("dated kitchen").
+HEADLINE_CONDITION = frozenset({"fire_water", "disclosed_damage", "structural", "condemned", "gut_shell",
+                                "repairs_needed", "no_access", "violation", "unpermitted"})
 HEADLINE_MILD = frozenset({"unrenovated"})
 # What a headline must say for a term: the fact patterns, except that a bare "no repairs" reads as a clean home.
 _HEADLINE_SAYS = {**HEADLINE_TERMS, "no_repairs_or_inspections": re.compile(
@@ -1209,6 +1213,8 @@ HEADLINE_PROBLEMS = {
     "added words": "It used words that are not together in one fact, or moved words or numbers from one fact to another. "
                    "Copy each fact's own words together and in order.",
     "a fact negated": "It dropped a fact's \"not\", \"no\" or \"never\", which turns the fact around. Keep the fact whole.",
+    "a fact trimmed": "It left off a fact's limit (up to, partly, only, zoned, allowed, could and the like), which makes "
+                      "the fact say more. Keep the limit or leave the fact out.",
     "reads as clean": "\"No repairs\" on its own reads as a home that needs none. Say \"seller will make no repairs\" or "
                       "leave it out.",
     "must-not-miss term absent": "It left out the problem or sale term. Say the most serious of the \"must\" facts in "
@@ -1217,7 +1223,12 @@ HEADLINE_PROBLEMS = {
 
 _HEADLINE_ARTICLES = {"a", "an", "the"}
 _HEADLINE_JOINS = {"and", "with", "also", "plus"}     # join two facts' phrases; never inside a phrase
-_NEGATIONS = {"not", "no", "never", "non", "without", "isn't", "aren't", "wasn't", "weren't", "doesn't", "don't"}
+_NEGATIONS = {"not", "no", "never", "non", "without", "except", "isn't", "aren't", "wasn't", "weren't", "doesn't",
+              "don't"}
+# Words that limit or hedge a fact: a phrase taken from a fact with one of these (or a negation) left off says more
+# than the fact ("Two units" from "Zoned for two units", "Finished basement" from "Partially finished basement").
+_LIMITS = {"up", "to", "about", "partly", "partially", "only", "some", "zoned", "allowed", "approved", "possible",
+           "potential", "could", "can", "may", "plans", "proposed", "pending"}
 
 
 def _headline_tokens(text):
@@ -1244,12 +1255,13 @@ def _headline_runs(s, home):
 
 
 def _unsupported_runs(s, used, home):
-    """(phrases no single fact holds, phrases every fact holding them negates): each phrase of the headline must sit,
-    word for word (by root) and in order, inside one fact, so a word or number never moves from one fact to another;
-    a phrase of numbers alone is never enough; a phrase the fact gives right after "not", "no" or "never" is the fact
-    turned around."""
+    """(phrases no single fact holds, phrases cut from a fact that negates them, phrases cut from a fact that limits
+    them): each phrase of the headline must sit, word for word (by root) and in order, inside one fact, so a word or
+    number never moves from one fact to another; a phrase of numbers alone is never enough; and the fact words it
+    leaves off, before or after, hold no negation (_NEGATIONS: the fact turned around) and no limit (_LIMITS: the
+    fact made stronger). One clean place in a fact is enough."""
     facts = [_headline_tokens(f["text"]) for f in used]
-    added, negated = [], []
+    added, negated, limited = [], [], []
     for run in _headline_runs(s, home):
         roots, phrase = [_root(t) for t in run], " ".join(run)
         if all(t.isdigit() or t in _NUMBER_WORDS or t in _TENS for t in run):
@@ -1258,12 +1270,13 @@ def _unsupported_runs(s, used, home):
         found = []
         for toks in facts:
             froots = [_root(t) for t in toks]
-            found += [toks[max(0, k - 2):k] for k in range(len(toks) - len(run) + 1) if froots[k:k + len(run)] == roots]
+            found += [set(toks[:k] + toks[k + len(run):]) for k in range(len(toks) - len(run) + 1)
+                      if froots[k:k + len(run)] == roots]
         if not found:
             added.append(phrase)
-        elif all(set(before) & _NEGATIONS for before in found):
-            negated.append(phrase)
-    return added, negated
+        elif all(left & (_NEGATIONS | _LIMITS) for left in found):
+            (negated if any(left & _NEGATIONS for left in found) else limited).append(phrase)
+    return added, negated, limited
 
 
 def headline_must(facts, covered=()):
@@ -1274,9 +1287,11 @@ def headline_must(facts, covered=()):
 
 
 def _required(must):
-    """The terms a headline must say one of: the severe ones when there are any, else the mild ones."""
+    """The terms a headline must say one of: the condition terms when there are any (HEADLINE_CONDITION), else the
+    other severe ones, else the mild ones."""
+    condition = tuple(n for n in must if n in HEADLINE_CONDITION)
     severe = tuple(n for n in must if n not in HEADLINE_MILD)
-    return severe or tuple(must)
+    return condition or severe or tuple(must)
 
 
 def check_headline_detail(headline, facts, home, must=()):
@@ -1284,9 +1299,9 @@ def check_headline_detail(headline, facts, home, must=()):
     (no full stop or punctuation at the end), at most HEADLINE_WORDS words and HEADLINE_CHARS characters, every number
     and claim word in ``facts``, none of the card summary's filters (``_text_filters``: places, opinion, people,
     advice, contact) and no jargon. Each phrase between commas and joining words sits word for word inside one fact
-    (or is the home word or the home's own type), never turned around by a "not", "no" or "never" the fact has
+    (or is the home word or the home's own type), leaving off none of the fact's negations or limits
     (``_unsupported_runs``). No bare "no repairs". When ``must`` names terms, it says one of the most serious
-    (``_required``)."""
+    (``_required``: a condition term for a home with one)."""
     used = rewrite_facts(facts, home)
     s = re.sub(r"\s+", " ", str(headline or "")).strip()
     if not s or not used:
@@ -1310,11 +1325,13 @@ def check_headline_detail(headline, facts, home, must=()):
     bad = jargon(s)
     if bad:
         return None, "jargon", bad
-    added, negated = _unsupported_runs(s, used, home)
+    added, negated, limited = _unsupported_runs(s, used, home)
     if added:
         return None, "added words", added
     if negated:
         return None, "a fact negated", negated
+    if limited:
+        return None, "a fact trimmed", limited
     if re.search(r"(?<!make )\bno repairs?\b", _norm(s)):
         return None, "reads as clean", ["no repairs"]
     required = _required(must)
@@ -1832,7 +1849,8 @@ def headline_pending(homes, results, today=None):
         if not (r and r.get("facts") and r.get("promptVersion") == PROMPT_VERSION
                 and r.get("headlineVersion") != HEADLINE_VERSION):
             continue
-        if today is not None and (_posted(h) or date.min) < today - timedelta(days=HEADLINE_DAYS):
+        # a listing with no list date counts as listed today, as the summary pass keeps it (``prune``)
+        if today is not None and (_posted(h) or today) < today - timedelta(days=HEADLINE_DAYS):
             continue
         net = r.get("safetyNet") if isinstance(r.get("safetyNet"), dict) else {}
         if set(net.get("missed") or []) & _MISSED_SKIP:

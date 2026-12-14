@@ -451,6 +451,45 @@ class HeadlineChecks(unittest.TestCase):
                             why="must-not-miss term absent")
 
 
+    def test_a_limit_left_off_before_is_rejected(self):
+        self.assertRejected("Two units", facts=fact_list("Zoned for two units", "Garage"), why="a fact trimmed")
+
+    def test_up_to_left_off_is_rejected(self):
+        self.assertRejected("4 units, garage", facts=fact_list("Up to 4 units allowed", "Garage"), why="a fact trimmed")
+
+    def test_partially_left_off_is_rejected(self):
+        self.assertRejected("Finished basement, garage", facts=fact_list("Partially finished basement", "Garage"),
+                            why="a fact trimmed")
+
+    def test_a_negation_left_off_after_is_rejected(self):
+        self.assertRejected("Three units, garage", facts=fact_list("Three units", "Garage not included"),
+                            why="a fact negated")
+
+    def test_kept_probe_rows_still_pass(self):
+        for h in ("Sold as is, three units", "Three units and garage, sold as-is", "Three units, as-is"):
+            self.assertEqual(self.check(h)[1], None, h)
+
+    def test_occupancy_does_not_cover_fire_damage(self):
+        facts = [{"text": "Fire damage", "kind": "issue"}, {"text": "Tenant in place", "kind": "terms"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertRejected("Tenant in place, two units", facts=facts, why="must-not-miss term absent")
+
+    def test_cash_only_does_not_cover_condemned(self):
+        facts = [{"text": "Condemned", "kind": "issue"}, {"text": "Cash only", "kind": "terms"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertRejected("Cash only, two units", facts=facts, why="must-not-miss term absent")
+
+    def test_as_is_does_not_cover_fire_damage(self):
+        facts = [{"text": "Fire damage", "kind": "issue"}, {"text": "Sold as-is", "kind": "terms"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertRejected("Sold as-is, two units", facts=facts, why="must-not-miss term absent")
+
+    def test_condition_term_said_passes_beside_sale_terms(self):
+        facts = [{"text": "Fire damage", "kind": "issue"}, {"text": "Sold as-is", "kind": "terms"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertEqual(self.check("Fire damage, sold as-is", facts=facts)[1], None)
+
+
 class HeadlineMust(unittest.TestCase):
     def test_must_names_problems_and_sale_terms_only(self):
         for name in ("as_is", "cash_only", "estate_sale", "distressed_sale", "tenant_occupied", "fire_water",
@@ -503,6 +542,10 @@ class HeadlinePending(unittest.TestCase):
         homes = self.homes(("A", "2026-12-01"), ("C", "2026-12-03"))
         results = {"A": self.record(), "C": self.record()}
         self.assertEqual([h["key"] for h, _, _ in ls.headline_pending(homes, results, today=date(2027, 1, 2))], ["C"])
+
+    def test_a_listing_without_a_list_date_is_queued_like_the_summary_pass(self):
+        home = dict(self.HOME, key="A", description=self.TEXT)
+        self.assertEqual(len(ls.headline_pending([home], {"A": self.record()}, today=date(2027, 1, 2))), 1)
 
     def test_a_missed_problem_term_skips_the_listing(self):
         results = {"A": self.record(facts=fact_list("Three units"), safetyNet={"covered": [], "missed": ["as_is"]})}
