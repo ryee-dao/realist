@@ -111,7 +111,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
       out.push({
         id: a.key, lat: a.lat, lon: a.lon, radius: noCounts ? 10 : 5 + Math.sqrt(a.sales12 / maxSales) * 13,
         color: cssVar(`--${M.ramp}-${classOf(v, bounds) + 1}`),
-        tip: `${a.name}${a.group ? ` (${a.group})` : ''}: ${M.id === 'price' ? '' : M.id === 'change' ? `${P.dated ? `change ${P.span1}` : '1-yr change'} ${pct(a.medianYoY)} · ` : `${M.label.toLowerCase()} ${M.fmt(v)} · `}${city.priceSource ? '≈' : ''}${usd(a.median12)} median${noCounts ? '' : `, ${num(a.sales12)} sold`}`,
+        tip: `${a.name}${a.group ? ` (${a.group})` : ''}: ${M.id === 'price' ? '' : M.id === 'change' ? `${P.dated ? `change ${P.span1}` : '1-yr change'} ${pct(a.medianYoY)}, ` : `${M.label.toLowerCase()} ${M.fmt(v)}, `}${city.priceSource ? '≈' : ''}${usd(a.median12)} median${noCounts ? '' : `, ${num(a.sales12)} sold`}`,
       })
     }
     return out.sort((a, b) => b.radius - a.radius)
@@ -211,7 +211,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
                   <td><b>{a.name}</b>{a.group && <span className="muted"> {a.group}</span>}{zipsBeside(a.name, a.zips).length > 0 && <span className="muted a-zip">{zipsBeside(a.name, a.zips).join(', ')}</span>}</td>
                   <td className="num">{usd(a.median12)}</td>
                   <td className="num">{growth1(a) == null ? <NAVal title={whyThin(a, 'change1y')} /> : pct(growth1(a))}</td>
-                  <td className="num">{growth5(a) == null ? <NAVal title={[whyThin(a, 'change5y'), sameHome(a.repeat5, 0)].filter(Boolean).join(' · ') || null} /> : pct(growth5(a), 0)}</td>
+                  <td className="num">{growth5(a) == null ? <NAVal title={[whyThin(a, 'change5y'), sameHome(a.repeat5, 0)].filter(Boolean).join(', ') || null} /> : pct(growth5(a), 0)}</td>
                   {!noSize && <td className="num">{a.ppsf12 == null ? '–' : usd(a.ppsf12)}</td>}
                   {!noCounts && <td className="num">{num(a.sales12)}</td>}
                   <td className={`num ${rentMuted(a) ? 'a-unclear' : ''}`} title={a.rent == null ? undefined : rentLines(a).join('\n')}>{a.rent == null ? '–' : usd(a.rent)}</td>
@@ -241,7 +241,7 @@ const sameHome = (v: number | null | undefined, digits: number) =>
 
 function top(areas: Area[], dir: 1 | -1): string {
   const ranked = areas.filter((a) => a.median12 != null).sort((a, b) => ((b.median12 as number) - (a.median12 as number)) * dir)
-  return ranked.length ? `${ranked[0].name} · ${usd(ranked[0].median12)}` : '–'
+  return ranked.length ? `${ranked[0].name}, ${usd(ranked[0].median12)}` : '–'
 }
 
 /** Rows that are plain figures (no better direction, bar in neutral blue); the rest sit in their own group below. */
@@ -319,7 +319,7 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
   const [open, setOpen] = useState<string | null>(null)
   const pos = usePositions(data.areas)
   const cx = city.context
-  const vs = (c: string | null) => (c == null ? '' : ` · city ${c}`)
+  const vs = (c: string | null) => (c == null ? '' : `, city ${c}`)
   const ends = (id: PosId, fmt: (v: number) => string): [string, string] | undefined =>
     pos[id].lo == null || pos[id].hi == null ? undefined : [fmt(pos[id].lo!), fmt(pos[id].hi!)]
   const at = (id: PosId) => pos[id].pctl(area.key)
@@ -377,8 +377,8 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
   const noSize = city.kpi.ppsf12 == null && city.kpi.ppsf == null && area.ppsf12 == null
   const shown = () => rows.filter((r) => !(city.countsNotVolume && r.id === 'sold') && !(noSize && r.id === 'ppsf') && !(cx.yieldOff && r.id === 'yield'))   // read after the rows below are added
 
-  const changeSpan = (cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? ` · to ${monthLabel(cx.crimeChangeThrough)}` : '') +
-    (cx.crimeChangeNote ? ` · ${cx.crimeChangeNote}` : '')
+  const changeSpan = (cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? `, to ${monthLabel(cx.crimeChangeThrough)}` : '') +
+    (cx.crimeChangeNote ? `, ${cx.crimeChangeNote}` : '')
   const chg = incidentChange(area), cityChg = incidentChange(cx)
   // the town publishes no open incident data (Alameda County): said so, never N/A or zero
   if (noIncidentData(area)) rows.push({ id: 'inc', label: 'Incidents', value: <span className="a-unclear">{NO_OPEN_DATA}</span> })

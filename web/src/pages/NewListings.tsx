@@ -148,7 +148,7 @@ export default function NewListings({ city }: { city: City }) {
   const pins: ListingPin[] = useMemo(() => {
     const all = filtered.filter((c) => c.lat != null && c.lon != null).map((c) => ({
       id: c.id, lat: c.lat!, lon: c.lon!, label: c.price ? pinLabel(c.price) : '?', age: ageClass(daysSince(c.date)),
-      tip: `Asking ${c.price ? money(c.price) : 'not given'} · ${c.address ?? ''}`, dim: !onPage.has(c.id),
+      tip: `Asking ${c.price ? money(c.price) : 'not given'}, ${c.address ?? ''}`, dim: !onPage.has(c.id),
     }))
     return [...all.filter((p) => !p.dim), ...all.filter((p) => p.dim)]   // the page's pins are labelled first
   // eslint-disable-next-line react-hooks/exhaustive-deps

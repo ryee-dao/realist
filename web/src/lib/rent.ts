@@ -18,7 +18,7 @@ export const yieldOn = (cx: { yieldOff?: true }) => !cx.yieldOff
 
 const bed = (k: string) => (k === '0' ? 'studio' : `${k === '5' ? '5+' : k} bd`)
 
-/** "1 bd $1,050 · 2 bd $1,300 · 3 bd $1,600": HUD fair market rents where published, else the Census survey. */
+/** "1 bd $1,050, 2 bd $1,300, 3 bd $1,600": HUD fair market rents where published, else the Census survey. */
 export function bedsLine(r: RentPicture): string | null {
   const hud = r.rentHud?.beds, census = r.rentPaid?.reliable ? r.rentPaid.beds : null
   const beds = hud && Object.keys(hud).length ? hud : census
@@ -26,7 +26,7 @@ export function bedsLine(r: RentPicture): string | null {
   const common = ['1', '2', '3'].filter((k) => beds[k] != null)     // keep it to one short line
   const keys = common.length ? common : Object.keys(beds).sort()
   if (!keys.length) return null
-  const line = keys.map((k) => `${bed(k)} ${usd(beds[k])}`).join(' · ')
+  const line = keys.map((k) => `${bed(k)} ${usd(beds[k])}`).join(', ')
   return beds === hud ? `${line} (HUD${r.rentHud?.year ? ` FY${r.rentHud.year}` : ''}, recent movers)` : `${line} (Census survey ${r.rentPaid?.period ?? ''})`
 }
 
@@ -42,7 +42,7 @@ export const paidBeside = (r: RentPicture): number | null =>
 export function rentLines(r: WithRent, city?: WithRent | null): string[] {
   const out: string[] = []
   const p = r.rentPaid
-  if (r.rentAsking != null) out.push(`New leases ${usd(r.rentAsking)}${r.rentYoY != null ? ` · ${r.rentYoY >= 0 ? 'up' : 'down'} ${Math.abs(r.rentYoY).toFixed(1)}% in a year` : ''}`)
+  if (r.rentAsking != null) out.push(`New leases ${usd(r.rentAsking)}${r.rentYoY != null ? `, ${r.rentYoY >= 0 ? 'up' : 'down'} ${Math.abs(r.rentYoY).toFixed(1)}% in a year` : ''}`)
   else if (r.rentYoY != null) out.push(`Asking rents ${pct(r.rentYoY)} in a year`)
   if (p?.reliable && p.today != null) out.push(`Tenants pay ${usd(p.today)} (Census, brought to today)`)
   else if (p?.reliable) out.push(`Tenants paid ${usd(p.value)} (Census survey ${p.period})`)

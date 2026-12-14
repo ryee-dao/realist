@@ -27,7 +27,7 @@ export function MiniBar({ v, c, lo, hi, tone, tip }: { v: number | null; c: numb
       {lo < 0 && <i className="a-bar-zero" style={{ left: `${base}%` }} />}
       <i className="a-bar-fill" style={{ left: `${Math.min(base, p)}%`, width: `${Math.max(Math.abs(p - base), 2)}%` }} />
       {c != null && <i className="a-bar-city" style={{ left: `${pos(c)}%` }} />}
-      {tip && <span className="a-tip"><b className={cls}>Area {tip.area}</b>{tip.city != null && <> · City {tip.city}</>}</span>}
+      {tip && <span className="a-tip"><b className={cls}>Area {tip.area}</b>{tip.city != null && <>, City {tip.city}</>}</span>}
     </span>
   )
 }

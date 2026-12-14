@@ -120,7 +120,7 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
 
       <section className="card f-rank">
         <header className="card-head">
-          <div><h3>{areas.length} {city.areaNoun.toLowerCase()}s</h3>{sel && <p>{sel.name} · <a href={`#/${city.id}/areas?area=${encodeURIComponent(sel.key)}`}>Detailed view</a></p>}</div>
+          <div><h3>{areas.length} {city.areaNoun.toLowerCase()}s</h3>{sel && <p>{sel.name}, <a href={`#/${city.id}/areas?area=${encodeURIComponent(sel.key)}`}>Detailed view</a></p>}</div>
           <label className="field"><span>Find</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name" /></label>
         </header>
         <div className="table-scroll f-table">

@@ -180,16 +180,16 @@ export default function App() {
 
         <footer className="footer">
           <span className="footer-note">
-            <b>Public records and listings, analysed. Not an appraisal or financial advice — check the facts before you buy.</b>{' '}
+            <b>Public records and listings, analysed. Not an appraisal or financial advice. Check the facts before you buy.</b>{' '}
             Corrections or removals: <a href={`mailto:${site.email}`}>{site.email}</a>
           </span>
           {/* where the city's figures come from and how recent they are: kept here, not at the top of each page */}
           {index && !global && city && <span className="footer-data">
             {city.recordedFrom
-              ? <>{city.rows.toLocaleString('en-US')} home sales since {city.firstSale.slice(0, 4)} · ≈ tax-roll estimates before {monthLabel(city.recordedFrom.slice(0, 7))} · newest sale {dateLabel(city.latestSale)}, {monthsAgo(city.latestSale)} months ago</>
+              ? <>{city.rows.toLocaleString('en-US')} home sales since {city.firstSale.slice(0, 4)}, ≈ tax-roll estimates before {monthLabel(city.recordedFrom.slice(0, 7))}, newest sale {dateLabel(city.latestSale)}, {monthsAgo(city.latestSale)} months ago</>
               : city.priceSource
-              ? <>{city.rows.toLocaleString('en-US')} sales seen in {city.name} tax records since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}{city.provisionalYear ? ` · ${city.provisionalYear} still provisional` : ''}</>
-              : <>{city.rows.toLocaleString('en-US')} recorded {city.name} home sales since {city.firstSale.slice(0, 4)} · through {monthLabel(city.through)}</>}
+              ? <>{city.rows.toLocaleString('en-US')} sales seen in {city.name} tax records since {city.firstSale.slice(0, 4)}, through {monthLabel(city.through)}{city.provisionalYear ? `, ${city.provisionalYear} still provisional` : ''}</>
+              : <>{city.rows.toLocaleString('en-US')} recorded {city.name} home sales since {city.firstSale.slice(0, 4)}, through {monthLabel(city.through)}</>}
           </span>}
           <span>Built by <a href={site.authorUrl} target="_blank" rel="noopener noreferrer">{site.author}</a></span>
         </footer>
