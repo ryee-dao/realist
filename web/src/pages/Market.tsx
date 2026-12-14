@@ -4,6 +4,7 @@ import { Areas, City, Overview, useData } from '../lib/data'
 import { AreaSeries, hashParam, setHashParam } from '../lib/areaTrends'
 import { compact, monthLabel, num, pct, usd, usdCompact } from '../lib/format'
 import { priceWhyMuted } from '../lib/grades'
+import { isThin, sharePct } from '../lib/listingsCard'
 import ChartCard from '../charts/ChartCard'
 import LineChart, { LineSeries } from '../charts/LineChart'
 import ColumnChart from '../charts/ColumnChart'
@@ -123,12 +124,17 @@ export default function Market({ city }: { city: City }) {
       {data.listings && (() => {
         const l = data.listings
         const foot = `Listings, ${monthLabel(l.month)}, vs a year earlier`
+        // figures the engine marks as resting on few homes are marked as on the Neighborhoods card (lib/listingsCard.ts);
+        // the cut share's change is marked only where the share itself is not
+        const small = <span className="muted"> (small sample)</span>
+        const cutThin = l.priceCutShare != null && isThin(l, 'priceCutShare')
         return (
           <div className="tiles market-tiles">
-            <StatTile label="Homes for sale" value={num(l.active)}><Delta value={l.activeYoY} short /> <span className="muted">{foot}</span></StatTile>
+            <StatTile label="Homes for sale" value={num(l.active)}><Delta value={l.activeYoY} short />{l.activeYoY != null && isThin(l, 'activeYoY') && small} <span className="muted">{foot}</span></StatTile>
             <StatTile label="Newly listed" value={num(l.newListings)}><Delta value={l.newListingsYoY} short /> <span className="muted">{foot}</span></StatTile>
             <StatTile label="Median asking price" value={usdCompact(l.listPrice)}><Delta value={l.listPriceYoY} short /> <span className="muted">Asking, not sale prices</span></StatTile>
-            <StatTile label="Listings with a price cut" value={l.priceCutShare == null ? '–' : `${l.priceCutShare.toFixed(0)}%`}><Delta value={l.priceCutShareYoY} points short /> <span className="muted">{foot}</span></StatTile>
+            <StatTile label={<>Listings with a price cut{cutThin && small}</>} value={l.priceCutShare == null ? '–' : sharePct(l.priceCutShare / 100)}>
+              <Delta value={l.priceCutShareYoY} points short />{!cutThin && l.priceCutShareYoY != null && isThin(l, 'priceCutShareYoY') && small} <span className="muted">{foot}</span></StatTile>
           </div>
         )
       })()}
