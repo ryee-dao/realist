@@ -155,8 +155,8 @@ AREAS_GRADED = {
 
 
 def areas_tiers(areas, use_listings=True, weights=None, ends=TIER_ENDS, listed_share=LISTED_SHARE, graded=None):
-    """Areas.tsx standing: percentile per graded measure, even geometric blend of those present (>= half), tierOf by
-    rank. `weights` (per measure) only for the sensitivity runs; the page uses 1 for each. Returns {key: (tier, blend)}
+    """Areas.tsx standing as at the 2026-11-26 run: percentile per graded measure, even geometric blend of those present
+    (>= half), placed in the earlier five groups by rank (tier_of; grades.ts had tierOf then, the site now shows fifths). `weights` (per measure) only for the sensitivity runs; the page uses 1 for each. Returns {key: (tier, blend)}
     and the per-measure percentiles."""
     graded = graded or AREAS_GRADED
     items = [(a["key"], a) for a in areas]
@@ -191,7 +191,8 @@ def screener_raw(a, f, violent_x=VIOLENT_X):
 
 def screener(areas, w, min_sales=SCREEN_MIN, must=(), use_listings=True, ends=TIER_ENDS, weak=WEAK_BELOW, violent_x=VIOLENT_X,
              listed_share=LISTED_SHARE, max_price=None):
-    """Screener.tsx pool + grades.ts rankPool(). Returns {key: (tier, score, rank)}."""
+    """Screener.tsx pool + grades.ts rankPool() as at the 2026-11-26 run, with the earlier five groups (not today's
+    fifths). Returns {key: (tier, score, rank)}."""
     pool = [a for a in areas if a.get("median12") is not None and a["sales12"] >= min_sales and (max_price is None or a["median12"] <= max_price)]
     items = [(a["key"], a) for a in pool]
     pc = {}
@@ -526,7 +527,8 @@ def tier_table(tiers, outcome):
 
 
 def rank_tiers(scores):
-    """Tier by rank for {key: score} (higher better); used for the baselines so every rule gets the same tier shares."""
+    """Earlier five group (TIERS, not the site's fifths) by rank for {key: score} (higher better); used for the
+    baselines so every rule gets the same group shares."""
     ks = sorted((k for k in scores if scores[k] is not None), key=lambda k: -scores[k])
     return {k: tier_of(i, len(ks)) for i, k in enumerate(ks)}
 

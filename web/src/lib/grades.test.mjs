@@ -360,4 +360,14 @@ assert.equal(gradeOf(80), 'A'); assert.equal(gradeOf(39.9), 'D'); assert.equal(g
   assert.equal(pctls(flip), pctls(strip))
 }
 
+// the 40%-missing-weight rule at its boundary: exactly 40% missing is kept, more is left out
+{
+  const two = ['yield', 'crime']
+  const row = [{ key: 'a', pctl: { yield: 70 } }]
+  assert.deepEqual(rankPool(row, two, { yield: 6, crime: 4 }).ranked.map((r) => r.key), ['a'])
+  assert.deepEqual(rankPool(row, two, { yield: 6, crime: 4 }).ranked[0].incomplete, ['crime'])
+  assert.deepEqual(rankPool(row, two, { yield: 6, crime: 5 }).ranked, [])
+  assert.deepEqual(rankPool(row, two, { yield: 6, crime: 5 }).hidden, [])
+}
+
 console.log('all grades checks passed')
