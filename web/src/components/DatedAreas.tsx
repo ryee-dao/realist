@@ -6,7 +6,7 @@ import { periods } from '../lib/period'
 import { yieldHead, yieldOn } from '../lib/rent'
 import { classOf, quintiles, SCALE } from './MapView'
 import SectionMap, { escapeHtml, SectionFill } from './SectionMap'
-import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from './bits'
+import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip, TableDialog } from './bits'
 import { InfoTip } from './InfoTip'
 import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerLevel, gradeHollow, gradeOf, gradeStyle, gradeTip, Graded, hollowStyle, hollowTip, incidentsWord,
   noIncidentData, NO_OPEN_DATA, PROPERTY_DEF, propertyHead, Ramp, useRamp, whyThin } from '../lib/grades'
@@ -121,11 +121,12 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
 
       <section className="card f-rank">
         <header className="card-head">
-          <div>{tableOpen && <h3>{areas.length} {city.areaNoun.toLowerCase()}s</h3>}{sel && <p>{sel.name}, <a href={`#/${city.id}/areas?area=${encodeURIComponent(sel.key)}`}>Detailed view</a></p>}</div>
-          {tableOpen && <label className="field"><span>Find</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name" /></label>}
+          <div>{sel && <p>{sel.name}, <a href={`#/${city.id}/areas?area=${encodeURIComponent(sel.key)}`}>Detailed view</a></p>}</div>
         </header>
-        <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={() => setTableOpen(!tableOpen)}>{tableOpen ? 'Hide the table' : `See all ${areas.length} ${city.areaNoun.toLowerCase()}s in a table`}</button>
-        {tableOpen && <div className="table-scroll f-table">
+        <button className="lc-link f-tablebtn" aria-haspopup="dialog" onClick={() => setTableOpen(true)}>{`See all ${areas.length} ${city.areaNoun.toLowerCase()}s in a table`}</button>
+        <TableDialog open={tableOpen} onClose={() => setTableOpen(false)} title={`${areas.length} ${city.areaNoun.toLowerCase()}s`}
+          tools={<label className="field"><span>Find</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name" /></label>}>
+        <div className="table-scroll f-table">
           <table className="data compact da-table">
             <thead>
               <tr className="da-groups">
@@ -148,7 +149,7 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
             </thead>
             <tbody>
               {rows.map((a) => (
-                <tr key={a.key} className={`click ${a.key === picked ? 'sel' : ''}`} onClick={() => { setPicked(a.key); revealOnPhone(document.querySelector('.dated-areas .f-controls')) }}>
+                <tr key={a.key} className={`click ${a.key === picked ? 'sel' : ''}`} onClick={() => { setPicked(a.key); setTableOpen(false); revealOnPhone(document.querySelector('.dated-areas .f-controls')) }}>
                   <td className="f-name"><b>{a.name}</b></td>
                   {show.violent && <td className="num">{rate(a, 'violentRate')}</td>}
                   {show.property && <td className="num">{rate(a, 'propertyRate')}</td>}
@@ -163,7 +164,8 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
               ))}
             </tbody>
           </table>
-        </div>}
+        </div>
+        </TableDialog>
       </section>
     </div>
   )

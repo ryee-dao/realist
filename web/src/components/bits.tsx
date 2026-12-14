@@ -1,4 +1,4 @@
-import { ReactNode } from 'react'
+import { ReactNode, useEffect, useId, useRef } from 'react'
 import { pct } from '../lib/format'
 import { InfoTip } from './InfoTip'
 import { EST_TIP } from '../lib/roll'
@@ -99,4 +99,33 @@ export function SortHeadTip<K extends string>({ tip, ...p }: Parameters<typeof S
 /** The neighborhood card's watchlist button (also on the Neighborhoods page). */
 export function WatchButton({ on, onClick }: { on: boolean; onClick: () => void }) {
   return <button className={`ghost small f-watch-btn ${on ? 'on' : ''}`} aria-pressed={on} onClick={onClick}>{on ? '★ Watching' : '☆ Watch'}</button>
+}
+
+/** A table in a modal sheet over a dimmed page (Find areas' all-areas table): a native <dialog>, so the page behind is
+ *  inert, focus stays inside and goes back to the link that opened it, and Escape closes it, as do Close and a click on
+ *  the dimmed page. `tools` sit beside the title (a filter, a search box); the body scrolls inside the sheet. */
+export function TableDialog({ open, onClose, title, tools, children }: {
+  open: boolean; onClose: () => void; title: ReactNode; tools?: ReactNode; children: ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const id = useId()
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) d.showModal()
+    else if (!open && d.open) d.close()
+  }, [open])
+  return (
+    <dialog ref={ref} className="t-dialog" aria-labelledby={`${id}-t`} onClose={onClose}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      {open && <div className="t-dialog-sheet">
+        <header className="t-dialog-head">
+          <h3 id={`${id}-t`}>{title}</h3>
+          {tools}
+          <button type="button" className="lc-link t-dialog-close" onClick={onClose}>Close</button>
+        </header>
+        {children}
+      </div>}
+    </dialog>
+  )
 }

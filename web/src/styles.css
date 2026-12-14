@@ -179,6 +179,10 @@ table.data tr.sel td:first-child { background: linear-gradient(var(--flag), var(
 .leaflet-bar a { background: var(--surface) !important; color: var(--text) !important; border-color: var(--line) !important; }
 .leaflet-bar, .leaflet-touch .leaflet-bar { box-shadow: none; border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
 .leaflet-bar a:first-child, .leaflet-bar a:last-child { border-radius: 0; }
+/* Leaflet makes a map focusable (its arrow keys and +/- move and zoom it), so a click focuses it: no ring around the
+   whole map. A keyboard user sees the zoom buttons' edge turn ink instead while the map has focus */
+.leaflet-container:focus { outline: none; }
+.leaflet-container:focus-visible .leaflet-bar { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 /* touch screens: one finger scrolls the page; a one-finger drag on a map flashes this hint (MapView.tsx touchFriendly) */
 .map.map-hint::after { content: "Use two fingers to move the map"; position: absolute; inset: 0; z-index: 1000; display: grid; place-items: center;
   padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.45); color: #fff; font: 600 14px var(--font); pointer-events: none; }
@@ -328,10 +332,12 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
   .ghost.small { min-height: 40px; }
   .sort { padding-block: 10px; margin-block: -10px; }
   .footer a { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
-  .lc-link, .f-must, .f-how summary, .pipe-link { position: relative; }
-  .lc-link::before, .f-must::before, .f-how summary::before, .pipe-link::before {
-    content: ""; position: absolute; inset: -9px -4px;
+  .lc-link, .f-must, .f-how summary, .pipe-link, .tv-switch, .brand { position: relative; }
+  .lc-link::before, .f-must::before, .f-how summary::before, .pipe-link::before, .tv-switch::before, .brand::before {
+    content: ""; position: absolute; inset: -12px -4px;
   }
+  .shell .side .item, .shell .menu-btn { min-height: 40px; }
+  .leaflet-touch .leaflet-bar a { width: 40px; height: 40px; line-height: 40px; }
   .f-chip { padding-block: 5px; }
 }
 /* phones: the yellow "!" tip opens full width just under its mark, never off screen. placeTip (components/bits.tsx)

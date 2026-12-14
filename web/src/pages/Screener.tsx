@@ -1,15 +1,14 @@
 import '../styles/finder.css'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
-import { cssVar, Theme, useMedia } from '../lib/hooks'
+import { Area, Areas, City, Grid, useData } from '../lib/data'
+import { cssVar, Theme } from '../lib/hooks'
 import { andList, monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
-import { isThin, sharePct } from '../lib/listingsCard'
 import { incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Fifth, FIFTH_MIN_POOL, FIFTH_WORDS, FIFTHS, fifthStyle, useRamp, WEAK_BELOW } from '../lib/grades'
 import { goalFifthTip, goalLabel, effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
 import { useGoal } from '../lib/useGoal'
 import { GoalPicker, WeightSliders } from '../components/GoalWeights'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
-import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip } from '../components/bits'
+import { NAVal, revealOnPhone, Segmented, SortHead, SortHeadTip, TableDialog } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
 import { Fifths } from '../components/Fifths'
 import { listingsHref, useWatchlist } from '../lib/areaPick'
@@ -65,20 +64,20 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-/** Where sheets sit over the map (styles/finder.css, from 1000px, where the map is the page's fixed background): the
- *  goal and list column at the left, the selected area's sheet at the right (from 1280px) and the page head above the
- *  stage at the top. The room each covers, measured with the page at its top, so the city is fitted into the open
- *  middle; null where the sheets stack under the map. `edges`: where the column ends and the right sheet starts, from
- *  the map's left and right (the street tiles fade toward the ground beyond them). */
-function sheetPad(stage: HTMLElement | null): { pad: { left: number; right: number; top: number; bottom: number }; edges: { left: number; right: number } } | null {
-  const box = stage?.querySelector<HTMLElement>('.f-mapbox')
-  if (!stage || !box || getComputedStyle(box).position !== 'fixed') return null
-  const rect = (sel: string) => stage.querySelector(sel)?.getBoundingClientRect() ?? null
-  const map = box.getBoundingClientRect(), side = rect('.f-sidecol'), detail = rect('.f-mapcard .f-detail')
-  if (!side) return null
-  const top = stage.getBoundingClientRect().top + window.scrollY - map.top   // where the stage starts with the page at its top
-  const left = Math.round(side.right - map.left), right = detail && detail.width > 0 && detail.left > side.right ? Math.round(map.right - detail.left) : 0
-  return { pad: { left: left + 24, right: right + 24, top: Math.max(16, Math.round(top) + 16), bottom: 48 }, edges: { left, right } }
+/** Where sheets sit over the map (styles/finder.css, from 1000px): the goal and list column over its left, the selected
+ *  area's sheet over its right (from 1280px) and the key over its foot. The room each covers, measured, so the city is
+ *  fitted clear of them; null where the sheets stack under the map. */
+function sheetPad(stage: HTMLElement | null): { left: number; right: number; top: number; bottom: number } | null {
+  const rect = (sel: string) => stage?.querySelector(sel)?.getBoundingClientRect() ?? null
+  const map = rect('.f-mapbox')
+  if (!map) return null
+  const across = (r: DOMRect | null) => !!r && r.left < map.right && r.right > map.left && r.top < map.bottom
+  const side = rect('.f-sidecol'), detail = rect('.f-mapcard .f-detail'), key = rect('.f-legend')
+  const sideOver = across(side) && side!.bottom > map.top, detailOver = across(detail) && detail!.bottom > map.top
+  if (!sideOver && !detailOver) return null
+  const keyOver = across(key) && key!.bottom > map.top
+  return { left: sideOver ? Math.round(side!.right - map.left) + 16 : 16, right: detailOver ? Math.round(map.right - detail!.left) + 16 : 16,
+    top: 16, bottom: keyOver ? Math.max(16, Math.round(map.bottom - key!.top) + 8) : 16 }
 }
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
@@ -97,31 +96,21 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'rank', dir: 1 })
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
-  const tableRef = useRef<HTMLElement>(null)
-  // the sheets' room over the map and where the tiles fade (finder.css --fade-l, --fade-r), re-measured when the stage
-  // changes size (a resize or a turn across the breakpoint), not on scroll: the map holds still
+  // the sheets' room over the map, re-measured when the stage changes size (a resize, a turn across the breakpoint, the
+  // goal opening)
   const stageRef = useRef<HTMLDivElement>(null)
   const [pad, setPad] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null)
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    const measure = () => {
-      const m = sheetPad(el)
-      el.style.setProperty('--fade-l', `${m?.edges.left ?? 0}px`)
-      el.style.setProperty('--fade-r', `${m?.edges.right ?? 0}px`)
-      setPad((old) => { const p = m?.pad ?? null; return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p })
-    }
+    const measure = () => setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p })
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
-    if (el.parentElement) ro.observe(el.parentElement)   // the band above the stage grows (e.g. "Your areas" appears)
     return () => ro.disconnect()
   }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
-  const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
-  // the selected area's sheet: over the map's right edge from 1280px, stacked beside the list under 1000px; between,
-  // where the map is too narrow for it beside the column, in the column above the list (styles/finder.css)
-  const detailOnMap = !useMedia('(min-width: 1000px) and (max-width: 1279.98px)')
+  const [tableOpen, setTableOpen] = useState(false)   // the full table, in a dialog over the page
   const [tuning, setTuning] = useState(false)   // the goal, sliders and limits open on "Change"
   // the watchlist: starred areas, kept in this browser, carried to New listings (lib/areaPick.ts)
   const [watchlist, toggleWatch] = useWatchlist(city.id)
@@ -248,12 +237,10 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const medianWindow = `12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`
   const helpTip = [...howFor(P), `Median prices cover the ${medianWindow}.`, 'Star an area to follow its homes for sale.'].join(' ')
   const fifthsShown = scored.length >= FIFTH_MIN_POOL
-  // the page's one sentence under the heading: what is ranked, and from what (the footer's sales count)
-  const noun = city.areaNoun.toLowerCase()
-  const from = [`${city.rows.toLocaleString('en-US')} ${city.name} home sales`, offered('yield') && 'rents', (offered('crime') || offered('property')) && 'police incident reports'].filter(Boolean) as string[]
-  const lede = `See where to buy, ${noun} by ${noun}: every one ranked for your goal from ${andList(from)}.`
-  // the table opens under the map, out of sight on a wide screen: bring it into view
-  const toggleTable = () => { const open = !tableOpen; setTableOpen(open); if (open) requestAnimationFrame(() => tableRef.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })) }
+  // the page's one sentence under the heading: what to do
+  const lede = 'Pick a goal, then tap an area to see its figures.'
+  // a row of the table: select the area and close the table, so the map and its sheet show it
+  const pickFromTable = (key: string) => { setTableOpen(false); openArea(key) }
 
   const detailSheet = (
     <section className="f-sheet f-detail" ref={detailRef}>
@@ -294,7 +281,6 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
             )
           })}
         </div>
-        {sel.area.listings && <ListingLine l={sel.area.listings} />}
         <div className="f-detail-actions">
           <a className="f-open" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed view</a>
           <button className={`ghost sv-save ${watched(sel.area) ? 'on' : ''}`} aria-pressed={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)}>{watched(sel.area) ? 'Saved ✓' : 'Save area'}</button>
@@ -307,12 +293,13 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
       <p className="f-lede">{lede}</p>
       <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
 
-      {/* from 1000px the map is the page's fixed background and the sheets scroll over it: the goal, list and key in a
-          column at the left, the selected area's sheet at the right; narrower, the map on top and the sheets under it
-          (styles/finder.css; .f-over and .f-mapcard are display: contents) */}
+      {/* wide screens: the goal and ranked list in a column at the left, the map card beside them held in view as the
+          page scrolls, with its key and the selected area's sheet over it; narrower, the map on top and the sheets under
+          it (styles/finder.css; .f-mapcard is display: contents there) */}
       <div className="f-stage" ref={stageRef}>
 
-        {/* the goal and list sheets and the all-areas table when open */}
+        {/* laid over the map from 1000px (styles/finder.css): the goal in its own small sheet, the ranked list in the
+            sheet under it and the all-areas table when open, running down the page over the pinned map */}
         <div className="f-over">
         <div className="f-sidecol">
           <section className={`f-sheet f-goalsheet f-controls ${tuning ? 'open' : ''}`} aria-label="Your goal">
@@ -344,8 +331,6 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
               </div>
             </>}
           </section>
-
-          {!detailOnMap && detailSheet}
 
           <section className="f-sheet f-side">
             {scored.length > 0 && !byFifth && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onFifths={fifthsShown ? () => setByFifth(true) : undefined}
@@ -385,14 +370,12 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
               </div>
             )}
             {scored.length === 0 && <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p>}
-            {scored.length > 0 && <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>}
+            {scored.length > 0 && <button className="lc-link f-tablebtn" aria-haspopup="dialog" onClick={() => setTableOpen(true)}>{`See all ${scored.length} areas in a table`}</button>}
           </section>
         </div>
 
-          {tableOpen && <section className="card f-rank" ref={tableRef}>
-            <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} of your areas` : `${scored.length} areas ranked`}</h3></div>
-              {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Your areas ({watchlist.length})</button>}
-            </header>
+          <TableDialog open={tableOpen} onClose={() => setTableOpen(false)} title={showOnlyWatch ? `${listed.length} of your areas` : `${scored.length} areas ranked`}
+            tools={watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Your areas ({watchlist.length})</button>}>
             {scored.length === 0 ? <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p> : (
               <div className="table-scroll f-table">
                 <table className="data compact">
@@ -409,7 +392,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                     {listed.map((s) => {
                       const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(', ')
                       return (
-                        <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => openArea(s.area.key)}>
+                        <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => pickFromTable(s.area.key)}>
                           <td className="f-star-c">{starButton(s.area)}</td>
                           <td className="rank">{s.rank}</td>
                           <td className="f-name" title={`${s.area.name}${sub ? `, ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
@@ -429,45 +412,34 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                 </table>
               </div>
             )}
-          </section>}
+          </TableDialog>
         </div>
 
         <div className="f-mapcard">
           <div className="f-mapbox">
             {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
-                look={{ plat: true, pad: pad ?? undefined, fade: true }}
+                look={{ plat: true, pad: pad ?? undefined }}
                 selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
                 onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
               : <div className="map f-map loading">{gridError ? 'The map could not be loaded. Check your connection and reload the page.' : 'Loading the map…'}</div>}
           </div>
 
-          <div className="f-sheet f-legend map-legend">
-            <b>Rank for {goalWords}</b>
+          <div className="f-sheet f-legend map-legend" role="group" aria-label={`Rank for ${goalWords}`}>
             {fifthsShown ? <>
-              <span className="f-ramp" role="img" aria-label="Five shades, bottom fifth lightest, top fifth darkest">{[...FIFTHS].reverse().map((t) => <i key={t} title={cap(FIFTH_WORDS[t])} style={{ background: fifthStyle(t, ramp).background }} />)}</span>
-              <span className="f-ramp-ends"><span>Bottom fifth</span><span>Top fifth</span></span>
+              <span className="f-ramp-row"><span>Bottom fifth</span>
+                <span className="f-ramp" role="img" aria-label="Five shades, bottom fifth lightest, top fifth darkest">{[...FIFTHS].reverse().map((t) => <i key={t} title={cap(FIFTH_WORDS[t])} style={{ background: fifthStyle(t, ramp).background }} />)}</span>
+                <span>Top fifth</span></span>
             </> : <span><i className="key-box" style={{ background: fifthStyle(1, ramp).background }} />Ranked</span>}
             <span><i className="key-box f-key-out" />Left out</span>
             <span><i className="key-box f-key-sel" />Selected area</span>
             {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
           </div>
 
-          {detailOnMap && detailSheet}
+          {detailSheet}
 
         </div>
       </div>
 
     </div>
   )
-}
-
-/** Current listing figures, kept to one plain line: they are not scored apart from a minor part of "Active market". */
-function ListingLine({ l }: { l: Listings }) {
-  const parts = [
-    l.active != null && `${num(l.active)} for sale`,
-    l.newListings != null && `${num(l.newListings)} newly listed`,
-    l.priceCutShare != null && `${sharePct(l.priceCutShare / 100)} with a price cut${isThin(l, 'priceCutShare') ? ' (small sample)' : ''}`,
-  ].filter((p): p is string => !!p)
-  if (!parts.length) return null
-  return <p className="f-listings">Listings, {monthLabel(l.month)}: {andList(parts)}</p>
 }

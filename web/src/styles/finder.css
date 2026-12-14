@@ -18,109 +18,94 @@
 
 /* ---- Find areas (pages/Screener.tsx): the plat map ----
    Areas are shaded by fifth on the dusk ramp (--seq-*) with paper-coloured lines between them (components/SectionMap.tsx
-   `look`). From 1000px the map is the page's fixed background with the sheets over it; narrower, the sheets stack under
-   the map. */
+   `look`). From 1000px the goal, list and selected area's sheets lie inside the map's frame, the key in a strip under it;
+   narrower, the page stacks: the goal, the map with its key under it, the list, the selected area. */
 .finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .f-lede { margin: -10px 0 0; max-width: 62ch; font-size: 17px; line-height: 1.45; color: var(--text-2); }
 
-.f-stage { --map-h: 460px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-.f-mapcard { display: contents; }   /* its map, key and selected area's sheet are placed in the stage's grid until wide */
-.f-mapbox { grid-row: 1; grid-column: 1 / -1; min-width: 0; }
+.f-stage { --map-h: clamp(260px, 56dvh, 460px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.f-over, .f-mapcard, .f-sidecol { display: contents; }   /* their sheets are placed in the stage's grid */
+.f-goalsheet { grid-row: 1; grid-column: 1 / -1; }
+.f-mapbox { grid-row: 2; grid-column: 1 / -1; min-width: 0; position: relative; z-index: 0; }   /* Leaflet's layers stay under the sheets */
 .f-map { height: var(--map-h); border-radius: 0; }
 .f-map.loading { display: grid; place-items: center; padding: 0; }
 /* the ground under the tiles: paper, near the tone the grey tiles settle to, so a slow load shows a calm plain ground,
    then the areas as soon as their data is in, then the streets fading in (no flash of water blue) */
 .f-map.leaflet-container, .f-map.loading { background: var(--paper); }
 .f-sheet { position: relative; z-index: 1; min-width: 0; background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 16px 18px; }
-.f-legend { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
-.f-sidecol { grid-row: 3; grid-column: 1; position: relative; z-index: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }
-.f-detail { grid-row: 3; grid-column: 2; }
-.f-sidecol > .f-detail { grid-row: auto; grid-column: auto; }   /* in the column above the list (1000 to 1279px) */
-.f-over { display: contents; }   /* its sheets placed in the stage's grid until 1000px */
-.f-stage .f-rank { grid-row: 5; grid-column: 1 / -1; min-width: 0; }
-
-/* From 1000px the map is the page's background: fixed behind the whole content area, from the side navigation (216px,
-   App's .shell) to the screen's right edge and from its top to its foot, so it never moves or changes size as the page
-   scrolls. Over it, in the page's own scroll, each in its own flat sheet: the page head (with the lede and "Your
-   areas"), the goal, list and key in a column at the left, the selected area's sheet at the right (from 1280px; in the
-   column above the list between), the all-areas table when open, and the footer. Only the sheets take clicks: between
-   them the map is moved, zoomed and clicked as usual. The city is fitted into the open middle (pages/Screener.tsx
-   sheetPad). The street tiles are quiet and fade toward the ground under the column, under the right sheet and at the
-   top and foot (.map-fade below); the areas keep their full colour. Under 1000px the map is a block on top and the
-   sheets stack under it. */
-@media (min-width: 1000px) {
-  .main:has(.f-stage) { --col-w: 280px; gap: 0; pointer-events: none; }
-  .main:has(.f-stage) > *, .f-stage .f-sheet, .f-stage .f-rank, .f-stage .f-mapbox { pointer-events: auto; }
-  .finder:has(> .f-stage) { gap: 0; pointer-events: none; }
-  .finder:has(> .f-stage) > :not(.f-stage) { pointer-events: auto; }
-  .f-stage, .f-sidecol { pointer-events: none; }
-  /* the head's sheet: the page head, the lede and "Your areas" drawn as one sheet (top, sides and bottom edges shared
-     between them) */
-  .main:has(.f-stage) > .page-head, .finder:has(> .f-stage) > :not(.f-stage) { position: relative; z-index: 1; width: min(100%, 720px);
-    box-sizing: border-box; background: var(--surface); padding-inline: 18px; border: 1px solid var(--sheet-edge); border-block: 0; }
-  /* the head's sheet lies over every other sheet, and its first part (the city menu's) over its own later parts, so a
-     menu opening from it is never under the goal, list or lede */
-  .main:has(.f-stage) > .page-head { z-index: 3; }
-  .finder:has(> .f-stage) > :not(.f-stage) { z-index: 2; }
-  .main:has(.f-stage) > .page-head { padding-top: 14px; padding-bottom: 10px; border-top: 1px solid var(--sheet-edge); border-radius: var(--radius) var(--radius) 0 0; }
-  .finder:has(> .f-stage) > .f-lede { margin-top: 0; padding-bottom: 14px; font-size: 16px; max-width: none; }
-  .finder:has(> .f-stage) > .f-lede + :not(.f-stage) { padding-bottom: 14px; }
-  .finder:has(> .f-stage) > :has(+ .f-stage) { border-bottom: 1px solid var(--sheet-edge); border-radius: 0 0 var(--radius) var(--radius); }
-  /* the footer on its own sheet at the page's foot, as wide as the column, clear of the zoom buttons and the map's credit */
-  .main:has(.f-stage) > .footer { z-index: 1; width: var(--col-w); flex-direction: column; box-sizing: border-box; margin-top: auto; padding: 12px 18px;
-    background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
-  .main:has(.f-stage) > .footer::before { display: none; }
-  .main:has(.f-stage) > .footer > * { flex: none; }
-
-  .f-stage { margin: 14px 0 20px; grid-template-columns: var(--col-w) minmax(0, 1fr); gap: 8px 16px; }
-  .f-stage > .f-over, .f-stage > .f-mapcard { display: contents; }
-  .f-stage .f-mapbox { position: fixed; z-index: 0; top: 0; bottom: 0; left: 216px; right: 0; }
-  .f-stage .f-map { height: 100%; }
-  .f-stage .f-sidecol { grid-row: 1; grid-column: 1; }
-  .f-stage .f-legend { grid-row: 2; grid-column: 1; justify-self: stretch; }
-  .f-stage .f-rank { grid-row: 3; grid-column: 1 / -1; position: relative; z-index: 1; margin-top: 6px; }
-  /* the list keeps its own scrolling box, about six areas at a time (styles/finder-list.css); the fifths get the same */
-  .f-side .f-fifths { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
-  /* the zoom buttons at the map's lower right, clear of the right sheet, Leaflet's credit under them */
-  .f-stage .leaflet-top.leaflet-left { top: auto; left: auto; bottom: 22px; right: calc(var(--fade-r, 0px) + 6px); }
-  .f-stage .leaflet-right { right: calc(var(--fade-r, 0px) + 6px); }
-
-  /* Quiet streets. The tiles sit at --tile-a over the map's paper ground (the same ground as the side navigation and the
-     loading map), and a paper veil between the tiles and the areas (components/SectionMap.tsx look.fade) fades them out
-     under the column and the right sheet (--fade-l and --fade-r: where those end, measured) and at the top and foot.
-     Each fade runs over --fade-w and eases in, so it has no visible edge. On a wide screen everything right of the
-     right sheet (past the page's 1320px) is plain ground. */
-  .f-stage { --tile-a: 0.4; --fade-w: 160px; }
-  .f-stage .f-map .leaflet-tile-pane { opacity: var(--tile-a); }
-  .f-stage .map-fade { --g: var(--paper);
-    background:
-      linear-gradient(to right, var(--g) calc(var(--fade-l) - 24px), color-mix(in srgb, var(--g) 55%, transparent) calc(var(--fade-l) - 24px + var(--fade-w) * 0.35), color-mix(in srgb, var(--g) 18%, transparent) calc(var(--fade-l) - 24px + var(--fade-w) * 0.7), transparent calc(var(--fade-l) - 24px + var(--fade-w))),
-      linear-gradient(to left, var(--g) calc(var(--fade-r) - 24px), color-mix(in srgb, var(--g) 55%, transparent) calc(var(--fade-r) - 24px + var(--fade-w) * 0.35), color-mix(in srgb, var(--g) 18%, transparent) calc(var(--fade-r) - 24px + var(--fade-w) * 0.7), transparent calc(var(--fade-r) - 24px + var(--fade-w))),
-      linear-gradient(to bottom, var(--g), color-mix(in srgb, var(--g) 40%, transparent) 50px, transparent 120px),
-      linear-gradient(to top, var(--g), color-mix(in srgb, var(--g) 40%, transparent) 50px, transparent 120px); }
-}
-[data-theme="dark"] .f-stage { --tile-a: 0.5; }
-@media (min-width: 1280px) {
-  .main:has(.f-stage) { --col-w: 300px; }
-  .f-stage { grid-template-columns: var(--col-w) minmax(0, 1fr) 340px; }
-  .f-stage .f-mapcard > .f-detail { grid-row: 1 / span 2; grid-column: 3; }
-}
+.f-legend { grid-row: 3; grid-column: 1 / -1; justify-self: start; }
+.f-mapcard > .f-legend.map-legend { margin-top: -6px; }   /* just under the map */
+.f-side { grid-row: 4; grid-column: 1; }
+.f-detail { grid-row: 4; grid-column: 2; }
 @media (max-width: 760px) {
   .f-stage { grid-template-columns: minmax(0, 1fr); }
-  .f-detail { grid-row: 4; grid-column: 1; }
+  .f-detail { grid-row: 5; grid-column: 1; }
 }
 @media (max-width: 600px) {
   .f-stage { --map-h: 300px; gap: 12px; }
   .f-sheet { padding: 14px; }
   .f-lede { font-size: 15.5px; margin-top: -6px; }
 }
+/* phones held sideways: the map leaves a strip of page above and below it */
+@media (orientation: landscape) and (max-height: 500px) { .f-stage { --map-h: clamp(220px, 64dvh, 300px); } }
+/* stacked, the list runs in the page rather than in a box of its own (no scroll inside a scroll on touch): its first
+   eight areas and the selected one, then "See all" for the rest */
+@media (max-width: 999.98px) {
+  .f-side .tv-toplist { max-height: none; overflow: visible; }
+  .f-side .tv-row:nth-child(n+9):not(.on) { display: none; }
+  .f-side .tv-scroll::after { display: none; }
+}
 
-/* the map key: the five shades as one bar, light to dark, then left out, selected and your areas */
-.f-legend.map-legend { display: grid; justify-items: start; gap: 5px; margin-top: 0; padding: 10px 12px; font-size: 12.5px; }
+/* From 1000px the map is one pane across the content width, an ordinary block that scrolls with the page, of one
+   fixed height: about the room from under the page head to the screen's foot (--pane-h: the screen's height less the
+   head and the key's strip, at least 480px, at most 820px); nothing in it makes it grow. The goal and list sheets lie
+   in its frame at the left, the selected area's sheet at its right; each stays inside the frame. The list's box gives
+   up rows (to three at least) before the column has to scroll; the column scrolls in itself only when the opened goal
+   needs it, and the selected area's sheet only on a short screen. The key is a strip under the pane. The map takes
+   clicks and drags wherever no sheet covers it, and the city is fitted to the uncovered part (pages/Screener.tsx
+   sheetPad). */
+@media (min-width: 1000px) {
+  .f-stage { --col-w: 250px; --det-w: 300px; --pane-h: clamp(480px, calc(100vh - 172px), 820px);
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--pane-h) auto; row-gap: 8px; }
+  .f-stage .f-mapbox { grid-area: 1 / 1; align-self: stretch; height: var(--pane-h); border: 1px solid var(--sheet-edge); }
+  .f-stage .f-map { height: 100%; }
+  .f-mapbox .leaflet-left { left: calc(var(--col-w) + 16px); }   /* the zoom buttons, clear of the column */
+  .f-mapbox .leaflet-right { right: calc(var(--det-w) + 32px); }   /* the map's credit, clear of the selected area's sheet */
+  .f-stage > .f-over { display: flex; flex-direction: column; grid-area: 1 / 1; align-self: stretch; position: relative; z-index: 1; min-width: 0; min-height: 0;
+    padding: 16px; pointer-events: none; }
+  .f-over .f-sheet { pointer-events: auto; }
+  .f-over > .f-sidecol { width: var(--col-w); max-height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px;
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; pointer-events: auto; }
+  .f-sidecol > .f-goalsheet { flex: none; }
+  .f-sidecol > .f-side { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .f-side > * { flex: none; }
+  .f-side > .tv-top, .f-side > .f-fifthlist { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .f-side .tv-scroll { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  /* the list's own box: about six areas, fewer (three at least) where the pane is short */
+  .f-side .tv-toplist { flex: 0 1 auto; min-height: 156px; max-height: 340px; }
+  .f-side .f-fifths { flex: 0 1 auto; min-height: 156px; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+  .f-stage .f-mapcard > .f-detail { grid-area: 1 / 1; justify-self: end; align-self: start; z-index: 1; width: var(--det-w); margin: 12px;
+    max-height: calc(100% - 24px); gap: 10px; padding-block: 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .f-stage .f-mapcard > .f-legend.map-legend { grid-area: 2 / 1; margin-top: 0; }
+  /* the selected area's sheet, a little tighter, so the whole of it fits the pane on a 700px screen */
+  .f-mapcard > .f-detail .f-detail-head { padding-bottom: 10px; }
+  .f-mapcard > .f-detail .f-detail-title h2 { font-size: 24px; }
+  .f-mapcard > .f-detail .f-fact { padding: 6px 0; }
+}
+@media (min-width: 1000px) and (max-width: 1279.98px) {
+  .f-stage .f-mapcard > .f-detail { padding: 12px 14px; gap: 8px; }
+}
+@media (min-width: 1280px) {
+  .f-stage { --col-w: 300px; --det-w: 340px; }
+}
+
+/* the map key, one low strip: its title, the five shades as one bar between "Bottom fifth" and "Top fifth", then left
+   out, selected and your areas */
+.f-legend.map-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 0; padding: 8px 12px; font-size: 12.5px; }
 .f-legend b { font: 600 13px var(--font-head); color: var(--text); }
+.f-ramp-row { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
 .f-ramp { display: flex; gap: 2px; }
-.f-ramp i { width: 28px; height: 12px; }
-.f-ramp-ends { display: flex; justify-content: space-between; gap: 16px; width: 148px; color: var(--text-2); }
+.f-ramp i { width: 22px; height: 12px; }
 .f-legend .key-box { width: 22px; height: 10px; border-radius: 0; }
 .f-key-out { background: var(--paper); border: 1px solid var(--line-strong); }
 .f-key-sel { background: transparent; border: 2px solid var(--flag); }
@@ -188,8 +173,25 @@
 .f-detail-actions .ghost { padding: 9px 16px; font-size: 14px; }
 
 /* ranked table */
-.f-rank .card-head { margin-bottom: 6px; }
-.f-rank { scroll-margin: 16px; }
+/* the all-areas table in a modal sheet over the dimmed page (components/bits.tsx TableDialog): sized to the window, the
+   table scrolling inside with its header row held at the top */
+.t-dialog { pointer-events: auto; width: min(1240px, calc(100vw - 48px)); max-width: none; max-height: 90dvh; height: fit-content; margin: auto; padding: 0; border: 0;
+  background: transparent; color: var(--text); overflow: visible; }
+.t-dialog::backdrop { background: rgba(34, 48, 58, 0.45); }
+[data-theme="dark"] .t-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+html:has(.t-dialog[open]) { overflow: hidden; }
+.t-dialog-sheet { display: flex; flex-direction: column; max-height: 90dvh; background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 16px 20px 12px; }
+.t-dialog-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-bottom: 10px; }
+.t-dialog-head h3 { margin-right: auto; font-size: 18px; }
+.t-dialog-head .field { flex-direction: row; align-items: center; gap: 8px; }
+.t-dialog-close { min-height: 40px; padding: 0 4px; font-size: 15px; font-weight: 500; }
+.t-dialog-sheet > .table-scroll { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; overscroll-behavior: contain; }
+.t-dialog-sheet > p { margin: 0 0 8px; }
+@media (max-width: 600px) {
+  .t-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .t-dialog-sheet { max-height: calc(100dvh - 16px); padding: 12px 12px 8px; }
+}
+
 .f-table { max-height: 680px; }
 .f-table table.data td { padding-block: 5px; height: 32px; box-sizing: border-box; }
 .f-table table.data th { padding-block: 6px; }
@@ -238,8 +240,6 @@
 .f-weights .weight-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
 @media (max-width: 1480px) { .weights.f-weights { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .weights.f-weights { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; } }
-.f-listings { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
-.f-detail .f-listings { margin: 0; font-size: 12.5px; }
 
 .f-weights .weight-top b span { font: inherit; color: inherit; letter-spacing: inherit; text-transform: none; }
 .f-weights .f-sm { display: none; }

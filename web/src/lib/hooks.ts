@@ -15,19 +15,6 @@ export function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] 
   return [ref, width]
 }
 
-/** Whether a media query matches, kept up to date. */
-export function useMedia(query: string): boolean {
-  const [on, setOn] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const mq = window.matchMedia(query)
-    const change = () => setOn(mq.matches)
-    change()
-    mq.addEventListener('change', change)
-    return () => mq.removeEventListener('change', change)
-  }, [query])
-  return on
-}
-
 export interface Route { city: string | null; page: string }
 
 function parse(): Route {
