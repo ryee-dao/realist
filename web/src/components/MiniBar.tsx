@@ -1,5 +1,5 @@
-// The thin comparison bar used by the Neighborhoods panel and the listing cards' Area tab.
-import '../styles/scales.css'   // the red of the comparison colours lives there
+// The thin comparison bar of the listing panel's Area tab (the Neighborhoods page uses StatBar).
+import '../styles/scales.css'   // the --inc and --price colours
 import '../styles/areas.css'
 
 /** A thin bullet bar: the area's value as a bar (from zero, or from the middle for changes) and a tick at the city figure. */
@@ -12,7 +12,7 @@ function standingVs(v: number, c: number | null, span: number, better?: 'up' | '
   return Math.abs(d) < 0.02 ? 0 : (Math.abs(d) < 0.12 ? 1 : 2) * Math.sign(d)
 }
 
-export function MiniBar({ v, c, lo, hi, tone, tip, quiet }: { v: number | null; c: number | null; lo: number; hi: number; tone?: 'good' | 'bad'; tip?: Tip; quiet?: boolean }) {
+export function MiniBar({ v, c, lo, hi, tone, tip }: { v: number | null; c: number | null; lo: number; hi: number; tone?: 'good' | 'bad'; tip?: Tip }) {
   if (v == null) return <span className="a-bar" />
   const pos = (x: number) => Math.max(0, Math.min(1, (x - lo) / (hi - lo || 1))) * 100
   const base = lo < 0 ? pos(0) : 0
@@ -23,7 +23,7 @@ export function MiniBar({ v, c, lo, hi, tone, tip, quiet }: { v: number | null; 
   const colour = tip?.better && c != null ? cls : tone ?? (tip && !tip.better ? 'plain' : '')   // plain: a size, not something graded
   return (
     // title="" stops the row's own long hover text from showing over the bar; the bar has its short one
-    <span className={`a-bar ${colour} ${quiet ? 'quiet' : ''}`} aria-hidden="true" title="">
+    <span className={`a-bar ${colour}`} aria-hidden="true" title="">
       {lo < 0 && <i className="a-bar-zero" style={{ left: `${base}%` }} />}
       <i className="a-bar-fill" style={{ left: `${Math.min(base, p)}%`, width: `${Math.max(Math.abs(p - base), 2)}%` }} />
       {c != null && <i className="a-bar-city" style={{ left: `${pos(c)}%` }} />}

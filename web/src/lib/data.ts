@@ -124,7 +124,7 @@ export interface Area extends RentPicture, YieldBasis {
   medianYoYLow?: number | null; medianYoYHigh?: number | null   // likely range of medianYoY
   change5yLow?: number | null; change5yHigh?: number | null     // 8-in-10 range of change5y
   change5yWeight?: number | null                                // 0–1: share of change5y's distance from the city middle that is likely real
-  change1yWeight?: number | null                                // the same for medianYoY (graded and weightable, never in the tier)
+  change1yWeight?: number | null                                // the same for medianYoY (graded and weightable)
   change1ySales?: number | null; change5ySales?: number | null  // sales in the thinner of the two windows behind each change
   repeat1?: number | null; repeat5?: number | null              // homes that sold twice; shown beside the median changes, never ranked
   topTypeSharePrev?: number | null                              // share of topType in the 12 months before, for mix shifts
@@ -140,7 +140,7 @@ export interface Area extends RentPicture, YieldBasis {
   rentZipShare?: number | null                                  // % of its rent ZIPs' sales that are in this area
   listings?: Listings | null                                    // omitted where under 60% of the area's sales lie in covered ZIPs
   /** Listing views per property (Realtor.com demand figure, 3-month average), sales-weighted over the area's ZIPs; null
-   *  under 60% coverage. A neutral attribute: never graded, weighted or in the tier. */
+   *  under 60% coverage. A neutral attribute: never graded, weighted or ranked. */
   buyerAttention?: number | null
   buyerViews?: number | null; buyerRank?: number | null         // views per listing as a multiple of the US figure; place among the city's areas (1 = most)
   buyerCompetition?: BuyerCompetition | null                    // top third of the city's areas = high, bottom third = low

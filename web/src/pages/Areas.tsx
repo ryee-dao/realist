@@ -1,7 +1,8 @@
 import '../styles/finder.css'
 import '../styles/areas.css'
 import { Fragment, ReactNode, startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { MiniBar, Tip } from '../components/MiniBar'
+import { StatBar } from '../components/StatBar'
+import type { Direction } from '../lib/statBar'
 import { Area, Areas, City, Listings, useData } from '../lib/data'
 import { Theme, cssVar } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
@@ -13,7 +14,7 @@ import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } f
 import { useWatchlist } from '../lib/areaPick'
 import { periods, spanNote } from '../lib/period'
 import { InfoTip } from '../components/InfoTip'
-import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, growthSure, growth1Sure, gradedYield, gradeHollow, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, propertyHead, whyThin, noIncidentData, NO_OPEN_DATA, yieldNotes } from '../lib/grades'
+import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, CHEAP_NOTE, growthSure, growth1Sure, gradedYield, gradeHollow, hollowWhy, incidentChange, incidentMuted, incidentsWord, percentiles, PROPERTY_DEF, propertyHead, SPREAD_FLOOR_SD, whyThin, noIncidentData, NO_OPEN_DATA, yieldNotes } from '../lib/grades'
 
 type Metric = 'price' | 'change' | 'yield' | 'violent' | 'property'
 type SortKey = 'name' | 'median12' | 'medianYoY' | 'change5y' | 'ppsf12' | 'sales12' | 'rent' | 'yield' | 'violentRate' | 'propertyRate'
@@ -99,7 +100,8 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
   const bounds = useMemo(() => metric === 'change' ? CHANGE_BOUNDS : quintiles(areas.map(M.value).filter((v): v is number => v != null)), [areas, metric])   // eslint-disable-line react-hooks/exhaustive-deps
   const maxSales = Math.max(1, ...areas.map((a) => a.sales12))
 
-  // plain figures only: no tiers or grades here (those are Find areas' and New listings', for the visitor's goal)
+  // plain figures, each with its position among the city's areas (the profile's stat bars); no ranking for a goal here
+  // (that is Find areas' and New listings')
 
   const points: MapPoint[] = useMemo(() => {
     const out: MapPoint[] = []
@@ -141,30 +143,10 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
 
   return (
     <>
-      <div className="split">
-        <section className="card a-map-card">
-          <header className="card-head">
-            <div><h3>{metricTitle(M)} by {noun}</h3>
-              <p>{noCounts ? 'Tap a circle for details.' : `Bigger circle = more homes sold ${P.in12}. Tap one for details.`}</p></div>
-            {/* a colouring no area has a figure for (San Francisco: rent, incidents) is not offered */}
-            <Segmented label="Map colour" value={metric} onChange={setMetric}
-              options={METRICS.filter((m) => (m.id === metric || areas.some((a) => m.value(a) != null)) && metricOn(m.id)).map((m) => ({ id: m.id, label: metricLabel(m) }))} />
-          </header>
-          <MapView center={city.center} zoom={city.zoom} points={points} theme={theme} selected={sel?.key ?? null} onSelect={(id) => { setPicked(String(id)); revealOnPhone(document.querySelector('.a-detail')) }} />
-          {data && <div className="map-legend">
-            {LEGEND_ENDS[metric] && <span className="muted">{LEGEND_ENDS[metric]![0]}</span>}
-            {metric === 'change' ? CHANGE_KEYS.map(([i, label]) => (
-              <span key={i}><i className="key-box" style={{ background: `var(--${M.ramp}-${i + 1})` }} />{label}</span>
-            )) : [0, 1, 2, 3, 4].map((i) => (
-              <span key={i}><i className="key-box" style={{ background: `var(--${M.ramp}-${i + 1})` }} />
-                {`${i === 0 ? 'up to' : M.fmt(bounds[i - 1]) + ' –'} ${M.fmt(bounds[i])}`}</span>
-            ))}
-            {LEGEND_ENDS[metric] && <span className="muted">{LEGEND_ENDS[metric]![1]}</span>}
-          </div>}
-        </section>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-          {!data ? <div className="loading">Loading areas…</div> : sel ? <AreaDetail area={sel} data={data} city={city} onClose={() => setPicked(null)} P={P} /> : (
+      {data && sel && <AreaHead area={sel} city={city} onClose={() => setPicked(null)} />}
+      <div className="a-main">
+        <div className="a-profile-col">
+          {!data ? <div className="loading">Loading areas…</div> : sel ? <AreaProfile area={sel} data={data} city={city} P={P} /> : (
             <section className="card">
               <header className="card-head"><div><h3>Pick an area</h3><p>Select a circle on the map or a row in the table to see its price trend, sales volume and how it compares with the city.</p></div></header>
               <dl className="kv">
@@ -176,6 +158,30 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
             </section>
           )}
         </div>
+        <aside className="a-side">
+          <section className="card a-map-card">
+            <header className="card-head">
+              <div><h3>{metricTitle(M)} by {noun}</h3>
+                <p>{noCounts ? 'Tap a circle for details.' : `Bigger circle = more homes sold ${P.in12}. Tap one for details.`}</p></div>
+            </header>
+            {/* a colouring no area has a figure for (San Francisco: rent, incidents) is not offered */}
+            <Segmented label="Map colour" value={metric} onChange={setMetric}
+              options={METRICS.filter((m) => (m.id === metric || areas.some((a) => m.value(a) != null)) && metricOn(m.id)).map((m) => ({ id: m.id, label: metricLabel(m) }))} />
+            <MapView center={city.center} zoom={city.zoom} points={points} theme={theme} selected={sel?.key ?? null} height={420}
+              onSelect={(id) => { setPicked(String(id)); revealOnPhone(document.querySelector('.a-detail')) }} />
+            {data && <div className="map-legend">
+              {LEGEND_ENDS[metric] && <span className="muted">{LEGEND_ENDS[metric]![0]}</span>}
+              {metric === 'change' ? CHANGE_KEYS.map(([i, label]) => (
+                <span key={i}><i className="key-box" style={{ background: `var(--${M.ramp}-${i + 1})` }} />{label}</span>
+              )) : [0, 1, 2, 3, 4].map((i) => (
+                <span key={i}><i className="key-box" style={{ background: `var(--${M.ramp}-${i + 1})` }} />
+                  {`${i === 0 ? 'up to' : M.fmt(bounds[i - 1]) + ' –'} ${M.fmt(bounds[i])}`}</span>
+              ))}
+              {LEGEND_ENDS[metric] && <span className="muted">{LEGEND_ENDS[metric]![1]}</span>}
+            </div>}
+          </section>
+          {data && sel && <AreaTrend area={sel} data={data} city={city} />}
+        </aside>
       </div>
 
       {data && <section className="card a-table-card">
@@ -238,48 +244,90 @@ function top(areas: Area[], dir: 1 | -1): string {
   return ranked.length ? `${ranked[0].name} · ${usd(ranked[0].median12)}` : '–'
 }
 
-/** Rows that are plain figures; the rest are compared with the city and sit in their own group below. */
+/** Rows that are plain figures (no better direction, bar in neutral blue); the rest sit in their own group below. */
 const PLAIN_ROWS = ['price', 'ppsf', 'rent', 'sold', 'buyers']
 
 interface DetailRow {
   id: string; label: ReactNode; value: ReactNode
-  more?: string                                                    // exact figures, shown on hover and on tap
-  bar?: { v: number | null; c: number | null; lo: number; hi: number; tone?: 'good' | 'bad' }
+  note?: ReactNode                                                 // a quieter second line under the value
+  more?: string                                                    // exact figures, shown on tap
+  pctl?: number | null                                             // position among the city's areas, lowest to highest
+  ends?: [string, string]                                          // the lowest and highest figures in the city
+  better?: Direction                                               // which way is better; null: neither
+  rough?: string                                                   // why the bar is rough (hatched)
   tip?: [string, string | null]                                    // [this area, city], shown when the bar is hovered
-  better?: 'up' | 'down'                                           // which way is better; colours the hover figure
-  bar2?: DetailRow['bar']; tip2?: [string, string | null]          // a second, quieter bar under the first
 }
 
-/** Scale ends for each bar, from the spread across the city's areas, so one area's bars read the same way as another's. */
-function useDomains(areas: Area[]) {
+type PosId = 'price' | 'g1' | 'g5' | 'ppsf' | 'sold' | 'rent' | 'yield' | 'buyers' | 'violent' | 'property' | 'crime'
+
+/** Each figure's position among the city's areas (percentile, lowest to highest) and its lowest and highest values.
+ *  The 1- and 5-year changes use the grades' positions (pulled toward the middle on few sales), as Find areas does. */
+function usePositions(areas: Area[]) {
   return useMemo(() => {
-    const q95 = (f: (a: Area) => number | null | undefined, abs = false) => {
-      const v = areas.map(f).filter((x): x is number => x != null).map((x) => (abs ? Math.abs(x) : x)).sort((a, b) => a - b)
-      return v.length ? v[Math.floor(0.95 * (v.length - 1))] : 1
+    const raw: Record<PosId, (a: Area) => number | null | undefined> = {
+      price: (a) => a.median12, g1: growth1, g5: growth5, ppsf: (a) => a.ppsf12, sold: (a) => a.sales12, rent: (a) => a.rent,
+      yield: (a) => a.yield, buyers: (a) => a.buyerViews, violent: (a) => (noIncidentData(a) ? null : a.violentRate),
+      property: (a) => (noIncidentData(a) ? null : a.propertyRate), crime: (a) => (noIncidentData(a) ? null : a.crimeChange),
     }
-    return {
-      price: q95((a) => a.median12), g1: q95(growth1, true), g5: q95(growth5, true), rent: q95((a) => a.rent), yield: q95((a) => a.yield), ppsf: q95((a) => a.ppsf12),
-      violent: q95((a) => a.violentRate), property: q95((a) => a.propertyRate), crime: Math.max(20, q95((a) => a.crimeChange, true)),
+    const standings = areaStandings(areas)
+    const out = {} as Record<PosId, { pctl: (key: string) => number | null; lo: number | null; hi: number | null }>
+    for (const id of Object.keys(raw) as PosId[]) {
+      const vals = areas.map(raw[id]).filter((v): v is number => v != null && Number.isFinite(v))
+      const p = percentiles(areas, (a) => a.key, (a) => raw[id](a) ?? null)
+      const graded = id === 'g1' ? 'change1y' : id === 'g5' ? 'change5y' : null
+      out[id] = {
+        pctl: (key) => (graded ? standings.get(key)?.pctl[graded] : p.get(key)) ?? null,
+        lo: vals.length ? Math.min(...vals) : null, hi: vals.length ? Math.max(...vals) : null,
+      }
     }
+    return out
   }, [areas])
 }
 
-function AreaDetail({ area, data, city, onClose, P }: { area: Area; data: AreasData; city: City; onClose: () => void
-  P: ReturnType<typeof periods> }) {
+/** The open area's name, where it is, and its watch and close buttons. */
+function AreaHead({ area, city, onClose }: { area: Area; city: City; onClose: () => void }) {
   const [watchlist, toggleWatch] = useWatchlist(city.id)
+  const zips = zipsBeside(area.name, area.zips)
+  return (
+    <header className="a-head a-detail">
+      <div>
+        <h2><i className="a-flag" aria-hidden="true" />{area.name}</h2>
+        <p>{[area.group, zips.length > 0 && `ZIP ${zips.join(', ')}`, `${area.topTypeShare}% ${area.topType.toLowerCase()} homes`].filter(Boolean).join(', ')}</p>
+        {area.nameParts?.length ? <p className="a-parts">Where its homes are: {area.nameParts.map(([n, v]) => `${n} ${v}%`).join(', ')}</p> : null}
+      </div>
+      <div className="a-head-actions"><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /><button className="ghost small" onClick={onClose}>Close</button></div>
+    </header>
+  )
+}
+
+/** The open area's quarterly median sale price. */
+function AreaTrend({ area, data, city }: { area: Area; data: AreasData; city: City }) {
+  const span = spanNote(city, data.through)
+  return (
+    <section className="card a-trend">
+      <header className="card-head"><div><h3>Median sale price by quarter</h3></div></header>
+      <LineChart labels={data.quarters} series={[{ name: 'Median sale price', color: 'var(--series-1)', values: area.quarterly }]}
+        ticks={() => data.quarters.map((q, index) => ({ index, label: q.slice(0, 4), first: q.endsWith('Q1') })).filter((t) => t.first)}
+        format={usd} axisFormat={usdCompact} height={200} />
+      <p className="footnote" style={{ marginTop: 8 }}>Quarterly median{span ? `, ${span}` : ''}. <a href={`#/${city.id}/sales`}>Recent sales</a></p>
+    </section>
+  )
+}
+
+/** The open area's figures as stat bars: each bar is the area's position among the city's areas. */
+function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; city: City; P: ReturnType<typeof periods> }) {
   const [open, setOpen] = useState<string | null>(null)
-  const dom = useDomains(data.areas)
+  const pos = usePositions(data.areas)
   const cx = city.context
-  const level = (v: number | null | undefined, c: number | null | undefined, top: number) =>
-    ({ v: v ?? null, c: c ?? null, lo: 0, hi: Math.max(top, v ?? 0, c ?? 0) * 1.05 })
-  const change = (v: number | null | undefined, c: number | null | undefined, top: number, goodWhenUp: boolean, neutral = false) => {
-    const m = Math.max(top, Math.abs(v ?? 0), Math.abs(c ?? 0)) * 1.1
-    const tone: 'good' | 'bad' | undefined = neutral || v == null || v === 0 ? undefined : (v > 0) === goodWhenUp ? 'good' : 'bad'
-    return { v: v ?? null, c: c ?? null, lo: -m, hi: m, tone }
-  }
   const vs = (c: string | null) => (c == null ? '' : ` · city ${c}`)
+  const ends = (id: PosId, fmt: (v: number) => string): [string, string] | undefined =>
+    pos[id].lo == null || pos[id].hi == null ? undefined : [fmt(pos[id].lo!), fmt(pos[id].hi!)]
+  const at = (id: PosId) => pos[id].pctl(area.key)
+  const fixed1 = (v: number) => v.toFixed(1)
+  const pct1 = (v: number) => `${v.toFixed(1)}%`
 
   const g1 = growth1(area), g5 = growth5(area), g1Sure = growth1Sure(area), g5Sure = growthSure(area)
+  const flat1 = (data.cityGrowth?.spread1 ?? 1) <= SPREAD_FLOOR_SD
   // a change's range for the tap line, worded "Could be ... with this few sales" where it rests on few sales
   const rangeOf = (id: 'change1y' | 'change5y', range: string | null) => rangeLine(range, gradeHollow(area, id))
   const c1 = data.cityGrowth?.median1 ?? null, c5 = data.cityGrowth?.median5 ?? null
@@ -287,38 +335,41 @@ function AreaDetail({ area, data, city, onClose, P }: { area: Area; data: AreasD
   const cityPpsf = city.kpi.ppsf12 ?? city.kpi.ppsf
   const netShare = area.yield && area.netYield != null ? area.netYield / area.yield : null   // the engine's flat costs share
   const cxYield = cx.yield == null ? null : `${cx.yield.toFixed(1)}%`
-  const tipOf = (t: [string, string | null] | undefined, better?: 'up' | 'down'): Tip | undefined => t && { area: t[0], city: t[1], better }
   const rows: DetailRow[] = [
-    { id: 'price', label: 'Median price', value: usd(area.median12), tip: [usdCompact(area.median12), usdCompact(city.kpi.median12)], bar: level(area.median12, city.kpi.median12, dom.price),
+    { id: 'price', label: 'Median price', value: usd(area.median12), tip: [usdCompact(area.median12), usdCompact(city.kpi.median12)],
+      pctl: at('price'), ends: ends('price', usdCompact), better: null,
       more: `${usd(area.median12)}${vs(usd(city.kpi.median12))}${gap == null ? '' : Math.abs(gap) < 0.5 ? ' (the same)' : ` (${Math.abs(gap).toFixed(0)}% ${gap > 0 ? 'above' : 'below'})`}` +
         (area.medianLow != null && area.medianHigh != null ? `. Range ${usdCompact(area.medianLow)}–${usdCompact(area.medianHigh)}.` : '') },
     { id: 'g1', label: `Growth, ${P.span1}`, value: g1 == null ? <NAVal hover title={whyThin(area, 'change1y')} /> : pct(g1),
-      tip: [pct(g1), c1 == null ? null : pct(c1)], better: 'up', bar: g1Sure ? change(g1, c1, dom.g1, true) : undefined,
+      tip: [pct(g1), c1 == null ? null : pct(c1)], better: 'up', pctl: g1 == null ? null : at('g1'), ends: ends('g1', (v) => pct(v, 0)),
+      rough: g1 != null && !g1Sure ? hollowWhy(area, 'change1y', flat1) : undefined,
       more: g1 == null ? whyThin(area, 'change1y') ?? undefined : [rangeOf('change1y', range1(area)),
         area.medianYoYWhy === 'mix' && area.medianYoYSimilar != null ? `Similar homes alone: ${pct(area.medianYoYSimilar)}` : null, sameHome(area.repeat1, 1)].filter(Boolean).join('\n') || undefined },
     { id: 'g5', label: `Growth, ${P.span5}`,
       value: g5 == null ? <NAVal hover title={whyThin(area, 'change5y')} /> : pct(g5, 0),
-      tip: [pct(g5, 0), c5 == null ? null : pct(c5, 0)], better: 'up', bar: g5 == null || !g5Sure ? undefined : change(g5, c5, dom.g5, true),
+      tip: [pct(g5, 0), c5 == null ? null : pct(c5, 0)], better: 'up', pctl: g5 == null ? null : at('g5'), ends: ends('g5', (v) => pct(v, 0)),
+      rough: g5 != null && !g5Sure ? hollowWhy(area, 'change5y') : undefined,
       more: g5 == null ? [whyThin(area, 'change5y'), sameHome(area.repeat5, 0)].filter(Boolean).join('\n') || undefined
         : [rangeOf('change5y', change5Range(area)), sameHome(area.repeat5, 0)].filter(Boolean).join('\n') || undefined },
     { id: 'ppsf', label: 'Price / sq ft', value: area.ppsf12 == null ? '–' : usd(area.ppsf12), tip: [usd(area.ppsf12), cityPpsf == null ? null : usd(cityPpsf)],
-      bar: area.ppsf12 == null ? undefined : level(area.ppsf12, cityPpsf, dom.ppsf) },
-    { id: 'sold', label: 'Homes sold', value: num(area.sales12),
+      pctl: area.ppsf12 == null ? null : at('ppsf'), ends: ends('ppsf', usd), better: null },
+    { id: 'sold', label: 'Homes sold', value: num(area.sales12), pctl: at('sold'), ends: ends('sold', num), better: null,
       more: `${num(area.sales12)} ${P.in12}${area.salesYoY != null ? `, ${pct(area.salesYoY, 0)} on the year before` : ''}` },
     { id: 'rent', label: 'Rent / mo', value: area.rent == null ? rentValue(area) : <span className={rentMuted(area) ? 'a-unclear' : undefined}>{usd(area.rent)}</span>,
-      tip: [usd(area.rent), cx.rent == null ? null : usd(cx.rent)], bar: area.rent == null || rentMuted(area) ? undefined : level(area.rent, cx.rent, dom.rent),
+      tip: [usd(area.rent), cx.rent == null ? null : usd(cx.rent)], pctl: area.rent == null || rentMuted(area) ? null : at('rent'), ends: ends('rent', usd), better: null,
       more: area.rent == null ? undefined : rentLines(area, cx).join('\n') },
-    { id: 'yield', label: yieldHead(area.yieldYear ? area : cx), value: area.yield == null ? '–' : area.netYield == null ? `${area.yield.toFixed(1)}%`
-        : <span className={`a-two ${gradedYield(area) == null ? 'a-unclear' : ''}`}><span>{area.netYield.toFixed(1)}% net</span><span className="a-faint">{area.yield.toFixed(1)}% gross</span></span>,
-      better: 'up', ...(area.yield == null ? {} : area.netYield == null || netShare == null
-        ? { tip: [`${area.yield.toFixed(1)}%`, cxYield] as [string, string | null], bar: level(area.yield, cx.yield, dom.yield) }
-        : { tip: [`${area.netYield.toFixed(1)}% net`, cx.yield == null ? null : `${(cx.yield * netShare).toFixed(1)}%`] as [string, string | null],
-            bar: level(area.netYield, cx.yield == null ? null : cx.yield * netShare, dom.yield * netShare),
-            tip2: [`${area.yield.toFixed(1)}% gross`, cxYield] as [string, string | null], bar2: level(area.yield, cx.yield, dom.yield) }),
-      more: area.yield == null ? undefined : [`${area.yield.toFixed(1)}% before costs${area.netYield != null ? `, ${area.netYield.toFixed(1)}% after typical costs` : ''}${vs(cx.yield == null ? null : `${cx.yield.toFixed(1)}%`)}.`,
+    { id: 'yield', label: yieldHead(area.yieldYear ? area : cx),
+      value: area.yield == null ? '–' : <span className={gradedYield(area) == null ? 'a-unclear' : undefined}>{area.netYield == null ? `${area.yield.toFixed(1)}%` : `${area.netYield.toFixed(1)}% net`}</span>,
+      note: area.yield != null && area.netYield != null ? `${area.yield.toFixed(1)}% gross` : undefined,
+      better: 'up', pctl: area.yield == null ? null : at('yield'), ends: ends('yield', pct1),
+      rough: area.yield != null && gradedYield(area) == null ? yieldNotes(area)[0] ?? CHEAP_NOTE : undefined,
+      tip: area.yield == null ? undefined : area.netYield == null || netShare == null ? [`${area.yield.toFixed(1)}%`, cxYield]
+        : [`${area.netYield.toFixed(1)}% net, ${area.yield.toFixed(1)}% gross`, cx.yield == null ? null : `${(cx.yield * netShare).toFixed(1)}% net, ${cxYield} gross`],
+      more: area.yield == null ? undefined : [`${area.yield.toFixed(1)}% before costs${area.netYield != null ? `, ${area.netYield.toFixed(1)}% after typical costs` : ''}${vs(cxYield)}.`,
         yieldRange(area) && `Range ${yieldRange(area)}.`, yieldRentLine(area)].filter(Boolean).join('\n') },
     { id: 'buyers', label: <InfoTip tip={BUYER_TIP}>{BUYER_LABEL}</InfoTip>,
-      value: buyerLevel(area) == null ? '–' : area.buyerViews == null ? buyerLevel(area)! : <span className="a-two"><span>{buyerLevel(area)}</span><span className="a-faint">{buyerAbove(area, cx) ?? `${buyerTimes(area.buyerViews)} US views`}</span></span>,
+      value: buyerLevel(area) ?? '–', note: buyerLevel(area) == null || area.buyerViews == null ? undefined : buyerAbove(area, cx) ?? `${buyerTimes(area.buyerViews)} US views`,
+      pctl: area.buyerViews == null ? null : at('buyers'), ends: ends('buyers', (v) => buyerTimes(v)!), better: null,
       more: buyerMore(area, cx) },
   ]
   // San Francisco: no area-level count (provisional year; sales seen in tax records, not market volume)
@@ -334,57 +385,53 @@ function AreaDetail({ area, data, city, onClose, P }: { area: Area; data: AreasD
   else if (area.violentCount == null && (cx.violentRate != null || area.propertyCount == null)) rows.push({ id: 'inc', label: 'Incidents', value: <NAVal hover title={whyThin(area, 'rate')} />, more: whyThin(area, 'rate') ?? undefined })
   else rows.push(
     ...(cx.violentRate == null ? [] : [(area.violentRate == null ? { id: 'violent', label: 'Violent / 1k', value: <NAVal hover title={whyThin(area, 'violent')} />, more: whyThin(area, 'violent') ?? undefined }
-      : { id: 'violent', label: 'Violent / 1k', value: <span className="a-two"><span>{area.violentRate.toFixed(1)}</span><span className="a-faint">{incidentsWord(area.violentCount, num)}</span></span>,
-      tip: [area.violentRate.toFixed(1), cx.violentRate?.toFixed(1) ?? null] as [string, string | null], better: 'down' as const, bar: level(area.violentRate, cx.violentRate, dom.violent), more: cx.violentNote || undefined }) as DetailRow]),
+      : { id: 'violent', label: 'Violent / 1k', value: area.violentRate.toFixed(1), note: incidentsWord(area.violentCount, num),
+      tip: [area.violentRate.toFixed(1), cx.violentRate?.toFixed(1) ?? null] as [string, string | null], better: 'down' as const,
+      pctl: at('violent'), ends: ends('violent', fixed1), rough: gradeHollow(area, 'violentRate') ? hollowWhy(area, 'violentRate') : undefined,
+      more: cx.violentNote || undefined }) as DetailRow]),
     ...(area.propertyCount == null ? [] : area.propertyRate == null
       ? [{ id: 'property', label: propertyHead(), value: <NAVal hover title={whyThin(area, 'property')} />, more: whyThin(area, 'property') ?? undefined }]
-      : [{ id: 'property', label: propertyHead(),
-      value: <span className="a-two"><span>{area.propertyRate.toFixed(1)}</span><span className="a-faint wrap">{incidentsWord(area.propertyCount, num)}</span></span>,
+      : [{ id: 'property', label: propertyHead(), value: area.propertyRate.toFixed(1), note: incidentsWord(area.propertyCount, num),
       tip: [area.propertyRate.toFixed(1), cx.propertyRate?.toFixed(1) ?? null] as [string, string | null], better: 'down' as const,
-      bar: level(area.propertyRate, cx.propertyRate, dom.property) }]),
+      pctl: at('property'), ends: ends('property', fixed1), rough: gradeHollow(area, 'propertyRate') ? hollowWhy(area, 'propertyRate') : undefined }]),
     { id: 'crime', label: 'Incidents, 1 yr', value: chg == null ? <NAVal hover title={whyThin(area, 'crime')} /> : <span className={incidentMuted(area) ? 'a-unclear' : undefined}>{chg}</span>,
-      tip: chg == null ? undefined : [chg, cityChg], better: incidentMuted(area) ? undefined : 'down',
-      bar: chg == null ? undefined : change(area.crimeChange, cx.crimeChange, dom.crime, false, incidentMuted(area)),
+      tip: chg == null ? undefined : [chg, cityChg], better: incidentMuted(area) ? null : 'down',
+      pctl: chg == null ? null : at('crime'), ends: ends('crime', (v) => incidentChange({ crimeChange: v })!),
       more: chg == null ? whyThin(area, 'crime') ?? undefined : `City ${cityChg ?? 'N/A'}${changeSpan}` },
   )
 
   const renderRow = (r: DetailRow) => {
-    const inner = <>
-      <span className="a-label">{r.label}</span>
-      <span className="a-val">{r.value}</span>
-      {!r.bar ? <span className="a-bar none" /> : !r.bar2 ? <MiniBar {...r.bar} tip={tipOf(r.tip, r.better)} />
-        : <span className="a-bars"><MiniBar {...r.bar} tip={tipOf(r.tip, r.better)} /><MiniBar {...r.bar2} tip={tipOf(r.tip2, r.better)} quiet /></span>}
-    </>
-    if (!r.more) return <div key={r.id} className="a-row">{inner}</div>
+    const tip = [r.rough, r.tip && `Area ${r.tip[0]}${r.tip[1] != null ? ` · City ${r.tip[1]}` : ''}`].filter(Boolean).join('\n') || undefined
+    const inner = <StatBar label={r.label} value={r.value} note={r.note} pctl={r.pctl ?? null} better={r.better ?? null} rough={!!r.rough} tip={tip} ends={r.ends} />
+    if (!r.more) return <div key={r.id} className="a-stat" role="listitem">{inner}</div>
     const on = open === r.id
     return (
-      <div key={r.id} className="a-row-wrap">
-        <button className={`a-row ${on ? 'on' : ''}`} aria-expanded={on} onClick={() => setOpen(on ? null : r.id)}>{inner}</button>
+      <div key={r.id} className="a-stat" role="listitem">
+        <button className={`a-stat-btn ${on ? 'on' : ''}`} aria-expanded={on} onClick={() => setOpen(on ? null : r.id)}>{inner}</button>
         {on && <p className="a-more">{r.more}</p>}
       </div>
     )
   }
 
+  const list = [...shown().filter((r) => PLAIN_ROWS.includes(r.id)), ...shown().filter((r) => !PLAIN_ROWS.includes(r.id))]
   return (
-    <section className="card a-detail">
-      <header className="card-head">
-        <div><h3>{area.name}{area.group ? ` · ${area.group}` : ''}</h3>
-          <p>{zipsBeside(area.name, area.zips).length > 0 && <>ZIP {zipsBeside(area.name, area.zips).join(', ')} · </>}{area.topTypeShare}% {area.topType.toLowerCase()} homes</p>
-          {area.nameParts?.length ? <p className="a-parts">Where its homes are: {area.nameParts.map(([n, v]) => `${n} ${v}%`).join(' · ')}</p> : null}</div>
-        <div className="a-tier-head"><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /><button className="ghost small" onClick={onClose}>Close</button></div>
-      </header>
-      <div className="a-rows">
-        {[...shown().filter((r) => PLAIN_ROWS.includes(r.id)), ...shown().filter((r) => !PLAIN_ROWS.includes(r.id))].map((r, i) => {
-          const head = i === 0 ? 'Prices and sales' : i === PLAIN_ROWS.length ? 'Compared with the city' : null
+    <section className="card a-profile">
+      <h3>How it compares with {city.name}'s {city.areaNoun.toLowerCase()}s</h3>
+      <div className="sb-legend">
+        <span>More favourable<span className="sb-key" aria-hidden="true">{[1, 2, 3, 4, 5].map((s) => <i key={s} style={{ background: `var(--inc-${s})` }} />)}</span>Less favourable</span>
+        <span><i className="sb-key-one" aria-hidden="true" />Neither better nor worse</span>
+        <span><i className="sb-key-mid" aria-hidden="true" />{city.name} middle</span>
+        <span><i className="sb-key-one rough" aria-hidden="true" />Rests on few sales or incidents</span>
+      </div>
+      <div className="a-stats" role="list">
+        {list.map((r, i) => {
+          const head = i === 0 ? 'Prices and sales' : i === PLAIN_ROWS.filter((id) => list.some((x) => x.id === id)).length ? 'Growth, yield and incidents' : null
           const row = renderRow(r)
-          return head ? <Fragment key={r.id}><div className="a-group">{head}</div>{row}</Fragment> : row
+          return head ? <Fragment key={r.id}><div className="a-group" role="presentation">{head}</div>{row}</Fragment> : row
         })}
       </div>
       {area.listings && <ListingLine l={area.listings} />}
-      <LineChart labels={data.quarters} series={[{ name: 'Median sale price', color: 'var(--series-1)', values: area.quarterly }]}
-        ticks={() => data.quarters.map((q, index) => ({ index, label: q.slice(0, 4), first: q.endsWith('Q1') })).filter((t) => t.first)}
-        format={usd} axisFormat={usdCompact} height={230} />
-      <p className="footnote" style={{ marginTop: 8 }}>Quarterly median{spanNote(city, data.through) ? ` · ${spanNote(city, data.through)}` : ''} · <a href={`#/${city.id}/sales`}>Recent sales</a></p>
+      <p className="footnote a-profile-foot">Bars show position among {city.name}'s {city.areaNoun.toLowerCase()}s, lowest to highest. Colour shows whether that position is favourable.</p>
     </section>
   )
 }
@@ -397,5 +444,5 @@ function ListingLine({ l }: { l: Listings }) {
     l.priceCutShare != null && `${l.priceCutShare.toFixed(0)}% with a price cut`,
   ].filter(Boolean)
   if (!parts.length) return null
-  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(' · ')}</p>
+  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(', ')}</p>
 }

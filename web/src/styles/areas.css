@@ -1,48 +1,128 @@
-/* Areas page only. Tokens only. */
-.a-map-card .card-head .segmented { flex: 0 1 auto; max-width: 100%; }
+/* Neighborhoods page, and the comparison rows it shares with the listing panel's Area tab (MiniBar). Tokens only. */
 
-/* ---- detail panel: label + grade | value | bullet bar; tap or hover a row for the exact figures ---- */
-.a-rows { display: grid; margin: 0 0 6px; border-top: 1px solid var(--line); }
-.a-row-wrap { border-bottom: 1px solid var(--line); }
-.a-rows > .a-row { border-bottom: 1px solid var(--line); }
-.a-row {
-  display: grid; grid-template-columns: minmax(0, 9.5rem) 9rem minmax(48px, 1fr); align-items: center; gap: 10px;
-  width: 100%; padding: 6px 4px; background: none; border: 0; border-radius: 0; text-align: left; color: inherit; font: inherit;
+/* ---- page: the open area's name above, its stat-bar profile beside the map and price chart, the table below ---- */
+.a-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; margin: 0 0 14px; scroll-margin-top: 12px; }
+.a-head h2 { display: flex; align-items: baseline; gap: 10px; font: 600 30px/1.1 var(--font-head); color: var(--ink); }
+.a-flag { flex: none; width: 12px; height: 12px; background: var(--flag); }
+.a-head p { margin: 5px 0 0; color: var(--text-2); }
+.a-head p.a-parts { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.a-head-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.a-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; margin-bottom: 14px; }
+.a-side { display: grid; gap: 14px; min-width: 0; }
+@media (min-width: 1180px) { .a-main { grid-template-columns: minmax(0, 1fr) 400px; } }
+.a-map-card .segmented { margin-bottom: 10px; max-width: 100%; flex-wrap: wrap; }
+/* phones: a shorter map so the table is a short scroll away (the page scrolls past it with one finger) */
+@media (max-width: 560px) {
+  .a-map-card .map { height: 360px !important; }
+  .a-map-card .segmented > * { padding: 5px 9px; font-size: 12.5px; }
+  .a-head h2 { font-size: 25px; }
 }
-button.a-row { cursor: pointer; }
-button.a-row:hover, button.a-row.on { background: var(--surface-2); }
-button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.a-label { display: inline-flex; align-items: center; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
-.a-val { font: 600 13px var(--mono); color: var(--text); white-space: nowrap; }
-.a-bar { position: relative; display: block; height: 8px; border-radius: 3px; background: var(--surface-2); max-width: 160px; width: 100%; justify-self: end; }
-.a-bar.none { background: none; }
-.a-bar-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--text-2) 55%, transparent); }
-.a-bar.good .a-bar-fill { background: var(--chg-1); }
-.a-bar.bad .a-bar-fill { background: var(--chg-5); }
-.a-bar-city { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
-.a-bar-zero { position: absolute; top: -1px; bottom: -1px; width: 1px; background: var(--line-strong); }
-.a-more { margin: 0; padding: 2px 4px 8px; font-size: 12px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
 
-/* ---- all-areas table: keep the sticky header above the grade squares scrolling beneath it ---- */
+/* ---- the profile: one stat bar per figure (components/StatBar.tsx); tap a row with more for the exact figures ---- */
+.a-profile h3 { font: 600 20px/1.25 var(--font-head); color: var(--ink); }
+.sb-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--ink);
+  font: 400 14px var(--font-head); color: var(--text-2);
+}
+.sb-legend > span { display: inline-flex; align-items: center; gap: 7px; }
+.sb-key { display: inline-flex; }
+.sb-key i { width: 14px; height: 11px; }
+.sb-key-one { width: 30px; height: 11px; background: var(--price-3); }
+.sb-key-one.rough { background: repeating-linear-gradient(135deg, var(--text-2) 0 3px, var(--sheet-edge) 3px 6px); }
+.sb-key-mid { width: 2px; height: 18px; background: var(--ink); }
+.a-group { padding: 14px 0 2px; font: 600 13px var(--font-head); color: var(--muted); }
+.a-stat { border-bottom: 1px solid var(--line); }
+.a-stat-btn { display: block; width: 100%; padding: 0; background: none; border: 0; border-radius: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.a-stat-btn:hover, .a-stat-btn.on { background: var(--surface-2); }
+.a-stat-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.a-more { margin: 0; padding: 0 4px 12px; font-size: 13px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
+.a-profile .f-listings { margin: 12px 0 0; font-size: 13px; }
+.a-profile-foot { margin-top: 10px; }
+
+.sb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label fig" "bar bar"; gap: 6px 14px; padding: 12px 4px; }
+.sb-label { grid-area: label; font-weight: 600; line-height: 1.25; color: var(--text); }
+.sb-track-wrap { grid-area: bar; min-width: 0; }
+.sb-fig { grid-area: fig; display: grid; justify-items: end; text-align: right; }
+@media (min-width: 640px) {
+  .sb-row { grid-template-columns: 150px minmax(0, 1fr) 140px; grid-template-areas: "label bar fig"; gap: 18px; align-items: start; padding: 14px 4px; }
+  .sb-track-wrap { padding-top: 4px; }
+  .sb-fig { justify-items: start; text-align: left; }
+}
+.sb-val { font: 600 22px/1.1 var(--font-head); color: var(--text); }
+.sb-val .na-val { font-size: 16px; }
+.sb-note { margin-top: 2px; font: 400 13.5px/1.25 var(--font-head); color: var(--muted); }
+
+/* five segments, filled to the area's fifth in --sb-fill; hatched where rough; a tick at the city's middle */
+.sb-track { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; height: 16px; }
+.sb-track > i { background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); }
+.sb-track > i.on { background: var(--sb-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-fill) 60%, var(--ink)); }
+/* dark: the darkest blues sit close to a filled track, so the empty segments are outlined instead */
+:root[data-theme="dark"] .sb-track > i:not(.on) { background: none; box-shadow: inset 0 0 0 1px var(--sheet-edge); }
+.sb-track.rough > i.on { background: repeating-linear-gradient(135deg, var(--sb-fill) 0 4px, var(--surface) 4px 8px); }
+.sb-mid { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
+.sb-track::before { content: ""; position: absolute; inset: -6px 0; }   /* easier to land on than a 16px strip */
+.sb-ends { display: flex; justify-content: space-between; margin-top: 5px; font: 400 13px/1.2 var(--font-head); color: var(--muted); }
+.sb-tip {
+  display: none; position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 5; padding: 4px 8px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--ink); color: var(--text); font: 500 13px/1.35 var(--font-head); white-space: pre; pointer-events: none;
+}
+.sb-track:hover > .sb-tip { display: block; }
+
+/* ---- comparison rows (listing panel's Area tab): label | value | MiniBar against the city ---- */
+.a-rows { display: grid; margin: 0 0 6px; border-top: 1px solid var(--line); }
+.a-rows > .a-row { border-bottom: 1px solid var(--line); }
+.a-row { display: grid; grid-template-columns: minmax(0, 9.5rem) 9rem minmax(48px, 1fr); align-items: center; gap: 10px; width: 100%; padding: 6px 4px; }
+.a-label { display: inline-flex; align-items: center; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.a-val { font: 600 14px var(--font-head); color: var(--text); white-space: nowrap; }
+.a-bar { position: relative; display: block; height: 8px; background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); max-width: 160px; width: 100%; justify-self: end; }
+.a-bar.none { background: none; }
+.a-bar::before { content: ""; position: absolute; inset: -6px 0; }   /* easier to land on than an 8px strip */
+.a-bar-fill { position: absolute; top: 0; bottom: 0; background: var(--price-3); }
+.a-bar.good .a-bar-fill, .a-bar.sp2 .a-bar-fill { background: var(--inc-1); }
+.a-bar.sp1 .a-bar-fill { background: var(--inc-2); }
+.a-bar.sn1 .a-bar-fill { background: var(--inc-4); }
+.a-bar.bad .a-bar-fill, .a-bar.sn2 .a-bar-fill { background: var(--inc-5); }
+.a-bar-city { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+.a-bar-zero { position: absolute; top: -1px; bottom: -1px; width: 1px; background: var(--line-strong); }
+/* short figures over a bar when the pointer is on it; the area's figure is tinted by how it stands against the city */
+.a-tip {
+  display: none; position: absolute; right: 0; bottom: calc(100% + 7px); z-index: 5; padding: 4px 8px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--ink); color: var(--text-2); font: 500 12.5px var(--font-head); white-space: nowrap; pointer-events: none;
+}
+.a-bar:hover > .a-tip { display: block; }
+.a-tip b { font-weight: 600; color: var(--text); }
+.a-tip b.sp1, .a-tip b.sp2 { color: var(--inc-1); }
+.a-tip b.sn1, .a-tip b.sn2 { color: var(--inc-5); }
+@media (max-width: 560px) {
+  .a-row { grid-template-columns: minmax(0, 7rem) 7.8rem minmax(36px, 1fr); gap: 8px; }
+  .a-label { font-size: 12.5px; white-space: normal; line-height: 1.25; }
+  .a-val { font-size: 13px; white-space: normal; line-height: 1.3; }
+  .a-val .a-two > span { white-space: nowrap; }   /* two figures, two lines: "$1,619 new leases" over "$1,222 tenants pay" */
+}
+@media (max-width: 359px) {
+  .a-row { grid-template-columns: minmax(0, 6rem) 7.6rem minmax(20px, 1fr); gap: 6px; }
+  .a-label { font-size: 12px; }
+  .a-val { font-size: 12px; }
+}
+
+/* a value on two lines (net over gross), the second one quieter */
+.a-two { display: grid; line-height: 1.3; }
+.a-faint { color: var(--muted); font-weight: 500; }
+.a-val .a-faint.wrap, .a-val .a-two > .a-faint.wrap { white-space: normal; }   /* a long second line may take two */
+/* figures that cannot be read much into: a 1-yr change too small for its sales, a yield flagged by a note */
+.a-unclear, td.a-unclear { color: var(--muted); }
+.a-val .a-unclear, .sb-val .a-unclear { font-weight: 500; }
+
+/* ---- all-areas table: keep the sticky header above the rows scrolling beneath it ---- */
 /* performance: the 130-row table is painted on its own, so changing the map colour does not repaint it (~6x less paint) */
 .a-table-card { contain: layout paint; }
 .a-table-card table.data thead th { z-index: 3; }
 .a-table-card table.data th, .a-table-card table.data td { padding-inline: 8px; }
 .a-table-card .a-zip { display: block; font-size: 11.5px; }
-
-@media (max-width: 560px) {
-  .a-map-card .card-head .segmented > * { padding: 5px 9px; font-size: 12.5px; }
-  .a-row { grid-template-columns: minmax(0, 7rem) 7.8rem minmax(36px, 1fr); gap: 8px; }   /* label + the N/A-wide grade slot on one line */
-  .a-label { font-size: 12.5px; white-space: normal; line-height: 1.25; }
-  .a-val { font-size: 12px; white-space: normal; line-height: 1.3; }
-  .a-val .a-two > span { white-space: nowrap; }   /* two figures, two lines: "$1,619 new leases" over "$1,222 tenants pay" */
-}
 .a-table-card table.data th { white-space: normal; vertical-align: bottom; line-height: 1.3; }
 .a-table-card table.data th .sort { white-space: normal; text-align: inherit; }
 .a-table-card table.data td:first-child { white-space: normal; min-width: 130px; max-width: 170px; }
 @media (min-width: 900px) { .a-table-card table.data th, .a-table-card table.data td { padding-inline: 6px; } }
-
-.a-detail { scroll-margin-top: 12px; }
 /* phones: the area name stays pinned while the figures scroll sideways */
 @media (max-width: 560px) {
   .a-table-card table.data th:first-child, .a-table-card table.data td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: inset -1px 0 0 var(--line); min-width: 118px; max-width: 132px; }
@@ -51,46 +131,3 @@ button.a-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2
   .a-table-card table.data tr.click:hover td:first-child { background: var(--surface-2); }
   .a-table-card table.data tr.sel:hover td:first-child { background: var(--brand-soft); }
 }
-/* phones: a shorter map so the detail is a short scroll away (the page scrolls past it with one finger) */
-@media (max-width: 560px) { .a-map-card .map { height: 360px !important; } }
-
-/* a value on two lines (net over gross), the second one quieter */
-.a-two { display: grid; line-height: 1.3; }
-.a-faint { color: var(--muted); font-weight: 500; }
-.a-val .a-faint.wrap, .a-val .a-two > .a-faint.wrap { white-space: normal; }   /* a long second line may take two */
-/* short figures over a bar when the pointer is on it; the area's figure is tinted by how it stands against the city */
-.a-tip {
-  display: none; position: absolute; right: 0; bottom: calc(100% + 7px); z-index: 5; padding: 4px 8px; border-radius: 6px;
-  background: var(--surface-2); border: 1px solid var(--line-strong); color: var(--text-2); font: 500 11.5px var(--mono); white-space: nowrap;
-  pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / .28);
-}
-.a-bar:hover > .a-tip { display: block; }
-.a-tip b { font-weight: 600; color: var(--text); }
-.a-bar.plain .a-bar-fill { background: color-mix(in srgb, var(--chg-1) 60%, var(--surface-2)); }
-.a-bar.sp1 .a-bar-fill { background: color-mix(in srgb, var(--brand) 50%, var(--text-2)); }
-.a-bar.sp2 .a-bar-fill { background: var(--brand); }
-.a-bar.sn1 .a-bar-fill { background: color-mix(in srgb, var(--chg-5) 50%, var(--text-2)); }
-.a-bar.sn2 .a-bar-fill { background: var(--chg-5); }
-.a-tip b.sp1 { color: color-mix(in srgb, var(--brand) 55%, var(--text)); }
-.a-tip b.sp2 { color: var(--brand); }
-.a-tip b.sn1 { color: color-mix(in srgb, var(--chg-5) 55%, var(--text)); }
-.a-tip b.sn2 { color: var(--chg-5); }
-.a-bar::before { content: ""; position: absolute; inset: -6px 0; }   /* easier to land on than an 8px strip */
-/* two bars in one row (net over gross), lined up with the two lines of the value */
-.a-bars { display: grid; gap: 9px; justify-self: end; width: 100%; max-width: 160px; }
-.a-bar.quiet { opacity: .5; }
-.a-bar.quiet:hover { opacity: 1; }
-.a-group { padding: 12px 4px 5px; font-size: 11px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); }
-.a-rows > .a-group:first-child { padding-top: 8px; }
-/* the narrowest phones: room for the longest label ("Property / 1,000" and its grade) before the value */
-@media (max-width: 359px) {
-  .a-row { grid-template-columns: minmax(0, 6rem) 7.6rem minmax(20px, 1fr); gap: 6px; }
-  .a-label { font-size: 12px; }
-  .a-val { font-size: 11px; }
-}
-
-/* figures that cannot be read much into: a 1-yr change too small for its sales, a yield flagged by a note */
-.a-unclear, td.a-unclear { color: var(--muted); }
-.a-val .a-unclear { font-weight: 500; }
-/* what a tier is (and is not), under a heading or above the detail rows */
-.a-detail .card-head p.a-parts { margin-top: 2px; font-size: 12px; color: var(--muted); }

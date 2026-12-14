@@ -13,7 +13,7 @@ import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerLevel, gradeHollow, gradeOf
 
 /** Find areas where the newest prices are too old to rank areas for a buyer (lib/period.ts noRanking; San Francisco):
  *  a comparison on today's figures (incidents, rent, buyer competition, homes for sale), with the old prices and growth
- *  beside them as history. No goals, weights, scores or tiers; every history figure names its years. */
+  *  beside them as history. No goals, weights, scores or fifths; every history figure names its years. */
 type Measure = 'violentRate' | 'propertyRate' | 'rent' | 'active' | 'median12' | 'medianYoY' | 'change5y' | 'yield'
 type Key = Measure | 'name' | 'buyers'
 
