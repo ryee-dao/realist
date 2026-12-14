@@ -20,13 +20,16 @@
    The map fills the page on water; areas are shaded by fifth on the dusk ramp (--seq-*) with paper-coloured lines between them
    (components/SectionMap.tsx `look`). On wide screens the goal and ranked list sit in a flat sheet over the map's left
    edge and the selected area's sheet over its right; narrower, the sheets stack under the map. */
-.finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; container-type: inline-size; }
+.finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .f-lede { margin: -10px 0 0; max-width: 62ch; font-size: 17px; line-height: 1.45; color: var(--text-2); }
 
 .f-stage { --map-h: 460px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
 .f-mapbox { grid-row: 1; grid-column: 1 / -1; min-width: 0; }
 .f-map { height: var(--map-h); border-radius: 0; }
 .f-map.loading { display: grid; place-items: center; padding: 0; }
+/* the ground under the tiles: paper, about the tone the grey tiles settle to here, so a slow load shows a calm plain
+   ground, then the areas as soon as their data is in, then the streets fading in (no flash of water blue) */
+.f-map.leaflet-container, .f-map.loading { background: var(--paper); }
 /* the base map stays (grey streets and place names, attribution) but recedes, so the plat reads first */
 .f-map .leaflet-tile-pane { opacity: 0.55; }
 .f-sheet { position: relative; z-index: 1; min-width: 0; background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 16px 18px; }
@@ -34,11 +37,34 @@
 .f-sidecol { grid-row: 3; grid-column: 1; position: relative; z-index: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }
 .f-detail { grid-row: 3; grid-column: 2; }
 
-/* the sheets go over the map only where the page's content is wide enough to leave the city room between them (the
-   map's fit padding is measured from the sheets: pages/Screener.tsx sheetPad) */
-@container (min-width: 1100px) {
-  .f-stage { --map-h: clamp(640px, calc(100vh - 150px), 860px); grid-template-columns: 300px minmax(0, 1fr) 340px; grid-template-rows: var(--map-h) auto; gap: 0; }
-  .f-mapbox { grid-row: 1; grid-column: 1 / -1; }
+/* Wide screens (1280px up, not a short landscape screen): the map is the page's background. It is fixed behind the
+   page, the full height of the screen, from the side navigation (216px, App's .shell) to the right edge, top included,
+   so it never moves; the sheets scroll over it: the page head and lede in their own sheet at the top left, the goal
+   and list sheet under it, the selected area's sheet over the map's right, the table (when opened) and the footer
+   after them. The key and the zoom buttons stay with the map. Only the sheets take clicks: between them the map is
+   moved, zoomed and clicked as usual. The city is fitted into the room the sheets leave (pages/Screener.tsx sheetPad).
+   Narrower, the sheets stack under an ordinary map. */
+@media (min-width: 1280px) and (min-height: 501px) {
+  .main:has(.f-stage) { max-width: none; gap: 0; }
+  /* the head's sheet: the page head, the lede and "Your areas" drawn as one sheet (top, sides, bottom edges split
+     between them), as wide as the list's and selected area's sheets leave free */
+  .main:has(.f-stage) > .page-head, .finder:has(> .f-stage) > :not(.f-stage):not(.f-rank) { position: relative; z-index: 1; background: var(--surface);
+    width: min(calc(100% - 32px), 720px); margin-inline: 16px 0; padding-inline: 18px; border: 1px solid var(--sheet-edge); border-block: 0; }
+  .main:has(.f-stage) > .page-head { margin-top: -10px; padding-top: 12px; padding-bottom: 10px; border-top: 1px solid var(--sheet-edge); border-radius: var(--radius) var(--radius) 0 0; }
+  .finder:has(> .f-stage) { gap: 0; }
+  .finder:has(> .f-stage) > .f-lede { margin-top: 0; padding-bottom: 14px; font-size: 16px; max-width: none; }
+  .finder:has(> .f-stage) > .f-lede + :not(.f-stage) { padding-bottom: 14px; }
+  .finder:has(> .f-stage) > :has(+ .f-stage) { border-bottom: 1px solid var(--sheet-edge); border-radius: 0 0 var(--radius) var(--radius); }
+  .finder > .f-rank { position: relative; z-index: 1; margin-top: 14px; }
+  /* the footer on a sheet under the list's, clear of the key and the zoom buttons at the map's foot */
+  .main:has(.f-stage) > .footer { z-index: 1; width: 284px; margin: auto 0 0 16px; padding: 12px 14px; flex-direction: column; gap: 6px;
+    background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
+  .main:has(.f-stage) > .footer::before { display: none; }
+  .main:has(.f-stage) > .footer > * { flex: none; }
+  .f-stage > .f-mapbox { position: fixed; z-index: 0; top: 0; bottom: 0; left: 216px; right: 0; }
+  .f-stage .f-map { height: 100%; }
+  /* the sheets' row reaches the foot of the screen while the page is at its top (--band: the band's height, measured) */
+  .f-stage { --map-h: max(520px, calc(100vh - var(--band, 190px))); grid-template-columns: 300px minmax(0, 1fr) 340px; grid-template-rows: var(--map-h) auto; gap: 0; }
   /* the left column (the goal's sheet over the list's) stays inside the map's height and scrolls on its own, so the map
      stays in view while sliders move; the list (or the fifths) takes the room the goal leaves */
   .f-stage > .f-sidecol { grid-row: 1; grid-column: 1; margin: 16px 0 0 16px; max-height: calc(var(--map-h) - 32px); overflow-y: auto; overscroll-behavior: contain;
@@ -51,10 +77,11 @@
   .f-side .tv-toplist { flex: 1 1 auto; min-height: 0; max-height: none; }
   .f-side .f-fifths { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   .f-detail { grid-row: 1 / span 2; grid-column: 3; margin: 16px 16px 0 0; }
-  .f-legend { grid-row: 1; grid-column: 2; align-self: end; margin: 0 0 16px 16px; }
-  /* Leaflet's zoom buttons and credit move clear of the sheets */
-  .f-stage .leaflet-left { left: 332px; }
-  .f-stage .leaflet-right { right: 372px; }
+  /* the key over the map's lower edge, just right of the list's sheet (216 navigation + 28 page edge + 300 + 16) */
+  .f-stage > .f-legend { position: fixed; z-index: 1; left: 560px; bottom: 16px; margin: 0; }
+  /* Leaflet's zoom buttons go to the map's lower right, clear of the band and the sheets, the credit under them */
+  .f-stage .leaflet-top.leaflet-left { top: auto; bottom: 22px; left: auto; right: 400px; }
+  .f-stage .leaflet-right { right: 400px; }
 }
 @media (max-width: 760px) {
   .f-stage { grid-template-columns: minmax(0, 1fr); }

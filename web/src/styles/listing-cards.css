@@ -1,5 +1,5 @@
 /* New listings: map with cards (pages/NewListings.tsx, components/ListingsMap.tsx) */
-.lc { display: flex; flex-direction: column; gap: 12px; min-width: 0; --lc-map-h: calc(100vh - 150px); }
+.lc { display: flex; flex-direction: column; gap: 12px; min-width: 0; --lc-map-h: calc(100vh - 24px); }
 .lc-small { font-size: 12.5px; }
 .lc-link { border: 0; background: none; padding: 0; color: var(--brand-ink); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* the count sits beside the h1, not in it (App.tsx .title-row): the row takes the h1's type so both share one line */
@@ -28,6 +28,9 @@
 .lc-split { display: grid; grid-template-columns: minmax(260px, 3fr) minmax(0, 7fr); gap: 14px; align-items: start; }
 .lc-mapcol { position: sticky; top: 12px; min-width: 0; }
 .lc-map { min-height: 380px; }
+/* beside the list the map stays in view as the page scrolls: sticky 12px from the top, the screen's height less 12px
+   above and below (--lc-map-h), its key over its corner; it lets go where the list ends, before the pager's foot and
+   the footer. On phones (760px) it stacks behind the List / Map switch, not sticky */
 .lc-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
 /* pins: the fill pattern says the age, so colour is not the only cue */
@@ -214,6 +217,7 @@
   .lc-controls { align-items: center; }
   .lc-split { grid-template-columns: minmax(0, 1fr); }
   .lc-mapcol { position: static; }
+  .lc-mapcol > .lc-legend.over { position: static; margin-top: 8px; padding: 0; background: none; border: 0; }
   .lc-split.view-list .lc-mapcol { display: none; }
   .lc-split.view-map .lc-list { display: none; }
 }

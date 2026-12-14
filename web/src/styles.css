@@ -184,6 +184,10 @@ table.data tr.sel td:first-child { background: linear-gradient(var(--flag), var(
   padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.45); color: #fff; font: 600 14px var(--font); pointer-events: none; }
 .map-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--text-2); margin-top: 8px; }
 .map-legend span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+/* a map's key laid over its lower left corner on a small sheet, where the map is held in view as the page scrolls
+   (New listings .lc-mapcol, Crime .crime-pane: each page's CSS says from what width) */
+.map-pane > .map-legend.over { position: absolute; z-index: 1; left: 12px; bottom: 26px; max-width: calc(100% - 24px); margin: 0; padding: 7px 10px;
+  background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
 
 /* ---- pipeline ---- */
 .stage { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; position: relative; }
@@ -218,6 +222,7 @@ code { font: 500 12.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; bac
 }
 
 .leaflet-tile-pane { filter: var(--map-filter); }
+@media (prefers-reduced-motion: reduce) { .leaflet-fade-anim .leaflet-tile { transition: none; } }
 .sort { text-transform: inherit; letter-spacing: inherit; }
 .card-head .segmented { flex: none; }
 

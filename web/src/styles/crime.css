@@ -3,7 +3,13 @@
 .crime-bar .field { flex-direction: row; align-items: center; gap: 8px; }
 
 .crime-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
-.crime-map { height: 620px; }   /* about the panel's height, so neither column ends short */
+.crime-map { height: 620px; }
+/* the "Map shows" switch, the map and its key are one pane held in view while the area panel beside it scrolls with the
+   page: sticky 12px from the top, at most the screen's height less 12px above and below; it lets go at the card's end.
+   Stacked (900px and under) it is an ordinary block, not sticky */
+.crime-pane { position: sticky; top: 12px; min-width: 0; display: flex; flex-direction: column; height: min(calc(100vh - 24px), 700px); }
+.crime-pane > .crime-bar { margin-bottom: 10px; }
+.crime-pane > .crime-map { flex: 1 1 auto; height: auto; min-height: 0; }
 .crime-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .crime-panel select { width: 100%; }
 .crime-panel h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; font: 600 22px/1.15 var(--font-head); color: var(--ink); }
@@ -24,14 +30,16 @@
 
 @media (max-width: 900px) {
   .crime-split { grid-template-columns: 1fr; }
-  .crime-map { height: 420px; }
+  .crime-pane { position: static; height: auto; }
+  .crime-map, .crime-pane > .crime-map { height: 420px; flex: none; }
+  .crime-pane > .map-legend.over { position: static; margin-top: 8px; padding: 0; background: none; border: 0; }
 }
 @media (max-width: 640px) {
   .crime-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .crime-tiles .tile { padding: 10px 12px; }
   .crime-tiles .tile-value { font-size: 21px; }
   .crime-tiles .tile-label, .crime-tiles .tile-foot { font-size: 12px; }
-  .crime-map { height: 340px; }
+  .crime-map, .crime-pane > .crime-map { height: 340px; }
   .crime-panel { gap: 12px; }
   .crime-panel h4 { font-size: 20px; }
 }

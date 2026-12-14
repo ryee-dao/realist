@@ -34,7 +34,7 @@ const swatch = (m: Metric, cls: number | null | undefined) => (cls == null ? und
 function Legend({ metric, labels, extra }: { metric: Metric; labels: string[]; extra?: ReactNode }) {
   const [lo, hi] = ENDS[metric]
   return (
-    <div className="map-legend">
+    <div className="map-legend over">
       <span className="muted">{lo}</span>
       {labels.map((t, i) => <span key={i}><i className="key-box" style={{ background: swatch(metric, i) }} />{t}</span>)}
       {hi && <span className="muted">{hi}</span>}
@@ -179,11 +179,13 @@ function Sections({ city, theme, areas, selected, onSelect }: { city: City; them
   const missing = classing.cls.some((c) => c == null)
   return (
     <>
-      <div className="crime-bar" style={{ marginBottom: 10 }}>
-        <Segmented label="Map shows" options={options} value={metric} onChange={setMetric} />
-      </div>
+      {/* the map with its "Map shows" switch and key: one pane, held in view while the area panel beside it scrolls
+          (styles/crime.css .crime-pane) */}
       <div className="crime-split">
-        <div>
+        <div className="map-pane crime-pane">
+          <div className="crime-bar">
+            <Segmented label="Map shows" options={options} value={metric} onChange={setMetric} />
+          </div>
           {grid ? <SectionMap className="crime-map" city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} selected={selected} onSelect={onSelect} />
             : <div className="map crime-map loading">Loading the map…</div>}
           <Legend metric={metric} labels={classing.legend} extra={<>

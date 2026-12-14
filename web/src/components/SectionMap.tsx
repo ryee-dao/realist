@@ -23,9 +23,9 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
   marked?: number[]   // areas outlined in a dashed line (the watchlist)
   className?: string; height?: number
   /** The plat look (Find areas): thin paper-coloured lines between areas, the selected area in the survey flag, and
-   *  the city fitted into the room the sheets beside it leave (`pad`: pixels kept clear at the left and right; the city
+   *  the city fitted into the room the sheets beside it leave (`pad`: pixels kept clear at the left, right, top and bottom; the city
    *  is fitted again when it changes, as when the layout crosses a breakpoint). */
-  look?: { plat: true; pad?: { left: number; right: number } }
+  look?: { plat: true; pad?: { left: number; right: number; top?: number; bottom?: number } }
 }) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
@@ -54,7 +54,11 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     marks.current = L.layerGroup().addTo(m)
     outline.current = L.layerGroup().addTo(m)
     map.current = m
+    // a map in a pane that changes size (pinned beside the page on wide screens, a block on top below) is re-measured
+    const ro = new ResizeObserver(() => m.invalidateSize())
+    ro.observe(el.current!)
     return () => {
+      ro.disconnect()
       // a recolour queued for the next frame must not draw on the removed canvas (React's dev double mount does this)
       const queued = (renderer.current as unknown as { _redrawRequest?: number } | null)?._redrawRequest
       if (queued) L.Util.cancelAnimFrame(queued)
@@ -64,7 +68,7 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
   }, [])
 
   // Fit the city to the map, clear of any sheets over it; again whenever that room changes.
-  const padL = look?.pad?.left, padR = look?.pad?.right
+  const padL = look?.pad?.left, padR = look?.pad?.right, padT = look?.pad?.top ?? 16, padB = look?.pad?.bottom ?? 16
   useEffect(() => {
     const m = map.current!
     const g = grid.columns
@@ -72,8 +76,8 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     for (let i = 0; i < g.lat.length; i++) if (g.area[i] >= 0) pts.push([g.lat[i], g.lon[i]])
     if (!pts.length) return
     m.invalidateSize()
-    m.fitBounds(L.latLngBounds(pts), padL != null && padR != null ? { paddingTopLeft: [padL, 16], paddingBottomRight: [padR, 16], animate: false } : { padding: [8, 8], animate: false })
-  }, [grid, padL, padR])
+    m.fitBounds(L.latLngBounds(pts), padL != null && padR != null ? { paddingTopLeft: [padL, padT], paddingBottomRight: [padR, padB], animate: false } : { padding: [8, 8], animate: false })
+  }, [grid, padL, padR, padT, padB])
 
   // The cells are built once per grid; a change of weights or theme only recolours them (one canvas redraw),
   // rather than tearing down and rebuilding some 1,500 layers on every slider step.

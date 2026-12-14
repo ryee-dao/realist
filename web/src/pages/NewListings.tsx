@@ -270,12 +270,12 @@ export default function NewListings({ city }: { city: City }) {
     </section>
 
     <div className={`lc-split view-${view}`}>
-      <div className="lc-mapcol">
+      <div className="lc-mapcol map-pane">
         {mapOn && <Suspense fallback={<div className="map lc-map" style={{ height: 'var(--lc-map-h)' }} />}>
           <ListingsMap center={city.center} zoom={city.zoom} pins={pins} active={active} focus={picked} onHover={setHover} onPick={(id) => { pick(id); openHome(id) }}
             height="var(--lc-map-h)" visible={view === 'map'} fitKey={`${f.areas}|${watchOn}`} />
         </Suspense>}
-        <div className="map-legend lc-legend" aria-label="Pin style by days on market">
+        <div className="map-legend lc-legend over" aria-label="Pin style by days on market">
           <span><i className="lc-pin a0">$</i>&lt; 30 days</span><span><i className="lc-pin a1">$</i>30–90</span><span><i className="lc-pin a2">$</i>90+</span>
           <span><i className="lc-pin a0 off dot" />other pages</span>
         </div>

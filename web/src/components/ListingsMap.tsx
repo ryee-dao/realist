@@ -67,7 +67,10 @@ export default function ListingsMap({ center, zoom, pins, active, focus, onHover
     layer.current = L.layerGroup().addTo(m)
     m.on('zoomend', () => declutter.current())
     map.current = m
-    return () => { m.remove(); map.current = null; markers.current.clear(); made.current.clear() }
+    // re-measured when its pane changes size (pinned the screen's height on wide screens, a block on top below)
+    const ro = new ResizeObserver(() => { m.invalidateSize(); declutter.current() })
+    ro.observe(el.current!)
+    return () => { ro.disconnect(); m.remove(); map.current = null; markers.current.clear(); made.current.clear() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

@@ -1,5 +1,5 @@
 import '../styles/finder.css'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
@@ -64,14 +64,21 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-/** Where the sheets sit over the map (styles/finder.css, the .finder container query), the room they cover at the map's
- *  left and right, measured, so the city is fitted between them; null where they stack under the map. */
-function sheetPad(stage: HTMLElement | null): { left: number; right: number } | null {
+/** Where the sheets sit over the map (styles/finder.css, wide screens), the room they cover at the map's left and right,
+ *  and, where the map is pinned behind the page, at its top the band the page's head takes while the page is at its top
+ *  and at its foot the key, so the city is fitted between them; null where they stack under the map. */
+function sheetPad(stage: HTMLElement | null): { left: number; right: number; top: number; bottom: number } | null {
   const map = stage?.querySelector('.f-mapbox')?.getBoundingClientRect()
   const side = stage?.querySelector('.f-sidecol')?.getBoundingClientRect()
   const detail = stage?.querySelector('.f-detail')?.getBoundingClientRect()
-  if (!map || !side || !detail || side.top >= map.bottom) return null
-  return { left: Math.round(side.right - map.left) + 16, right: Math.round(map.right - detail.left) + 16 }
+  if (!stage || !map || !side || !detail) return null
+  const pinned = getComputedStyle(stage.querySelector('.f-mapbox')!).position === 'fixed'
+  if (!pinned && side.top >= map.bottom) return null
+  const top = pinned ? Math.max(16, Math.round(stage.getBoundingClientRect().top + window.scrollY - map.top) + 16) : 16
+  // pinned, the key sits over the map's foot between the sheets: the city is fitted above it
+  const key = pinned ? stage.querySelector('.f-legend')?.getBoundingClientRect() : null
+  const bottom = key ? Math.max(16, Math.round(map.bottom - key.top) + 8) : 16
+  return { left: Math.round(side.right - map.left) + 16, right: Math.round(map.right - detail.left) + 16, top, bottom }
 }
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
@@ -93,14 +100,15 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const tableRef = useRef<HTMLElement>(null)
   // the sheets' room over the map, re-measured when the stage changes size (a resize or a turn across the breakpoint)
   const stageRef = useRef<HTMLDivElement>(null)
-  const [pad, setPad] = useState<{ left: number; right: number } | null>(null)
+  const [pad, setPad] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null)
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    const measure = () => setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right ? old : p })
+    const measure = () => setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p })
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    if (el.parentElement) ro.observe(el.parentElement)   // the band above the stage grows (e.g. "Your areas" appears)
     return () => ro.disconnect()
   }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
@@ -245,7 +253,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
 
       {/* the map fills the page on water; the goal and ranked list sit in a sheet over its left edge, the selected area's
           sheet over its right (stacked under the map on narrower screens) */}
-      <div className="f-stage" ref={stageRef}>
+      <div className="f-stage" ref={stageRef} style={pad ? { '--band': `${pad.top - 16}px` } as CSSProperties : undefined}>
         <div className="f-mapbox">
           {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
               look={{ plat: true, pad: pad ?? undefined }}
