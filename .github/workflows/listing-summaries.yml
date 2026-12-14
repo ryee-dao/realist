@@ -11,7 +11,10 @@ name: Listing summaries
 # Francisco and Alameda County get calls only when those three have nothing waiting. Each run works through the
 # waiting backlog in calls of 20 listings, the second pass (summaries rewritten from facts) taking turns: at most 15
 # calls (about 300 listings) and no new call after 40 minutes. The daily need is about 4 calls (about 63 new
-# descriptions). A usage limit stops it cleanly and the next run resumes. Each call stores the CLI's plan-usage
+# descriptions). The headline pass comes last, at most 100 listings a run, Philadelphia and Norfolk first; there every
+# listing whose model headline fails gets one composed from its facts (HEADLINE_REQUIRED). For a one-time catch-up,
+# workflow_dispatch can restrict the run to some places (places, headline_places) and raise the headline cap
+# (headline_max). A usage limit stops it cleanly and the next run resumes. Each call stores the CLI's plan-usage
 # reading in the usage ledger (listing-analysis/usage-ledger.jsonl), which Photo tags reads from the data branch when
 # it starts (listing_analysis.decide_mode); the AI health record (repair-health.json, "summary:*") goes there too.
 #
@@ -36,6 +39,15 @@ on:
       summary_minutes:
         description: "No new listing-summary call after this many minutes (40 on the timer; at most 220)"
         default: "40"
+      places:
+        description: "Only these places this run, comma-separated, in this order, e.g. philadelphia,norfolk (blank: every place)"
+        default: ""
+      headline_places:
+        description: "Headlines only for these places this run, in this order (blank: every place, Philadelphia and Norfolk first)"
+        default: ""
+      headline_max:
+        description: "Headlines asked this run, all places together (blank: the module's 100)"
+        default: ""
 
 permissions: {}      # the job below asks only for what it needs
 
@@ -58,6 +70,10 @@ jobs:
       # workflow_dispatch inputs reach the shell only through these, checked in "Check the run settings"
       SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
       SUMMARY_MINUTES: ${{ inputs.summary_minutes || '40' }}
+      # blank on the timer, so no flag is passed and the module's defaults hold (engine/listing_summary.py main)
+      PLACES: ${{ inputs.places || '' }}
+      HEADLINE_PLACES: ${{ inputs.headline_places || '' }}
+      HEADLINE_MAX: ${{ inputs.headline_max || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
@@ -67,6 +83,8 @@ jobs:
         run: |
           case "$SUMMARY_CALLS$SUMMARY_MINUTES" in ''|*[!0-9]*) echo "::error::summary_calls and summary_minutes must be whole numbers"; exit 1;; esac
           if [ "$SUMMARY_MINUTES" -gt 220 ]; then echo "::error::summary_minutes must be at most 220"; exit 1; fi
+          case "$HEADLINE_MAX" in *[!0-9]*) echo "::error::headline_max must be a whole number or blank"; exit 1;; esac
+          case "$PLACES,$HEADLINE_PLACES" in *[!a-z,-]*) echo "::error::places and headline_places: place ids and commas only"; exit 1;; esac
 
       - name: Check out the data branch
         run: |
@@ -129,6 +147,8 @@ jobs:
           if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; summaries skipped."; exit 0; fi
           python -m engine.listing_summary --output photo-data --listings harvested-listings \
             --cache-dir store/listing-analysis --run-calls "$SUMMARY_CALLS" --max-calls "$SUMMARY_CALLS" --max-minutes "$SUMMARY_MINUTES" \
+            ${PLACES:+--places "$PLACES"} ${HEADLINE_PLACES:+--headline-places "$HEADLINE_PLACES"} \
+            ${HEADLINE_MAX:+--headline-max "$HEADLINE_MAX"} \
             || echo "::warning::Listing summaries failed; the next run resumes"
 
       # The run log's report (engine/runlog.py, README "Run log"): counts and reason codes only. Kept 5 days.

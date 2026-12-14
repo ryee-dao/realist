@@ -106,6 +106,22 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
         self.assertIn("python -m engine.photo_hold --check photo-data --check-store store/listing-analysis", guard)
         self.assertIn("python -m engine.listing_sources.publishing --check store/listing-analysis", guard)
 
+    def test_place_and_headline_inputs_pass_through_with_safe_defaults(self):
+        head = SUMMARIES[:SUMMARIES.index("\njobs:")]
+        for name in ("places", "headline_places", "headline_max"):
+            self.assertRegex(head, rf'      {name}:\n        description: "[^"]+"\n        default: ""\n', name)
+        # blank on the timer: no flag passed, so the scheduled run is the module's defaults exactly
+        self.assertIn("PLACES: ${{ inputs.places || '' }}", SUMMARIES)
+        self.assertIn("HEADLINE_PLACES: ${{ inputs.headline_places || '' }}", SUMMARIES)
+        self.assertIn("HEADLINE_MAX: ${{ inputs.headline_max || '' }}", SUMMARIES)
+        run = step(SUMMARIES, "Summarise listing descriptions")
+        self.assertIn('${PLACES:+--places "$PLACES"}', run)
+        self.assertIn('${HEADLINE_PLACES:+--headline-places "$HEADLINE_PLACES"}', run)
+        self.assertIn('${HEADLINE_MAX:+--headline-max "$HEADLINE_MAX"}', run)
+        check = step(SUMMARIES, "Check the run settings")
+        self.assertIn('case "$HEADLINE_MAX" in *[!0-9]*)', check)
+        self.assertIn('case "$PLACES,$HEADLINE_PLACES" in *[!a-z,-]*)', check)
+
     def test_it_saves_only_its_own_files_never_forced(self):
         save = step(SUMMARIES, "Save the summaries")
         self.assertIn("if: always() && steps.guard.outcome == 'success'", save)
@@ -124,7 +140,11 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
         doc = yaml.safe_load(SUMMARIES)
         on = doc[True]          # YAML 1.1 reads the key `on` as True
         self.assertEqual(on["workflow_run"]["workflows"], ["Harvest live listings"])
-        self.assertEqual(set(on["workflow_dispatch"]["inputs"]), {"summary_calls", "summary_minutes"})
+        inputs = on["workflow_dispatch"]["inputs"]
+        self.assertEqual(set(inputs), {"summary_calls", "summary_minutes", "places", "headline_places", "headline_max"})
+        self.assertEqual({k: v["default"] for k, v in inputs.items()},
+                         {"summary_calls": "15", "summary_minutes": "40", "places": "", "headline_places": "",
+                          "headline_max": ""})
         self.assertEqual(doc["concurrency"], {"group": "listing-summaries", "cancel-in-progress": False})
         job = doc["jobs"]["summarise"]
         self.assertEqual(job["permissions"], {"contents": "write", "pages": "read"})
