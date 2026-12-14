@@ -15,21 +15,6 @@ export function useWidth<T extends HTMLElement>(): [React.RefObject<T>, number] 
   return [ref, width]
 }
 
-/** Where an element starts on the page, kept as --stage-top on it, so a sticky map inside can be no taller than the room
- *  under the page head at the top and show whole, key included (pages/Screener.tsx does the same for Find areas).
- *  Measured again whenever the page's layout changes size; `ready` names the render the element first appears in. */
-export function useStageTop(ref: React.RefObject<HTMLElement | null>, ready: unknown) {
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const measure = () => el.style.setProperty('--stage-top', `${Math.round(el.getBoundingClientRect().top + window.scrollY)}px`)
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(document.body)   // anything above it growing or shrinking moves it
-    return () => ro.disconnect()
-  }, [ref, ready])
-}
-
 /** Whether a media query matches, kept up to date. */
 export function useMedia(query: string): boolean {
   const [on, setOn] = useState(() => window.matchMedia(query).matches)

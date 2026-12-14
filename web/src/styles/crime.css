@@ -5,12 +5,12 @@
 .crime-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .crime-map { height: 620px; }
 /* the "Map shows" switch, the map and its key are one pane held in view while the area panel beside it scrolls with the
-   page: sticky 12px from the top, at most the screen's height less 12px above and below and no taller than the room
-   under the page head (--stage-top, measured in pages/Compare.tsx), so at the top the whole map and key show; it lets
-   go at the card's end.
+   page: sticky 12px from the top, the screen's height less 12px above and below (at most 700px); it lets go at the
+   card's end. A panel taller than that stretches the pane, so the map always fills its side of the card with no blank
+   strip under it.
    Stacked (900px and under) it is an ordinary block, not sticky */
-.crime-pane { position: sticky; top: 12px; min-width: 0; display: flex; flex-direction: column;
-  height: max(360px, min(calc(100vh - 24px), 700px, calc(100vh - var(--stage-top, 0px) - 12px))); }
+.crime-pane { position: sticky; top: 12px; min-width: 0; display: flex; flex-direction: column; align-self: stretch;
+  min-height: min(calc(100vh - 24px), 700px); }
 .crime-pane > .crime-bar { margin-bottom: 10px; }
 .crime-pane > .crime-map { flex: 1 1 auto; height: auto; min-height: 0; }
 .crime-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -33,7 +33,7 @@
 
 @media (max-width: 900px) {
   .crime-split { grid-template-columns: 1fr; }
-  .crime-pane { position: static; height: auto; }
+  .crime-pane { position: static; min-height: 0; }
   .crime-map, .crime-pane > .crime-map { height: 420px; flex: none; }
   .crime-pane > .map-legend.over { position: static; margin-top: 8px; padding: 0; background: none; border: 0; }
 }
