@@ -13,8 +13,9 @@ number) and area_stress.txt (a readable report). Standard library only.
 
 What it does (per city)
   1. Rebuilds every area's figures exactly as engine/analytics.build_city does, for any "through" month, and the
-     tiers and grades exactly as web/src/lib/grades.ts, Areas.tsx and Screener.tsx do. Checks the rebuild at the
-     published month against areas.json.
+     tiers and grades as web/src/lib/grades.ts, Areas.tsx and Screener.tsx did at the 2026-11-26 run (the earlier
+     five groups S-D; the site now shows fifths, see TIERS below). Checks the rebuild at the published month against
+     areas.json.
   2. Blind back-test: tiers computed with data up to a cut-off only (sales after it are not seen), then what happened
      next: change in the area's median (what the site would later show), a repeat-sales change (same homes, so not
      moved by the mix of homes) and, in Philadelphia, the change in price relative to each home's assessed value.
@@ -52,13 +53,17 @@ OUT = "/home/node/.devstate/realist-training/analysis/areas"
 CITIES = ("philadelphia", "nyc", "chicago")
 SELECT = ("2021-12", "2022-12")          # cut-offs on which any alternative may be chosen
 CONFIRM = ("2023-12", "2024-12")         # cut-offs kept untouched for confirmation
+# The earlier five groups this analysis was run on (web/src/lib/methodsFacts.ts TIER; Methods: "this check was run on
+# the earlier five groups"): S the top 10%, A the next 20%, B 30%, C 25%, D the last 15%, with the S guard in the
+# Screener port. The site has since replaced them with fifths (grades.ts fifthOf, 2026-12-14); they are kept here as
+# this tool's own constants, no longer read from or matched to grades.ts, so the published figures stay reproducible.
 TIERS = "SABCD"
 
-# ---- grades.ts, Areas.tsx, Screener.tsx (ported line for line) ---------------------------------------------------
+# ---- grades.ts, Areas.tsx, Screener.tsx as at the 2026-11-26 run (ported line for line then) ---------------------
 
 WEAK_BELOW = 40
 LISTED_SHARE = 0.25
-TIER_ENDS = (0.1, 0.3, 0.6, 0.85)
+TIER_ENDS = (0.1, 0.3, 0.6, 0.85)   # the earlier five groups' cumulative ends (see TIERS)
 PRESETS = {
     "rental": {"yield": 5, "growth1": 1, "growth5": 1, "price": 1, "activity": 2, "crime": 1},
     "growth": {"yield": 0, "growth1": 4, "growth5": 4, "price": 0, "activity": 2, "crime": 1},

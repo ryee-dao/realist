@@ -22,8 +22,8 @@ RECENT_DAYS = 180
 RECENT_CAP = 12000
 YOY_MIN_SALES = 20   # fewest sales in each 12-month window for an area's change in median to be published
 # Fewest sales in each 12-month window for an area's 5-year change. Every area at or above it publishes the change
-# with its noise; thin areas are hedged by shrinkage in the tier (change5yWeight), not hidden. 10 is the floor in force
-# before the 150 cut-off (2026-11, superseded: tools/growth_min_sales.py, check-rules review). At 10 the median's
+# with its noise; thin areas are hedged by shrinkage in the grades and rank (change5yWeight), not hidden. 10 is the
+# floor in force before the 150 cut-off (2026-11, superseded: tools/growth_min_sales.py, check-rules review). At 10 the median's
 # bootstrap noise figure (stats.boot_log_median_se) is wide; the weight then says how little such a figure counts.
 GROWTH5_MIN_SALES = 10
 GROWTH5_RANGE = 0.8      # the published range around a 5-year change: 8 in 10
@@ -1216,7 +1216,7 @@ def build_city(store, city, out_dir):
                if key.split("|")[0] in cfg.get("area_name_parts", {}) else {}),
         })
     # both changes weighted one way: each area's bootstrap noise against the real spread from half-samples; the
-    # 1-year change is graded and weightable in Find areas, never in the tier or a forecast
+    # 1-year change is graded and weightable in Find areas, never in a forecast
     growth5_spread = growth5_weights(areas, g5_noise, samples=g5_samples)
     growth1_spread = growth5_weights(areas, g1_noise, field="medianYoY", weight_field="change1yWeight", samples=g1_samples)
     context = add_context(store, city, areas, geo, [r for r in rows if within(r, cur12)], overview_types[ALL]["kpi"]["median12"])

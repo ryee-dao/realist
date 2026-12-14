@@ -203,7 +203,7 @@ def wls(X, y, w=None, ridge=1e-6):
     return solve(xtx, xty)
 
 
-# ---- the site's grading (grades.ts ported) -------------------------------------------------------------------------
+# ---- the site's grading (grades.ts ported as at the 2026-11-26 run) -------------------------------------------------
 
 def js_round(x):
     return math.floor(x + 0.5)
@@ -233,8 +233,15 @@ def grades_fewer(rates):
     return {k: grade_of(p) for k, p in percentiles({k: (-v if v is not None else None) for k, v in rates.items()}).items()}
 
 
+# The earlier five groups the published tier figures were measured on (web/src/lib/methodsFacts.ts CONTEXT
+# tierMovedWithoutIncidents): S the top 10%, A the next 20%, B 30%, C 25%, D the last 15%. The site has since replaced
+# them with fifths (grades.ts fifthOf, 2026-12-14); they are kept here as this tool's own constants, no longer read from
+# or matched to grades.ts, so the published figures stay reproducible.
+EARLIER_TIER_ENDS = (0.1, 0.3, 0.6, 0.85)
+
+
 def tier_of(rank, n):
-    ends = [js_round(n * q) for q in (0.1, 0.3, 0.6, 0.85)]
+    ends = [js_round(n * q) for q in EARLIER_TIER_ENDS]
     ends[0] = max(ends[0], min(1, n))
     for i in range(1, 4):
         ends[i] = max(ends[i], ends[i - 1])
@@ -245,7 +252,8 @@ def tier_of(rank, n):
 
 
 def area_tiers(areas, parts=("change5y", "activity", "yield", "violentRate", "propertyRate")):
-    """grades.ts areaStandings(): tiers from the even-weight geometric mean of the parts' percentiles."""
+    """grades.ts areaStandings() as at the 2026-11-26 run (since removed from the site): tiers in the earlier five
+    groups from the even-weight geometric mean of the parts' percentiles."""
     def gy(a):
         return None if (a.get("under50kShare") or 0) > 20 else a.get("yield")
     getters = {"change5y": lambda a: a.get("change5y"), "yield": gy,

@@ -524,7 +524,7 @@ class PropertyRate(unittest.TestCase):
         ok = ("export const propertyGraded = (a: { propertyCount?: number | null; propertyMin?: number | null }) =>\n"
               "  a.propertyMin != null && Math.max(a.propertyCount ?? 0, a.propertyExpected ?? 0) >= a.propertyMin\n"
               "  if (id === 'propertyRate') return propertyGraded(a)\n"
-              "export const gradeHollow = (a: TierArea, id: Graded) => !gradeShown(a, id)\n")
+              "export const gradeHollow = (a: GradeArea, id: Graded) => !gradeShown(a, id)\n")
         screener = "const hollow = id != null && gradeHollow(s.area, id!)"
         self.assertEqual(g.check_property_floor_in_site(ok, screener), [])
         self.assertEqual(len(g.check_property_floor_in_site(ok.replace(">= a.propertyMin", ">= 150"), screener)), 1)
@@ -532,6 +532,10 @@ class PropertyRate(unittest.TestCase):
         self.assertEqual(len(g.check_property_floor_in_site(ok, screener + " if (x) pc[thi].set(a.key, 50)")), 1)
         with self.assertRaises(g.Missing):
             g.check_property_floor_in_site("", screener)
+
+    def test_real_grades_ts_still_passes_the_floor_rules(self):
+        screener = "const hollow = id != null && gradeHollow(s.area, id!)"
+        self.assertEqual(g.check_property_floor_in_site(g.GRADES_TS.read_text(), screener), [])
 
     def test_every_change_has_a_weight(self):
         ok = [area("A", change5y=10.0, change5yWeight=0.4, medianYoY=2.0, change1yWeight=0.0), area("B", change5y=None, change5yWeight=None, medianYoY=None, change1yWeight=None)]

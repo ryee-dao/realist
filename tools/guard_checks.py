@@ -874,7 +874,7 @@ def check_jobs_columns(header, notes=None):
 
 PROPERTY_GRADED_RE = re.compile(r"export const propertyGraded = \(a[^)]*\) =>\s*a\.propertyMin != null && Math\.max\(a\.propertyCount \?\? 0, a\.propertyExpected \?\? 0\) >= a\.propertyMin")
 PROPERTY_SHOWN_RE = re.compile(r"if \(id === 'propertyRate'\) return propertyGraded\(a\)")
-HOLLOW_RE = re.compile(r"export const gradeHollow = \(a: TierArea, id: Graded\) => !gradeShown\(a, id\)")
+HOLLOW_RE = re.compile(r"export const gradeHollow = \(a: \w+, id: Graded\) => !gradeShown\(a, id\)")   # any area type name
 SCREENER_TS = ROOT / "web" / "src" / "pages" / "Screener.tsx"
 SCREENER_HOLLOW_RE = re.compile(r"gradeHollow\(s\.area, id!?\)")
 SCREENER_MIDDLE_RE = re.compile(r"pc\[\w+\]\.set\(a\.key, 50\)")

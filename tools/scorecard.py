@@ -25,7 +25,8 @@ Layout under --out
     <date>/results/score-<6|12>m-asof-<date>.json and .txt   one graded run (never overwritten)
 
 What the snapshot holds (only the site's own figures and public-record keys)
-    Every city: each area's key, tier (S-D, ported line for line from web/src/lib/grades.ts areaStandings), the three
+    Every city: each area's key, tier (the earlier five groups S-D, ported line for line from web/src/lib/grades.ts
+    areaStandings as it was when the snapshot was frozen on 1 Dec 2026; the site now shows fifths), the three
     tier parts (percentiles of 5-year change shrunk by its weight, homes sold / active market, rent yield), the 5-year
     change with its 8-in-10 range and weight (graded or greyed), and the 1-year change with its range.
     Philadelphia: each current listing's normalised address key (house number, street, unit, ZIP), the city parcel
@@ -357,7 +358,11 @@ def r1(x, d=1):
     return None if x is None else round(x, d)
 
 
-# ---- the Areas tier (web/src/lib/grades.ts areaStandings, line for line) -----------------------------------------
+# ---- the Areas tier (web/src/lib/grades.ts areaStandings as frozen on 1 Dec 2026, line for line) ------------------
+# The snapshot's tiers are the earlier five groups (AS.TIERS / AS.TIER_ENDS: S the top 10%, A the next 20%, B 30%,
+# C 25%, D the last 15%) of this fixed even-weight blend. The site has since dropped this tier and shows fifths of the
+# Find areas rank (grades.ts fifthOf, 2026-12-14); the rule below is the forward test's own, no longer read from or
+# matched to grades.ts, so a snapshot and its scoring stay as preregistered.
 
 CHEAP_SHARE = 20
 TIER_IDS = ("change5y", "sales12", "yield")
@@ -372,7 +377,8 @@ def shrunk_growth(p, w):
 
 
 def area_standings(areas):
-    """{key: {"pctl": {...}, "parts": {...}, "blend", "tier", "missing"}} exactly as the Areas page."""
+    """{key: {"pctl": {...}, "parts": {...}, "blend", "tier", "missing"}} exactly as the Areas page computed them on
+    1 Dec 2026."""
     items = [(a["key"], a) for a in areas]
     by_key = {a["key"]: a for a in areas}
     graded = {"change5y": lambda a: a.get("change5y"), "sales12": lambda a: a.get("sales12"), "yield": graded_yield,

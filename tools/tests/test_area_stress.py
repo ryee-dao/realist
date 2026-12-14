@@ -1,5 +1,6 @@
-"""The Python port of grades.ts in tools/area_stress.py must give the site's answers (cases from web/src/lib/grades.test.mjs),
-plus the small statistics helpers."""
+"""The Python port of grades.ts in tools/area_stress.py must give the answers the site gave at the 2026-11-26 run, on the
+earlier five groups S-D (cases from web/src/lib/grades.test.mjs as it was then; the site now shows fifths), plus the
+small statistics helpers."""
 import math
 import sys
 import unittest
