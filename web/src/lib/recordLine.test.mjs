@@ -26,6 +26,22 @@ assert.deepEqual(recordLine(cmp({ beds: 3, baths: 1, sqft: 1200 }, { beds: '3', 
 assert.deepEqual(recordLine(cmp({ beds: 3, baths: 1, sqft: 1188, type: 'Condo' }, { beds: '3', baths: '1', sqft: 1188, type: 'Single Family' }, ['type'])).parts,
   [{ text: '3 bd', kind: 'same' }, { text: '1 ba', kind: 'same' }, { text: '1,188 sq ft', kind: 'same' }, { text: 'single family', kind: 'differ' }])
 
+// baths: a half bath only when the listing's count has a fraction and the record holds its whole part
+const bath = (l, r) => { const x = recordLine(cmp({ beds: 3, baths: l, sqft: 1000 }, { beds: '3', baths: r, sqft: 1000 }, [])); return x.state === 'match' ? 'same' : x.parts[1].kind }
+assert.equal(bath(2.5, '2'), 'half')
+assert.equal(bath(1.5, '2'), 'same')          // the engine counts these as agreeing: no half-bath claim
+assert.equal(bath(4, '3+'), 'same')           // the record caps its count at "3+"
+assert.equal(bath(3, '3+'), 'same')
+assert.equal(bath(3.5, '3+'), 'same')
+// a figure the listing does not state is printed as the record's, and the line never reads as a match
+const noBaths = recordLine(cmp({ beds: 3, sqft: 1000 }, { beds: '3', baths: '1', sqft: 1000 }, []))
+assert.equal(noBaths.state, 'list')
+assert.deepEqual(noBaths.parts[1], { text: '1 ba', kind: 'record' })
+assert.equal(recordLine(cmp({ baths: 1, sqft: 1000 }, { beds: '3', baths: '1', sqft: 1000 }, [])).parts[0].kind, 'record')
+assert.equal(recordLine(cmp({ beds: 3, baths: 1 }, { beds: '3', baths: '1', sqft: 1000 }, [])).parts[2].kind, 'record')
+// every recorded figure stated by the listing and agreeing
+assert.deepEqual(recordLine(cmp({ beds: 3, baths: 4, sqft: 1000 }, { beds: '3', baths: '3+', sqft: 1000 }, [])), { state: 'match' })
+
 // a city where no card carries a comparison says so once, above the list; one with any keeps the line on every row
 assert.equal(recordsCompared([{ facts: {} }, { facts: {}, estimate: { kind: 'model', value: 1 } }]), false)
 assert.equal(recordsCompared([]), false)

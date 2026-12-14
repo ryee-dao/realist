@@ -212,7 +212,7 @@ const recordFact = (f: Facts, k: 'beds' | 'baths' | 'sqft' | 'type') =>
   f[k] == null ? null : k === 'sqft' ? Number(f[k]).toLocaleString('en-US') : k === 'type' ? String(f[k]).toLowerCase() : String(f[k])
 /** The city record's value for a fact the listing states differently ("3"), else null. */
 export function recordDiffers(c: Card, k: 'beds' | 'baths' | 'sqft' | 'type'): string | null {
-  const cmp = modelEstimate(c)?.compare
+  const cmp = c.estimate?.compare   // the same comparison the row's city-record line reads (lib/recordLine.ts)
   return cmp?.differ.includes(k) ? recordFact(cmp.record, k) : null
 }
 /** The city record's bath count is lower only because it leaves out half baths: not a mismatch. */
@@ -237,9 +237,11 @@ export function RecordLine({ c }: { c: Card }) {
 }
 /** The outbound links, never naming the site: "Open listing", and "Second listing" for a home listed twice. */
 const LINK_WORDS = ['Open listing', 'Second listing', 'Third listing']
-export function ListingLinks({ c, className }: { c: Card; className?: string }) {
-  return <span className={className}>{c.links.map((l, i) => <span key={l.url}>{i ? ', ' : ''}
-    <a href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer">{LINK_WORDS[i] ?? `Listing ${i + 1}`}</a></span>)}</span>
+/** `bare`: the links alone, no commas between them (laid out as buttons by the caller's CSS). */
+export function ListingLinks({ c, className, bare = false }: { c: Card; className?: string; bare?: boolean }) {
+  const link = (l: Card['links'][number], i: number) =>
+    <a key={l.url} href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer">{LINK_WORDS[i] ?? `Listing ${i + 1}`}</a>
+  return <span className={className}>{c.links.map((l, i) => (bare ? link(l, i) : <span key={l.url}>{i ? ', ' : ''}{link(l, i)}</span>))}</span>
 }
 
 /** Why a section is empty: a muted line; a permanent reason with more to say has a dotted underline and a tip. A

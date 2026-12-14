@@ -88,9 +88,9 @@ export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip,
   const lowCount = lessClearCount([...detail?.photo?.findings ?? [], ...paired])
   // the lightbox steps through the crops in the order the Findings tab shows them
   const crops: Crop[] = useMemo(() => rooms.flatMap((r) => r.lines.flatMap((l) => l.crops.map((x): Crop => ({
-    src: x.src, caption: `${l.text} · ${r.name}`, evidence: x.evidence, short: x.caption, low: l.low, mark: x.mark, point: x.point }))))
+    src: x.src, caption: `${l.text}, ${r.name}`, evidence: x.evidence, short: x.caption, low: l.low, mark: x.mark, point: x.point }))))
     // then each inconsistency's crop pair: enlarged one crop at a time, never the photo it was cut from
-    .concat(pairCrops(odd).map(({ item, crop }): Crop => ({ src: crop.src, caption: `${item.text} · ${crop.caption}`, evidence: null,
+    .concat(pairCrops(odd).map(({ item, crop }): Crop => ({ src: crop.src, caption: `${item.text}, ${crop.caption}`, evidence: null,
       short: crop.caption, low: !!item.lowConfidence, mark: crop.mark ?? null }))), [rooms, odd])
   const e = modelEstimate(c)
   const gap = e ? gapText(e) : null
@@ -131,7 +131,7 @@ export default function ListingPanel({ c, city, area, areas, fifth, n, fifthTip,
       </div>
 
       <footer className="lp-foot">
-        <ListingLinks c={c} className="lp-go" />
+        <ListingLinks c={c} className="lp-go" bare />
         <button className="lc-link" onClick={onHide}>{hidden ? 'Unhide' : 'Hide'}</button>
       </footer>
     </aside>
@@ -164,8 +164,8 @@ function Overview({ c, detail, loaded }: { c: Card; detail: Detail | null; loade
     </Section>}
     <p className="muted lc-small">
       {c.date ? `Listed ${shortDate(c.date)}` : 'List date not given'}
-      {c.firstSeen ? ` · first seen ${shortDate(c.firstSeen)}` : ''}
-      {c.lastSeen ? ` · last seen ${shortDate(c.lastSeen)}` : ''}
+      {c.firstSeen ? `, first seen ${shortDate(c.firstSeen)}` : ''}
+      {c.lastSeen ? `, last seen ${shortDate(c.lastSeen)}` : ''}
     </p>
   </>
 }
@@ -265,7 +265,7 @@ function Photos({ c, detail, photoCity, rooms, odd, hasCrops, open, count, lowCo
     </Section>)}
     {odd.length > 0 && <Section title={oddHead(odd.length)}>
       {odd.map((x, j) => <div key={j} className="lp-line">
-        <p className="lp-find"><OddMark />{x.text}{x.room && <span className="muted"> · {roomName(x.room)}</span>}{x.lowConfidence && <> <WarnMark /></>}</p>
+        <p className="lp-find"><OddMark />{x.text}{x.room && <span className="muted">, {roomName(x.room)}</span>}{x.lowConfidence && <> <WarnMark /></>}</p>
         {x.crops?.length === 2 && <div className="lp-crops lp-pair">{x.crops.map((cr) => {
           const at = n++
           return <button key={cr.caption} className="lp-crop" onClick={() => open(at)}
@@ -291,7 +291,7 @@ function Price({ c, detail, priced, cityId }: { c: Card; detail: Detail | null; 
   return <>
     {(e || priced) && <Section title="Estimate">{e ? <Breakdown c={c} e={e} max={8} panel />
       : <p className="muted">No estimate{c.noEstimate ? `: ${c.noEstimate.charAt(0).toLowerCase()}${c.noEstimate.slice(1)}` : ''}</p>}</Section>}
-    {!e && !priced && !more && <p className="muted">Asking {c.price ? money(c.price) : 'not given'}{ppsf ? ` · $${Math.round(ppsf)}/sq ft` : ''}</p>}
+    {!e && !priced && !more && <p className="muted">Asking {c.price ? money(c.price) : 'not given'}{ppsf ? `, $${Math.round(ppsf)}/sq ft` : ''}</p>}
     {ppsf && c.sold?.ppsf12 && e?.kind !== 'condo' && <Section title="$/sq ft">   {/* sold $/sq ft is houses only */}
       <Pair rows={[{ label: 'Asking', value: ppsf, text: `$${Math.round(ppsf)}`, asking: true },
         { label: 'Sold here', value: c.sold.ppsf12, text: `$${c.sold.ppsf12}` }]} /></Section>}
@@ -302,7 +302,7 @@ function Price({ c, detail, priced, cityId }: { c: Card; detail: Detail | null; 
     {detail?.comps?.length ? <Section title="Recently sold nearby">
       <ul className="lp-comps">{detail.comps.map((s, i) => <li key={i}>
         <span>{s.address}</span><b>{usdCompact(s.price)}</b>
-        <span className="muted">{monthYear(s.date)}{s.sqft ? ` · ${s.sqft.toLocaleString('en-US')} sq ft` : ''}{s.km != null ? ` · ${s.km < 1 ? `${Math.round(s.km * 1000)} m` : `${s.km} km`}` : ''}</span></li>)}</ul>
+        <span className="muted">{monthYear(s.date)}{s.sqft ? `, ${s.sqft.toLocaleString('en-US')} sq ft` : ''}{s.km != null ? `, ${s.km < 1 ? `${Math.round(s.km * 1000)} m` : `${s.km} km`}` : ''}</span></li>)}</ul>
     </Section> : null}
   </>
 }

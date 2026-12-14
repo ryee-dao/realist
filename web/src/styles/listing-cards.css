@@ -33,12 +33,12 @@
 /* pins: the fill pattern says the age, so colour is not the only cue */
 .lc-pin-wrap { background: none; border: 0; }
 .lc-pin { position: absolute; transform: translate(-50%, -50%); display: inline-block; white-space: nowrap; padding: 1px 6px; border-radius: 999px;
-  font: 700 11px/1.4 var(--font); font-style: normal; border: 1.5px solid var(--brand); cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+  font: 700 11px/1.4 var(--font); font-style: normal; border: 1.5px solid var(--brand); cursor: pointer; }
 .lc-pin.a0 { background: var(--brand); color: var(--bg); }
 .lc-pin.a1 { background: color-mix(in srgb, var(--brand) 30%, var(--surface)); color: var(--text); border-style: dashed; }
 .lc-pin.a2 { background: repeating-linear-gradient(135deg, var(--surface) 0 2px, color-mix(in srgb, var(--brand) 60%, var(--surface)) 2px 4px); color: var(--text); border-style: dotted; border-width: 2px; text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface); }
 .lc-pin-wrap.on .lc-pin { background: var(--flag); color: #fff; border: 2px solid var(--flag); transform: translate(-50%, -50%) scale(1.18); }
-.lc-legend .lc-pin { position: static; transform: none; padding: 0 5px; font-size: 10px; box-shadow: none; }
+.lc-legend .lc-pin { position: static; transform: none; padding: 0 5px; font-size: 10px; }
 
 /* the ledger (pages/NewListings.tsx LedgerRow): one sheet, column headings over rows split by hairlines. Beside the
    map the area sits over the asking-against-estimate column; when the list itself is narrow (a container query, so
@@ -60,6 +60,7 @@
 .lot-none { background: var(--paper); }
 .lot-ground { fill: var(--lot-ground); }
 .lot-near { fill: var(--lot-near); stroke: var(--lot-line); stroke-width: 0.5px; }
+/* the home's 1.5px outline in its own colour, on purpose: it thickens a thin row-house lot so it still reads */
 .lot-home { fill: var(--lot-home); stroke: var(--lot-home); stroke-width: 1.5px; stroke-linejoin: round; }
 .g-ask { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .lg-price { font: 600 24px/1.1 var(--font-head); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -100,9 +101,10 @@
 .lg-more[hidden] { display: none; }
 .lg-more > .lc-small, .lg-more > .lg-links { grid-column: 1 / -1; }
 /* the asking-against-estimate dot and range marker: under the range, inside, over, more than 30% over */
-.pos-under { --pos: #1f7a43; } .pos-in { --pos: #4a5056; } .pos-over { --pos: #e8782c; } .pos-far { --pos: #b3221f; }
-:root[data-theme="dark"] .pos-under { --pos: #4fae72; } :root[data-theme="dark"] .pos-in { --pos: #9aa3a9; }
-:root[data-theme="dark"] .pos-over { --pos: #f0954f; } :root[data-theme="dark"] .pos-far { --pos: #ef6b6b; }
+.lc { --dot-under: #1f7a43; --dot-in: #4a5056; --dot-over: #e8782c; --dot-far: #b3221f; }
+/* the dark variants of the listing dot colours: the same meanings, lightened to read on the dark sheet */
+:root[data-theme="dark"] .lc { --dot-under: #4fae72; --dot-in: #9aa3a9; --dot-over: #f0954f; --dot-far: #ef6b6b; }
+.pos-under { --pos: var(--dot-under); } .pos-in { --pos: var(--dot-in); } .pos-over { --pos: var(--dot-over); } .pos-far { --pos: var(--dot-far); }
 @container (max-width: 600px) {
   .lg-head { display: none; }
   .lg-grid { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 14px; grid-template-areas: "lot ask" "home home" "area area" "est est" "act act"; grid-template-rows: auto; }
@@ -147,10 +149,10 @@
 .lc-sub { font-weight: 600; font-size: 12.5px; color: var(--text-2); margin: 2px 0 0; }
 .lc-photos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 /* the row's summary and photo findings (opened under the row): a quiet label over the text, a rule on the left */
-.lc-summary { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; max-width: 70ch; }
+.lc-summary { display: flex; flex-direction: column; gap: 2px; margin: 4px 0; max-width: 70ch; padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--brand-ink) 45%, transparent); }
 .lc-summary-k { font: 600 10px var(--mono); color: var(--muted); }
 .lc-summary p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); }
-.lc-summary { padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--brand-ink) 45%, transparent); }
 .lc-summary.none { border-left-color: var(--line); }
 .lc-summary.none p { color: var(--muted); }
 .lc-summary .lc-photos { margin-top: 2px; }
@@ -163,7 +165,6 @@
 /* the estimate chip (listingParts.tsx EstChip): plain inside the usual range; outside it tinted by how far (three steps,
    TINT_STEPS), red above and green below ('redgreen') or one amber both ways with an arrow ('single'); hollow (dashed,
    no fill) when the estimate is rough. The popover says the same in words; the chip's label reads it out. */
-.lc-head-num { position: relative; flex: none; }
 .lc-score { --tone: var(--line-strong); display: inline-flex; align-items: center; border: 1px solid var(--line); background: var(--surface-2);
   border-radius: var(--radius); padding: 4px 9px; color: var(--text); white-space: nowrap; cursor: help; }
 .lc-score b { font: 700 16px var(--font); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; }
@@ -221,7 +222,7 @@
 .lc-pin.dot { font-size: 0; padding: 0; width: 11px; height: 11px; border-width: 1.5px; }
 .lc-pin-wrap.on .lc-pin.dot { font-size: 11px; padding: 1px 6px; width: auto; height: auto; }
 /* pins of other pages: small faded dots */
-.lc-pin.off { opacity: 0.9; box-shadow: none; }
+.lc-pin.off { opacity: 0.9; }
 .lc-pin.off.dot { width: 10px; height: 10px; }
 .lc-pin-wrap.on .lc-pin.off { opacity: 1; }
 .lc-legend .lc-pin.dot { display: inline-block; width: 10px; height: 10px; padding: 0; }
@@ -230,8 +231,8 @@
 
 /* detail panel (components/ListingPanel.tsx) */
 .lp-layer { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: flex-end; }
-.lp { width: min(480px, 100%); height: 100%; background: var(--bg); border-left: 1px solid var(--line-strong); display: flex; flex-direction: column;
-  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.35); padding-top: env(safe-area-inset-top, 0px); }
+.lp { width: min(480px, 100%); height: 100%; background: var(--bg); border-left: 1px solid var(--sheet-edge); display: flex; flex-direction: column;
+  padding-top: env(safe-area-inset-top, 0px); }
 @media (prefers-reduced-motion: no-preference) { .lp { animation: lp-in 0.18s ease-out; } }
 @keyframes lp-in { from { transform: translateX(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 .lp-head { padding: 14px 16px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -270,9 +271,9 @@
 .lp-area-head a { color: var(--brand-ink); }
 .lp-area-head .lp-zip { font-size: 12px; }
 .lp-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); }
-.lp-go { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0; }   /* the links as buttons; the comma between them hidden */
+.lp-go { display: flex; flex-wrap: wrap; gap: 6px; }   /* the links as buttons, side by side (ListingLinks bare) */
 .lp-go a { background: var(--ink); color: var(--surface); font: 600 14px var(--font); padding: 8px 14px; border-radius: var(--radius); }
-.lp-go a + a, .lp-go span + span a { background: none; color: var(--ink); border: 1px solid var(--sheet-edge); }
+.lp-go a + a { background: none; color: var(--ink); border: 1px solid var(--sheet-edge); }
 .lp-go a:hover { filter: brightness(1.08); }
 
 /* lightbox: our stored crops only, enlarged at most 2x */
@@ -399,7 +400,7 @@
 .lc-achip:hover span { opacity: 1; }
 .lc-watch { padding: 3px 9px; }
 .lc-add { position: relative; }
-.lc-add-pop { position: absolute; z-index: 1200; top: calc(100% + 4px); left: 0; width: min(280px, calc(100vw - 40px)); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.28); padding: 6px; }
+.lc-add-pop { position: absolute; z-index: 1200; top: calc(100% + 4px); left: 0; width: min(280px, calc(100vw - 40px)); background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 6px; }
 .lc-add-pop input { width: 100%; box-sizing: border-box; font: 500 13px var(--font); color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; height: 32px; }
 .lc-add-pop ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
 .lc-add-pop li button { display: flex; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: none; padding: 6px 8px; border-radius: 5px; text-align: left; font: 500 13px var(--font); color: var(--text); }

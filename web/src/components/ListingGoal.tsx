@@ -50,7 +50,6 @@ export function ListingGoal({ t, cityName }: { t: ListingFifths; cityName: strin
     <div className="lc-goal-line">
       <span>Areas ranked for <b>{t.label.toLowerCase()}</b></span>
       <InfoTip tip={`Areas in ${cityName} ranked on a few measures for your goal, split into five equal groups. The rank is not a rating of the area. Same choice as Find areas.`} label="About area ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip>
-      <span className="muted" aria-hidden="true">·</span>
       <button className="lc-link" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : 'Change'}</button>
     </div>
     {open && <div className="lc-goal-row"><GoalPicker goal={t.goal} presets={t.scope.presets} /></div>}
