@@ -177,11 +177,12 @@ record's floor area is always printed on the line, so a smaller gap is still vis
   unverified; the builder measures it first and reports the share of listings that get a drawing per city.
 - The pipeline, once per listing that has a position: fetch parcels within about 150 m, mark the home's parcel
   (the one containing the point, else the nearest within 15 m, else no drawing), simplify, and store a compact
-  drawing: integer coordinates in a 132 by 96 box, north up, home centred. Target about 3 KB a listing or less
-  (simplify outlines; merge or drop slivers as needed).
+  drawing: integer coordinates in a 1320 by 960 box, north up, home centred. Each listing gets the widest view
+  that fits its city's budget, 2.7 to 6 KB a listing (1.35 MB shared across the city's listings), so the owner's
+  "zoom out" holds while the city file stays under its cap (simplify outlines; drop far lots as needed).
 - Stored per city in its own file holding only the listings the page shows (those in the cards file, about 230 to
   510 a city today), fetched after the list has rendered so it never delays the page; dropped with the card; never
-  refetched for the same listing. If a city's file would pass about 1.5 MB, split it (builder's call how).
+  refetched for the same listing. A city's file is held under 1.4 MB by leaving out the oldest listings' drawings.
 - One-off backfill for the listings already shown, at no more than one request a second per source. A source that fails delays drawings; it never fails the run.
   Honest User-Agent, modest request rate.
 - Drawn as inline SVG: ground #F4F6F4, neighbours #E7ECE8 with 0.5px #AEB9B4 lines, home lot #0F4C5C with a 1.5px
