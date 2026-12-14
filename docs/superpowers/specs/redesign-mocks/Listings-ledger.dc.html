@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Realist new listings, ledger</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&amp;family=Barlow+Semi+Condensed:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#C9D8DD}
+a{color:#22303A}a:hover{color:#0F4C5C}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #22303A;outline-offset:2px}
+.lg-main{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;padding:0 16px 20px}
+.lg-map,.lg-ledger{flex:1 1 100%;min-width:0;box-sizing:border-box}
+.lg-head{display:none}
+.lg-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 16px;border-bottom:1px solid #DCE2DE}
+.lg-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding:16px 16px 20px;border-bottom:1px solid #22303A;background:#F6F8F6}
+.lg-kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #DCE2DE}
+.lg-kv dt{color:#4A5A63}.lg-kv dd{margin:0;font-weight:600;text-align:right}
+@media (min-width:1080px){
+.lg-main{flex-wrap:nowrap;gap:24px;padding:0 24px 24px}
+.lg-map{flex:0 0 36%}
+.lg-ledger{flex:1 1 0}
+.lg-head,.lg-row{display:grid;grid-template-columns:128px minmax(0,1.25fr) minmax(0,0.8fr) minmax(0,1.3fr);gap:18px;padding:13px 20px;align-items:center}
+.lg-head{padding-top:10px;padding-bottom:8px;border-bottom:1px solid #22303A;align-items:end}
+.lg-detail{grid-template-columns:minmax(0,0.8fr) minmax(0,1.2fr) minmax(0,1.1fr);gap:26px;padding:16px 20px 20px}
+.lg-kv{display:block}.lg-kv dt{font-size:14px}.lg-kv dd{text-align:left}
+}
+</style>
+</helmet>
+<div style="font-family: 'Barlow', 'Helvetica Neue', Arial, sans-serif; color: #22303A; background: #C9D8DD; font-size: 16px; line-height: 1.45">
+
+<header style="background: #EEF1EE; border-bottom: 1px solid #C3CBC7; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 4px 16px">
+<a href="Platmap-front.dc.html" style="font-size: 22px; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; padding: 10px 0; line-height: 24px">Realist</a>
+<button type="button" style="font: inherit; font-weight: 600; color: #22303A; background: #FFFFFF; border: 1px solid #C3CBC7; border-radius: 2px; min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer">Philadelphia<svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#22303A" stroke-width="1.6"><path d="M2 4l4 4 4-4"></path></svg></button>
+<nav aria-label="Pages" style="display: flex; flex-wrap: wrap; gap: 0 4px; margin-left: auto">
+<a href="Platmap-find.dc.html" style="text-decoration: none; padding: 11px 10px; font-weight: 500">Find areas</a>
+<a href="Listings-ledger.dc.html" aria-current="page" style="text-decoration: none; padding: 11px 10px; font-weight: 700; box-shadow: inset 0 -3px 0 #22303A">New listings</a>
+<a href="Platmap-area.dc.html" style="text-decoration: none; padding: 11px 10px; font-weight: 500">Neighborhoods</a>
+<a href="#" style="text-decoration: none; padding: 11px 10px; font-weight: 500">Crime</a>
+<a href="#" style="text-decoration: none; padding: 11px 10px; font-weight: 500">Market</a>
+<a href="#" style="text-decoration: none; padding: 11px 10px; font-weight: 500">Methods</a>
+<a href="#" style="text-decoration: none; padding: 11px 10px; font-weight: 500">About</a>
+</nav>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; padding: 22px 24px 18px">
+<div style="min-width: 0">
+<h1 style="margin: 0; font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.015em">New listings <span style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 22px; font-weight: 500; color: #33434C; letter-spacing: 0">263 homes</span></h1>
+<p style="margin: 6px 0 0; color: #33434C">Areas ranked for rental income <a href="#" style="font-weight: 600; margin-left: 6px">Change</a></p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+<button type="button" style="font: inherit; font-weight: 600; color: #22303A; background: #FFFFFF; border: 1px solid #C3CBC7; border-radius: 2px; min-height: 44px; padding: 0 14px; cursor: pointer">Filters</button>
+<label style="display: inline-flex; align-items: center; gap: 8px; color: #33434C">Sort <select style="font: inherit; font-weight: 600; color: #22303A; background: #FFFFFF; border: 1px solid #C3CBC7; border-radius: 2px; min-height: 44px; padding: 0 14px; cursor: pointer; padding-right: 8px"><option>Newest</option><option>Lowest asking</option><option>Highest asking</option></select></label>
+</div>
+</div>
+
+<main class="lg-main">
+
+<div class="lg-map" style="background: #C9D8DD; border: 1px solid #AEBFC5; padding: 12px">
+<svg viewBox="0 0 560 602" role="img" aria-label="Philadelphia neighbourhoods with homes for sale marked" style="width: 100%; height: auto; display: block">
+<path d="M366,289L376,287L389,293L379,319L370,333L359,331L341,309L335,303L358,284L364,283Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M452,97L411,153L409,150L412,145L400,123L391,130L387,127L384,108L372,106L369,102L363,98L382,73L398,59L414,71L419,71L432,82L442,86Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M167,145L187,119L202,130L208,135L189,161Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M128,116L166,144L144,166L146,179L139,187L133,188L131,198L120,187L119,182L128,175L121,179L113,163L124,154L122,152L117,155L111,148L113,144L122,144L120,140L123,135L118,138L98,116L109,101Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M173,240L193,263L165,282L162,287L143,279L136,273L139,268L144,267L159,249L160,242L168,235Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M180,208L167,178L155,160L154,158L166,144L206,174Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M156,471L158,460L154,455L138,444L141,438L141,425L148,422L160,424L168,430L173,430L172,435L170,468Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M274,204L293,207L289,215L295,228L295,239L292,242L257,250L247,256L251,231L247,227L256,217L256,202Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M385,113L387,127L391,130L400,123L412,145L410,152L422,162L422,177L418,183L418,190L425,188L429,191L438,191L440,188L437,186L439,182L448,188L450,195L446,207L442,207L445,201L440,195L427,197L426,203L421,205L409,198L399,202L393,200L393,195L399,198L408,193L414,180L414,168L409,162L398,157L399,150L403,150L405,144L397,136L385,144L381,140L370,150L364,147L369,134L365,129L375,119L352,113L365,98L372,106L384,108Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M480,25L488,17L490,20L488,28L495,30L498,35L488,46L482,40L472,50L485,65L475,75L452,97L442,86L432,82L419,71L414,71L398,59L444,17L453,4Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M163,172L177,202L160,226L153,229L150,220L148,221L144,216L143,220L140,218L140,210L135,211L135,208L132,205L131,194L133,188L139,187L146,179L145,166L154,158Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M245,182L242,199L189,161L197,151L208,135L248,165Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M110,131L118,138L123,135L120,140L122,144L113,144L111,148L117,155L122,152L124,154L113,163L121,179L128,175L119,182L120,187L133,201L132,205L135,211L140,210L140,218L143,220L144,216L148,221L150,220L153,229L149,231L154,242L160,242L159,249L144,267L139,268L135,273L136,265L143,262L141,256L144,246L139,239L143,237L139,231L136,233L131,220L120,210L118,197L97,186L102,180L99,173L102,171L106,176L110,174L105,167L107,162L104,160L108,157L100,149L94,149L101,145L98,136L106,131L102,126L94,121L98,116Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M253,433L254,453L266,488L261,518L254,531L229,526L234,484L236,451L249,386L261,392L255,407Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M503,35L507,37L506,42L511,44L522,43L528,49L535,46L538,50L533,48L528,52L527,57L500,88L482,68L485,65L472,50L482,40L488,46L498,35Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M480,163L466,152L474,142L479,146L486,152L484,158L480,158Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M534,64L537,66L535,69L537,71L537,73L530,74L529,67Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M538,64L530,66L530,74L538,72L542,79L541,91L546,93L544,96L525,113L511,99L504,108L492,95L507,81L508,77L533,48L538,50Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M548,95L551,97L545,122L539,133L536,135L532,124L525,113L546,93Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M492,95L504,108L496,119L482,129L473,146L466,152L430,127L454,94L475,75Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M525,113L515,129L509,146L494,134L487,125L500,115L511,99Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M509,146L507,162L493,171L480,163L480,158L484,158L486,152L479,146L474,141L487,125Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M534,129L536,135L526,137L522,147L519,150L511,140L525,113Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M507,162L511,140L519,150L517,151Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M466,152L493,171L476,178L465,188L462,159Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M456,146L431,179L421,178L423,169L421,161L411,153L430,127Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M441,165L456,146L466,152L462,159L462,168L464,186Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M456,180L464,189L448,206L446,204L450,196L449,189L437,179L431,179L441,165Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M421,177L437,179L439,182L437,186L440,188L437,191L427,190L425,188L418,190Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M505,184L511,186L521,197L485,231L454,199L476,178L497,169L509,161L510,171L503,178Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M393,195L395,187L404,175L409,162L410,163L415,171L409,192L399,198Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M409,162L404,175L395,187L393,200L388,205L357,182L374,159L364,152L362,150L364,146L370,150L381,140L385,144L398,136L405,145L403,151L399,150L398,157Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M366,118L375,119L365,129L369,134L362,150L374,159L357,182L340,168L339,158L323,147L352,113L356,112Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M335,185L324,178L334,164L326,159L318,153L323,146L340,160Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M357,182L388,205L372,223L338,233L333,223L331,206L340,169Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M338,233L320,245L315,242L321,233L332,219Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M331,206L332,219L315,242L313,240L306,237L311,229L305,225L324,202Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M335,185L336,193L331,206L324,202L305,225L311,229L306,237L296,241L292,242L295,239L295,229L289,215L295,200L298,202L302,195L324,178Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M344,244L326,268L322,269L315,266L301,265L308,255L304,251L296,253L292,242L306,237L320,245L333,236Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M443,197L445,202L442,207L446,207L454,199L485,231L456,257L443,262L436,263L411,222L423,216L418,208L426,203L427,197Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M364,283L358,284L335,303L333,295L325,289L326,285L321,280L324,274L322,269L326,268L344,244L358,260Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M421,205L418,208L423,216L390,233L383,239L357,246L351,251L344,244L333,236L374,222L393,200L399,202L409,198Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M423,242L436,263L404,277L395,286L385,271L398,262L382,240L411,222Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M395,286L389,293L376,287L366,290L358,260L352,250L357,246L382,240L398,262L385,271Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M94,149L100,149L108,157L104,160L107,162L107,166L104,168L96,163L89,170L83,163L77,143L94,121L102,126L106,131L98,136L101,145Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M89,169L96,163L106,167L110,174L106,176L102,171L99,173L102,180L97,186L116,195L119,200L119,208L110,217L105,210L94,202L89,188L73,195L63,207L42,185L77,143L83,163Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M81,221L79,224L73,220L63,207L66,205L73,195L89,188L91,199L95,204L86,209Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M93,224L84,231L79,224L86,209L95,204L105,210Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M103,225L90,236L84,231L93,224L105,210L111,219Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M110,217L117,208L121,212L125,215L114,221Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M143,245L136,250L130,261L121,242L106,222L111,219L114,221L125,215L132,222L136,233L139,231L143,237L139,239Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M110,228L124,248L116,255L102,245L90,236L105,223Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M142,261L136,265L135,273L116,255L123,250L130,261L136,250L144,246L141,256Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M218,182L216,224L194,219L199,205L194,190L206,174Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M194,218L190,224L180,208L185,201L194,190L195,192L199,205Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M180,208L190,224L175,242L168,235L167,226L163,221L177,202Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M203,234L196,242L183,233L185,230L190,224Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M196,242L186,255L175,242L183,233Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M211,240L216,252L213,258L192,261L186,255L200,238L203,234Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M242,199L239,217L230,217L217,212L217,196L218,182Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M217,222L222,224L223,233L211,240L200,232L190,224L194,218L198,222Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M232,259L231,264L211,275L211,265L213,258Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M211,260L211,275L231,264L226,298L208,295L204,294L205,291L196,288L184,270L193,263Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M204,294L202,310L168,305L169,300L163,302L161,302L161,286L184,270L196,288L205,291Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M226,298L224,308L214,313L206,311L202,310L204,294Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M256,202L254,221L239,217L240,212L242,199Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M274,201L274,204L242,199L248,165L253,168L276,187Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M295,200L293,207L284,206L274,204L276,187Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M260,290L224,308L225,305L229,281L261,286Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M292,242L294,251L290,257L296,258L293,275L287,274L255,269L258,250Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M354,325L359,331L370,333L353,348L323,356L311,339L291,350L271,323L291,309L303,326L335,303L340,308Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M293,369L283,356L311,339L323,356Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M255,269L293,275L290,293L260,290L261,286L237,282L229,281L232,259L241,259L258,250Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M306,252L307,259L301,262L301,265L315,266L322,269L324,274L321,280L329,292L327,294L318,298L290,293L296,258L290,257L294,251L298,253L301,251Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M334,298L335,303L303,326L291,309L288,308L288,302L290,293L318,298L329,292Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M255,307L253,319L243,317L245,308L247,295L257,290Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M267,290L290,293L288,308L291,309L273,322L271,323L255,307L257,290Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M253,319L255,307L270,322Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M221,310L223,314L220,334L189,329L197,323Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M190,329L186,356L169,355L165,350L166,347Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M202,358L187,361L185,357L188,345L197,346Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M220,334L215,362L203,360L197,346L193,346L188,345L190,329Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M218,344L232,346L230,358L229,364L215,362Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M239,347L236,365L229,364L230,361L232,346Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M239,346L218,344L223,314L221,310L233,304L247,297Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M257,352L256,355L238,350L243,317L254,319L271,323L260,330Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M268,385L263,373L252,371L258,344L263,347L280,334L287,345L291,350L283,356L291,369Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M256,355L253,368L236,365L237,359L238,350Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M268,385L261,392L249,386L246,397L239,394L232,392L236,365L253,368L252,371L263,373Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M239,217L253,221L247,227L251,231L247,256L241,259L213,258L216,252L214,245L211,240L223,233L222,224L217,222L217,212L223,216Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M242,416L240,428L235,427L222,425L224,413Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M246,397L242,416L224,413L224,393L229,394L235,393Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M224,393L223,401L218,400L218,392Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M223,401L222,406L206,405L206,401L208,401L210,391L218,392L218,400Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M210,404L225,406L222,425L205,421L208,405Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M185,357L185,360L197,359L195,371L181,371L179,367L169,355Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M215,362L214,372L195,371L197,364L196,359L202,358Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M214,372L212,382L190,378L181,371Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M186,378L212,382L208,401L206,403L181,399L182,391L175,378Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M205,421L182,418L183,411L176,410L181,399L189,400L208,405Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M182,418L173,419L168,416L174,411L183,411Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M182,418L205,422L203,435L194,433L168,430L160,424L168,416L173,419Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M201,451L190,449L189,454L170,451L173,430L184,432L203,435Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M216,424L214,437L203,435L204,426L205,422Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M222,425L227,426L224,440L214,437L216,424Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M240,428L238,444L224,440L225,436L227,426Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M224,440L229,442L226,463L223,463L218,462L222,440Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M219,454L201,451L203,435L207,435L222,440Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M218,462L226,463L225,468L217,467L212,464L213,461Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M212,466L220,467L217,483L206,482L196,480L198,464Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M225,468L234,470L234,480L233,486L225,485L217,483L220,467Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M158,460L156,471L166,469L159,514L165,523L153,532L129,521L124,524L108,533L97,531L106,519L107,511L98,492L104,487L119,457L127,462L136,444L154,455Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M53,567L63,565L73,558L81,542L88,535L97,531L108,533L129,521L155,534L158,563L148,574L129,587L122,578L122,567L98,566L90,566L82,575L68,567Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M74,482L79,494L68,509L60,504L65,500L64,495L66,492L71,486L70,476Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M98,492L90,503L82,507L77,488L86,484L89,486L93,486Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M107,453L74,483L70,469L73,462L75,451L90,454L103,441L111,450Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M141,436L127,462L116,456L114,461L108,455L114,448L122,445L125,439L122,439L135,427L140,427Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M123,423L90,454L75,451L79,444L87,446L91,437L88,433L81,433L82,425L71,423L97,413L103,413L108,418Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M105,399L103,413L97,413L71,423L63,410L66,399L68,394L64,389L69,386L70,381L107,387Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M107,387L120,389L127,390L125,402L105,399Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M105,404L124,407L123,411L130,418L123,423L108,418L103,413Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M125,402L124,407L105,404L105,399Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M134,418L133,409L142,409L142,411Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M141,393L139,409L133,409L134,418L130,417L123,411L127,390Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M132,416L142,424L122,439L125,439L122,445L111,450L103,442Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M177,380L182,391L181,399L176,410L162,423L158,425L148,422L142,424L135,418L142,411L139,406L141,393L145,393L147,389L155,388L163,393L163,390L169,389L169,381Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M169,389L163,390L163,393L150,384L169,381Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M148,383L155,388L147,389L145,393L130,391L125,390L127,382L145,381Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M149,356L150,361L142,362L128,359L126,349L142,357Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M142,362L145,380L130,368L129,364L128,359L132,358Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M145,381L131,382L130,377L130,368Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M126,349L128,359L119,360L105,348L109,341Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M128,359L131,382L127,382L125,390L117,389L115,379L108,376L106,362Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M117,389L107,387L108,376L115,379Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M177,380L150,384L145,380L142,362L150,361L149,356L160,354L164,365Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M106,362L107,387L76,382L71,381L70,378L70,355L73,354L74,362L84,366Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M104,350L118,359L84,366L74,362L73,354L77,354Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M103,350L70,355L71,381L66,376L59,375L53,379L49,374L41,376L35,371L24,367L16,355L102,300L106,310L71,331L73,335Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M147,292L136,305L131,304L119,313L114,293L122,288L135,280L142,284L136,287Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M232,392L212,391L210,391L212,382L234,384Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M229,364L226,384L212,382L212,379L215,362Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M230,364L236,365L234,384L231,384L226,384Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M209,315L192,325L166,347L171,317L168,308L163,305L163,302L169,300L168,305L214,313Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M161,302L165,308L168,308L171,317L165,350L177,365L187,378L175,378L164,365L158,352L141,337L142,331L158,311Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M119,313L115,322L106,330L104,338L109,341L104,350L84,340L73,335L71,331L106,310L102,300L114,293Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M162,293L158,311L142,331L141,337L160,354L142,357L107,341L104,338L106,330L115,322L122,310L131,304L136,305L147,292L136,287L142,284L135,280L137,276L160,287Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M500,88L492,95L480,82L475,75L482,68Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M232,497L229,526L189,522L196,480L208,482L234,487Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M192,522L245,528L254,531L252,538L241,548L235,551L176,555L158,563L155,534L153,532L162,524L170,521L189,518L189,522Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M280,334L263,347L258,344L260,330L263,328L271,323Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M119,457L104,487L98,492L93,486L89,486L86,484L77,488L74,483L107,453L114,461L116,456Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M170,468L187,464L187,467L197,469L194,489L191,489L165,485L166,469Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M81,542L76,555L69,561L53,567L45,566L41,557L46,553L42,549L45,546L41,543L46,541L47,534L55,527L57,517L64,507L68,509L78,494L82,507L90,503L98,492L107,511L106,519L97,531Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M175,487L194,489L189,518L183,519L165,523L159,517L165,485Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M236,451L234,470L225,468L227,453L229,442L238,444Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M198,466L197,469L187,467L190,449L201,451Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M187,464L170,468L172,452L189,454Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M219,454L218,462L213,461L212,466L200,464L198,464L201,451Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<path d="M153,229L160,226L163,221L168,228L168,237L163,242L156,242L152,241L149,231Z" fill="#E7ECE8" stroke="#FFFFFF" stroke-width="1"></path>
+<circle cx="232" cy="379" r="2.6" fill="#3A7B84"></circle>
+<circle cx="220" cy="430" r="2.6" fill="#3A7B84"></circle>
+<circle cx="232" cy="380" r="2.6" fill="#3A7B84"></circle>
+<circle cx="233" cy="452" r="2.6" fill="#3A7B84"></circle>
+<circle cx="406" cy="91" r="2.6" fill="#3A7B84"></circle>
+<circle cx="179" cy="203" r="2.6" fill="#3A7B84"></circle>
+<circle cx="284" cy="343" r="2.6" fill="#3A7B84"></circle>
+<circle cx="109" cy="357" r="2.6" fill="#3A7B84"></circle>
+<circle cx="65" cy="357" r="2.6" fill="#3A7B84"></circle>
+<circle cx="427" cy="143" r="2.6" fill="#3A7B84"></circle>
+<circle cx="119" cy="367" r="2.6" fill="#3A7B84"></circle>
+<circle cx="401" cy="257" r="2.6" fill="#3A7B84"></circle>
+<circle cx="105" cy="430" r="2.6" fill="#3A7B84"></circle>
+<circle cx="114" cy="373" r="2.6" fill="#3A7B84"></circle>
+<circle cx="79" cy="477" r="2.6" fill="#3A7B84"></circle>
+<circle cx="283" cy="305" r="2.6" fill="#3A7B84"></circle>
+<circle cx="214" cy="185" r="2.6" fill="#3A7B84"></circle>
+<circle cx="198" cy="295" r="2.6" fill="#3A7B84"></circle>
+<circle cx="115" cy="439" r="2.6" fill="#3A7B84"></circle>
+<circle cx="197" cy="315" r="2.6" fill="#3A7B84"></circle>
+<circle cx="234" cy="417" r="2.6" fill="#3A7B84"></circle>
+<circle cx="104" cy="229" r="2.6" fill="#3A7B84"></circle>
+<circle cx="104" cy="229" r="2.6" fill="#3A7B84"></circle>
+<circle cx="240" cy="429" r="2.6" fill="#3A7B84"></circle>
+<circle cx="297" cy="337" r="2.6" fill="#3A7B84"></circle>
+<circle cx="188" cy="410" r="2.6" fill="#3A7B84"></circle>
+<circle cx="238" cy="369" r="2.6" fill="#3A7B84"></circle>
+<circle cx="101" cy="224" r="2.6" fill="#3A7B84"></circle>
+<circle cx="183" cy="426" r="2.6" fill="#3A7B84"></circle>
+<circle cx="240" cy="380" r="2.6" fill="#3A7B84"></circle>
+<circle cx="293" cy="327" r="2.6" fill="#3A7B84"></circle>
+<circle cx="344" cy="205" r="2.6" fill="#3A7B84"></circle>
+<circle cx="244" cy="329" r="2.6" fill="#3A7B84"></circle>
+<circle cx="228" cy="449" r="2.6" fill="#3A7B84"></circle>
+<circle cx="246" cy="375" r="2.6" fill="#3A7B84"></circle>
+<circle cx="101" cy="235" r="2.6" fill="#3A7B84"></circle>
+<circle cx="198" cy="424" r="2.6" fill="#3A7B84"></circle>
+<circle cx="430" cy="109" r="2.6" fill="#3A7B84"></circle>
+<circle cx="377" cy="242" r="2.6" fill="#3A7B84"></circle>
+<circle cx="211" cy="333" r="2.6" fill="#3A7B84"></circle>
+<circle cx="183" cy="325" r="2.6" fill="#3A7B84"></circle>
+<circle cx="211" cy="367" r="2.6" fill="#3A7B84"></circle>
+<circle cx="257" cy="361" r="2.6" fill="#3A7B84"></circle>
+<circle cx="191" cy="309" r="2.6" fill="#3A7B84"></circle>
+<circle cx="190" cy="436" r="2.6" fill="#3A7B84"></circle>
+<circle cx="207" cy="243" r="2.6" fill="#3A7B84"></circle>
+<circle cx="172" cy="181" r="2.6" fill="#3A7B84"></circle>
+<circle cx="333" cy="189" r="2.6" fill="#3A7B84"></circle>
+<circle cx="128" cy="408" r="2.6" fill="#3A7B84"></circle>
+<circle cx="233" cy="209" r="2.6" fill="#3A7B84"></circle>
+<circle cx="204" cy="176" r="2.6" fill="#3A7B84"></circle>
+<circle cx="261" cy="329" r="2.6" fill="#3A7B84"></circle>
+<circle cx="500" cy="98" r="2.6" fill="#3A7B84"></circle>
+<circle cx="191" cy="124" r="2.6" fill="#3A7B84"></circle>
+<circle cx="383" cy="151" r="2.6" fill="#3A7B84"></circle>
+<circle cx="207" cy="251" r="2.6" fill="#3A7B84"></circle>
+<circle cx="184" cy="190" r="2.6" fill="#3A7B84"></circle>
+<circle cx="106" cy="242" r="2.6" fill="#3A7B84"></circle>
+<circle cx="90" cy="400" r="2.6" fill="#3A7B84"></circle>
+<circle cx="100" cy="222" r="2.6" fill="#3A7B84"></circle>
+<circle cx="212" cy="157" r="2.6" fill="#3A7B84"></circle>
+<circle cx="293" cy="312" r="2.6" fill="#3A7B84"></circle>
+<circle cx="391" cy="150" r="2.6" fill="#3A7B84"></circle>
+<circle cx="241" cy="193" r="2.6" fill="#3A7B84"></circle>
+<circle cx="108" cy="222" r="2.6" fill="#3A7B84"></circle>
+<circle cx="265" cy="217" r="2.6" fill="#3A7B84"></circle>
+<circle cx="224" cy="237" r="2.6" fill="#3A7B84"></circle>
+<circle cx="214" cy="166" r="2.6" fill="#3A7B84"></circle>
+<circle cx="276" cy="356" r="2.6" fill="#3A7B84"></circle>
+<circle cx="214" cy="464" r="2.6" fill="#3A7B84"></circle>
+<circle cx="223" cy="211" r="2.6" fill="#3A7B84"></circle>
+<circle cx="219" cy="323" r="2.6" fill="#3A7B84"></circle>
+<circle cx="315" cy="305" r="2.6" fill="#3A7B84"></circle>
+<circle cx="240" cy="244" r="2.6" fill="#3A7B84"></circle>
+<circle cx="79" cy="473" r="2.6" fill="#3A7B84"></circle>
+<circle cx="140" cy="360" r="2.6" fill="#3A7B84"></circle>
+<circle cx="194" cy="315" r="2.6" fill="#3A7B84"></circle>
+<circle cx="209" cy="256" r="2.6" fill="#3A7B84"></circle>
+<circle cx="185" cy="336" r="2.6" fill="#3A7B84"></circle>
+<circle cx="194" cy="381" r="2.6" fill="#3A7B84"></circle>
+<circle cx="86" cy="481" r="2.6" fill="#3A7B84"></circle>
+<circle cx="114" cy="430" r="2.6" fill="#3A7B84"></circle>
+<circle cx="108" cy="374" r="2.6" fill="#3A7B84"></circle>
+<circle cx="92" cy="427" r="2.6" fill="#3A7B84"></circle>
+<circle cx="357" cy="261" r="2.6" fill="#3A7B84"></circle>
+<circle cx="78" cy="407" r="2.6" fill="#3A7B84"></circle>
+<circle cx="195" cy="294" r="2.6" fill="#3A7B84"></circle>
+<circle cx="217" cy="319" r="2.6" fill="#3A7B84"></circle>
+<circle cx="286" cy="306" r="2.6" fill="#3A7B84"></circle>
+<circle cx="245" cy="331" r="2.6" fill="#3A7B84"></circle>
+<circle cx="243" cy="335" r="2.6" fill="#3A7B84"></circle>
+<circle cx="215" cy="327" r="2.6" fill="#3A7B84"></circle>
+<circle cx="127" cy="251" r="2.6" fill="#3A7B84"></circle>
+<circle cx="231" cy="208" r="2.6" fill="#3A7B84"></circle>
+<circle cx="219" cy="201" r="2.6" fill="#3A7B84"></circle>
+<circle cx="190" cy="308" r="2.6" fill="#3A7B84"></circle>
+<circle cx="86" cy="320" r="2.6" fill="#3A7B84"></circle>
+<circle cx="230" cy="155" r="2.6" fill="#3A7B84"></circle>
+<circle cx="79" cy="414" r="2.6" fill="#3A7B84"></circle>
+<circle cx="491" cy="202" r="2.6" fill="#3A7B84"></circle>
+<circle cx="491" cy="201" r="2.6" fill="#3A7B84"></circle>
+<circle cx="398" cy="252" r="2.6" fill="#3A7B84"></circle>
+<circle cx="225" cy="179" r="2.6" fill="#3A7B84"></circle>
+<circle cx="172" cy="333" r="2.6" fill="#3A7B84"></circle>
+<circle cx="191" cy="309" r="2.6" fill="#3A7B84"></circle>
+<circle cx="94" cy="361" r="2.6" fill="#3A7B84"></circle>
+<circle cx="266" cy="361" r="2.6" fill="#3A7B84"></circle>
+<circle cx="256" cy="200" r="2.6" fill="#3A7B84"></circle>
+<circle cx="200" cy="362" r="2.6" fill="#3A7B84"></circle>
+<circle cx="175" cy="170" r="2.6" fill="#3A7B84"></circle>
+<circle cx="230" cy="415" r="2.6" fill="#3A7B84"></circle>
+<circle cx="398" cy="196" r="2.6" fill="#3A7B84"></circle>
+<circle cx="112" cy="200" r="2.6" fill="#3A7B84"></circle>
+<circle cx="195" cy="293" r="2.6" fill="#3A7B84"></circle>
+<circle cx="67" cy="503" r="2.6" fill="#3A7B84"></circle>
+<circle cx="98" cy="357" r="2.6" fill="#3A7B84"></circle>
+<circle cx="126" cy="251" r="2.6" fill="#3A7B84"></circle>
+<circle cx="236" cy="208" r="2.6" fill="#3A7B84"></circle>
+<circle cx="436" cy="69" r="2.6" fill="#3A7B84"></circle>
+<circle cx="80" cy="488" r="2.6" fill="#3A7B84"></circle>
+<circle cx="307" cy="198" r="2.6" fill="#3A7B84"></circle>
+<circle cx="349" cy="209" r="2.6" fill="#3A7B84"></circle>
+<circle cx="88" cy="381" r="2.6" fill="#3A7B84"></circle>
+<circle cx="221" cy="156" r="2.6" fill="#3A7B84"></circle>
+<circle cx="425" cy="229" r="2.6" fill="#3A7B84"></circle>
+<circle cx="251" cy="244" r="2.6" fill="#3A7B84"></circle>
+<circle cx="193" cy="301" r="2.6" fill="#3A7B84"></circle>
+<circle cx="225" cy="178" r="2.6" fill="#3A7B84"></circle>
+<circle cx="156" cy="375" r="2.6" fill="#3A7B84"></circle>
+<circle cx="219" cy="205" r="2.6" fill="#3A7B84"></circle>
+<circle cx="269" cy="348" r="2.6" fill="#3A7B84"></circle>
+<circle cx="199" cy="366" r="2.6" fill="#3A7B84"></circle>
+<circle cx="167" cy="385" r="2.6" fill="#3A7B84"></circle>
+<circle cx="174" cy="421" r="2.6" fill="#3A7B84"></circle>
+<circle cx="193" cy="404" r="2.6" fill="#3A7B84"></circle>
+<circle cx="455" cy="6" r="2.6" fill="#3A7B84"></circle>
+<circle cx="242" cy="440" r="2.6" fill="#3A7B84"></circle>
+<circle cx="384" cy="159" r="2.6" fill="#3A7B84"></circle>
+<circle cx="137" cy="413" r="2.6" fill="#3A7B84"></circle>
+<circle cx="200" cy="473" r="2.6" fill="#3A7B84"></circle>
+<circle cx="99" cy="233" r="2.6" fill="#3A7B84"></circle>
+<circle cx="208" cy="415" r="2.6" fill="#3A7B84"></circle>
+<circle cx="128" cy="262" r="2.6" fill="#3A7B84"></circle>
+<circle cx="160" cy="271" r="2.6" fill="#3A7B84"></circle>
+<circle cx="153" cy="185" r="2.6" fill="#3A7B84"></circle>
+<circle cx="174" cy="323" r="2.6" fill="#3A7B84"></circle>
+<circle cx="226" cy="475" r="2.6" fill="#3A7B84"></circle>
+<circle cx="171" cy="353" r="2.6" fill="#3A7B84"></circle>
+<circle cx="167" cy="165" r="2.6" fill="#3A7B84"></circle>
+<circle cx="531" cy="89" r="2.6" fill="#3A7B84"></circle>
+<circle cx="108" cy="444" r="2.6" fill="#3A7B84"></circle>
+<circle cx="186" cy="342" r="2.6" fill="#3A7B84"></circle>
+<circle cx="116" cy="226" r="2.6" fill="#3A7B84"></circle>
+<circle cx="200" cy="249" r="2.6" fill="#3A7B84"></circle>
+<circle cx="76" cy="491" r="2.6" fill="#3A7B84"></circle>
+<circle cx="304" cy="334" r="2.6" fill="#3A7B84"></circle>
+<circle cx="236" cy="284" r="2.6" fill="#3A7B84"></circle>
+<circle cx="128" cy="361" r="2.6" fill="#3A7B84"></circle>
+<circle cx="410" cy="215" r="2.6" fill="#3A7B84"></circle>
+<circle cx="188" cy="403" r="2.6" fill="#3A7B84"></circle>
+<circle cx="372" cy="270" r="2.6" fill="#3A7B84"></circle>
+<circle cx="94" cy="398" r="2.6" fill="#3A7B84"></circle>
+<circle cx="266" cy="259" r="2.6" fill="#3A7B84"></circle>
+<circle cx="364" cy="267" r="2.6" fill="#3A7B84"></circle>
+<circle cx="103" cy="427" r="2.6" fill="#3A7B84"></circle>
+<circle cx="215" cy="198" r="2.6" fill="#3A7B84"></circle>
+<circle cx="215" cy="188" r="2.6" fill="#3A7B84"></circle>
+<circle cx="307" cy="288" r="2.6" fill="#3A7B84"></circle>
+<circle cx="244" cy="243" r="2.6" fill="#3A7B84"></circle>
+<circle cx="92" cy="463" r="2.6" fill="#3A7B84"></circle>
+<circle cx="177" cy="339" r="2.6" fill="#3A7B84"></circle>
+<circle cx="107" cy="426" r="2.6" fill="#3A7B84"></circle>
+<circle cx="175" cy="217" r="2.6" fill="#3A7B84"></circle>
+<circle cx="209" cy="326" r="2.6" fill="#3A7B84"></circle>
+<circle cx="202" cy="355" r="2.6" fill="#3A7B84"></circle>
+<circle cx="293" cy="327" r="2.6" fill="#3A7B84"></circle>
+<circle cx="234" cy="257" r="2.6" fill="#3A7B84"></circle>
+<circle cx="187" cy="375" r="2.6" fill="#3A7B84"></circle>
+<circle cx="100" cy="230" r="2.6" fill="#3A7B84"></circle>
+<circle cx="210" cy="417" r="2.6" fill="#3A7B84"></circle>
+<circle cx="238" cy="372" r="2.6" fill="#3A7B84"></circle>
+<circle cx="430" cy="53" r="2.6" fill="#3A7B84"></circle>
+<circle cx="176" cy="351" r="2.6" fill="#3A7B84"></circle>
+<circle cx="416" cy="135" r="2.6" fill="#3A7B84"></circle>
+<circle cx="104" cy="415" r="2.6" fill="#3A7B84"></circle>
+<circle cx="219" cy="408" r="2.6" fill="#3A7B84"></circle>
+<circle cx="191" cy="478" r="2.6" fill="#3A7B84"></circle>
+<circle cx="511" cy="110" r="2.6" fill="#3A7B84"></circle>
+<circle cx="183" cy="341" r="2.6" fill="#3A7B84"></circle>
+<circle cx="40" cy="348" r="2.6" fill="#3A7B84"></circle>
+<circle cx="190" cy="436" r="2.6" fill="#3A7B84"></circle>
+<circle cx="37" cy="349" r="2.6" fill="#3A7B84"></circle>
+<circle cx="427" cy="144" r="2.6" fill="#3A7B84"></circle>
+<circle cx="79" cy="491" r="2.6" fill="#3A7B84"></circle>
+<circle cx="365" cy="295" r="2.6" fill="#3A7B84"></circle>
+<circle cx="305" cy="201" r="2.6" fill="#3A7B84"></circle>
+<circle cx="194" cy="399" r="2.6" fill="#3A7B84"></circle>
+<circle cx="98" cy="434" r="2.6" fill="#3A7B84"></circle>
+<circle cx="72" cy="198" r="2.6" fill="#3A7B84"></circle>
+<circle cx="234" cy="232" r="2.6" fill="#3A7B84"></circle>
+<circle cx="207" cy="200" r="2.6" fill="#3A7B84"></circle>
+<circle cx="348" cy="265" r="2.6" fill="#3A7B84"></circle>
+<circle cx="327" cy="281" r="2.6" fill="#3A7B84"></circle>
+<circle cx="227" cy="254" r="2.6" fill="#3A7B84"></circle>
+<circle cx="216" cy="182" r="2.6" fill="#3A7B84"></circle>
+<circle cx="208" cy="291" r="2.6" fill="#3A7B84"></circle>
+<circle cx="275" cy="344" r="2.6" fill="#3A7B84"></circle>
+<circle cx="198" cy="381" r="2.6" fill="#3A7B84"></circle>
+<circle cx="189" cy="420" r="2.6" fill="#3A7B84"></circle>
+<circle cx="278" cy="350" r="2.6" fill="#3A7B84"></circle>
+<circle cx="189" cy="428" r="2.6" fill="#3A7B84"></circle>
+<circle cx="344" cy="224" r="2.6" fill="#3A7B84"></circle>
+<circle cx="454" cy="215" r="2.6" fill="#3A7B84"></circle>
+<circle cx="209" cy="240" r="2.6" fill="#3A7B84"></circle>
+<circle cx="228" cy="160" r="2.6" fill="#3A7B84"></circle>
+<circle cx="196" cy="252" r="2.6" fill="#3A7B84"></circle>
+<circle cx="196" cy="447" r="2.6" fill="#3A7B84"></circle>
+<circle cx="230" cy="476" r="2.6" fill="#3A7B84"></circle>
+<circle cx="406" cy="217" r="2.6" fill="#3A7B84"></circle>
+<circle cx="493" cy="199" r="2.6" fill="#3A7B84"></circle>
+<circle cx="349" cy="225" r="2.6" fill="#3A7B84"></circle>
+<circle cx="94" cy="475" r="2.6" fill="#3A7B84"></circle>
+<circle cx="263" cy="326" r="2.6" fill="#3A7B84"></circle>
+<circle cx="204" cy="474" r="2.6" fill="#3A7B84"></circle>
+<circle cx="194" cy="398" r="2.6" fill="#3A7B84"></circle>
+<circle cx="224" cy="279" r="2.6" fill="#3A7B84"></circle>
+<circle cx="190" cy="338" r="2.6" fill="#3A7B84"></circle>
+<circle cx="110" cy="375" r="2.6" fill="#3A7B84"></circle>
+<circle cx="286" cy="305" r="2.6" fill="#3A7B84"></circle>
+<circle cx="103" cy="460" r="2.6" fill="#3A7B84"></circle>
+<circle cx="159" cy="282" r="2.6" fill="#3A7B84"></circle>
+<circle cx="233" cy="456" r="2.6" fill="#3A7B84"></circle>
+<circle cx="192" cy="410" r="2.6" fill="#3A7B84"></circle>
+<circle cx="283" cy="329" r="2.6" fill="#3A7B84"></circle>
+<circle cx="179" cy="438" r="2.6" fill="#3A7B84"></circle>
+<circle cx="369" cy="206" r="2.6" fill="#3A7B84"></circle>
+<circle cx="187" cy="477" r="2.6" fill="#3A7B84"></circle>
+<circle cx="352" cy="191" r="2.6" fill="#3A7B84"></circle>
+<circle cx="208" cy="469" r="2.6" fill="#3A7B84"></circle>
+<circle cx="214" cy="169" r="2.6" fill="#3A7B84"></circle>
+<circle cx="86" cy="467" r="2.6" fill="#3A7B84"></circle>
+<circle cx="207" cy="469" r="2.6" fill="#3A7B84"></circle>
+<circle cx="92" cy="331" r="2.6" fill="#3A7B84"></circle>
+<circle cx="391" cy="255" r="2.6" fill="#3A7B84"></circle>
+<circle cx="263" cy="239" r="2.6" fill="#3A7B84"></circle>
+<circle cx="354" cy="129" r="2.6" fill="#3A7B84"></circle>
+<circle cx="229" cy="159" r="2.6" fill="#3A7B84"></circle>
+<circle cx="187" cy="186" r="2.6" fill="#3A7B84"></circle>
+<circle cx="234" cy="288" r="2.6" fill="#3A7B84"></circle>
+<circle cx="218" cy="257" r="2.6" fill="#3A7B84"></circle>
+<circle cx="206" cy="239" r="2.6" fill="#3A7B84"></circle>
+<circle cx="98" cy="358" r="2.6" fill="#3A7B84"></circle>
+<circle cx="304" cy="312" r="2.6" fill="#3A7B84"></circle>
+<circle cx="98" cy="447" r="2.6" fill="#3A7B84"></circle>
+<circle cx="94" cy="464" r="2.6" fill="#3A7B84"></circle>
+<circle cx="243" cy="275" r="2.6" fill="#3A7B84"></circle>
+<circle cx="279" cy="339" r="7" fill="#D9427A" stroke="#FFFFFF" stroke-width="2"></circle>
+<circle cx="213" cy="200" r="5" fill="#0F4C5C" stroke="#FFFFFF" stroke-width="2"></circle>
+<circle cx="531" cy="105" r="5" fill="#0F4C5C" stroke="#FFFFFF" stroke-width="2"></circle>
+<circle cx="196" cy="455" r="5" fill="#0F4C5C" stroke="#FFFFFF" stroke-width="2"></circle>
+<circle cx="370" cy="198" r="5" fill="#0F4C5C" stroke="#FFFFFF" stroke-width="2"></circle>
+<circle cx="231" cy="378" r="5" fill="#0F4C5C" stroke="#FFFFFF" stroke-width="2"></circle>
+<circle cx="180" cy="355" r="5" fill="#0F4C5C" stroke="#FFFFFF" stroke-width="2"></circle>
+</svg>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #33434C">
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #3A7B84"></span>Home for sale</span>
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 12px; height: 12px; border-radius: 50%; background: #D9427A; box-shadow: 0 0 0 2px #FFFFFF"></span>Selected home</span>
+</div>
+</div>
+
+<section class="lg-ledger" aria-label="Homes for sale" style="background: #FFFFFF; border: 1px solid #C3CBC7">
+<div class="lg-head" style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.2"><span>Asking</span><span>Home</span><span>Area</span><span>Asking against estimate</span></div>
+<div role="list">
+<div class="lg-row" role="listitem" style="background: #F6F8F6">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px"><span aria-hidden="true" style="width: 10px; height: 10px; background: #D9427A; flex: none; align-self: center"></span>$695,000</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">2625 Tulip St<span style="font-weight: 400; color: #4A5A63"> 19125</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">3 bd, 3 ba, 1,504 sq ft, Single family</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">Fishtown - Lower Kensington</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $371K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $695K, estimate $490K, likely $320K to $595K: asking is over the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 7.6%; width: 62.2%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 46.0%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 92.4%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #b3221f; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $490K</span>, $320K to $595K</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #b3221f"></span>over the likely range</span></div></div>
+</div>
+<div class="lg-detail">
+<dl style="margin: 0">
+<div class="lg-kv"><dt>Last sold</dt><dd>$205,000, Mar 2023</dd></div>
+<div class="lg-kv"><dt>Listed</dt><dd>Nov 24</dd></div>
+<div class="lg-kv"><dt>City record</dt><dd>2 baths, the listing says 3</dd></div>
+<div class="lg-kv"><dt>Photo findings</dt><dd>Not checked yet</dd></div>
+</dl>
+<div style="min-width: 0">
+<h3 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Listing summary</h3>
+<p style="margin: 0; line-height: 1.45; max-width: 46ch">This corner townhouse is described as completely remodeled, with a new kitchen, all-new windows and a new heating system.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px"><span style="border: 1px solid #C3CBC7; padding: 2px 8px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.4">Renovated</span><span style="border: 1px solid #C3CBC7; padding: 2px 8px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.4">New systems</span><span style="border: 1px solid #C3CBC7; padding: 2px 8px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.4">Updated kitchen</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px">
+<a href="#" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; background: #0F4C5C; color: #FFFFFF; font-weight: 600; text-decoration: none; border-radius: 2px">Open listing</a>
+<button type="button" style="font: inherit; font-weight: 600; color: #22303A; background: #FFFFFF; border: 1px solid #22303A; border-radius: 2px; min-height: 44px; padding: 0 16px; cursor: pointer">Hide</button>
+</div>
+</div>
+<div style="min-width: 0">
+<h3 style="margin: 0 0 4px; font-size: 15px; font-weight: 600">Why this estimate</h3>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px; gap: 10px; align-items: center; padding: 4px 0; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 15px; line-height: 1.25"><span>Interior: rehabbed</span><span aria-hidden="true" style="position: relative; height: 16px; display: block"><span style="position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #22303A"></span><div style="position: absolute; left: 50%; width: 50.0%; top: 3px; height: 10px; background: #0F4C5C"></div></span><span style="text-align: right; font-weight: 600">+25.9%</span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px; gap: 10px; align-items: center; padding: 4px 0; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 15px; line-height: 1.25"><span>Central air</span><span aria-hidden="true" style="position: relative; height: 16px; display: block"><span style="position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #22303A"></span><div style="position: absolute; left: 50%; width: 22.8%; top: 3px; height: 10px; background: #0F4C5C"></div></span><span style="text-align: right; font-weight: 600">+11.8%</span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px; gap: 10px; align-items: center; padding: 4px 0; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 15px; line-height: 1.25"><span>2 bathrooms</span><span aria-hidden="true" style="position: relative; height: 16px; display: block"><span style="position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #22303A"></span><div style="position: absolute; left: 50%; width: 14.5%; top: 3px; height: 10px; background: #0F4C5C"></div></span><span style="text-align: right; font-weight: 600">+7.5%</span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px; gap: 10px; align-items: center; padding: 4px 0; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 15px; line-height: 1.25"><span>Small lot</span><span aria-hidden="true" style="position: relative; height: 16px; display: block"><span style="position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #22303A"></span><div style="position: absolute; right: 50%; width: 12.4%; top: 3px; height: 10px; background: #8A979C"></div></span><span style="text-align: right; font-weight: 600">−6.4%</span></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 96px 52px; gap: 10px; align-items: center; padding: 4px 0; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 15px; line-height: 1.25"><span>Bigger than typical</span><span aria-hidden="true" style="position: relative; height: 16px; display: block"><span style="position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #22303A"></span><div style="position: absolute; left: 50%; width: 9.8%; top: 3px; height: 10px; background: #0F4C5C"></div></span><span style="text-align: right; font-weight: 600">+5.1%</span></div>
+<p style="margin: 6px 0 0; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3">Share each feature adds to or takes from the estimate of $490K.</p>
+</div>
+</div>
+<div class="lg-row" role="listitem">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px">$229,900</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">5620 Devon St<span style="font-weight: 400; color: #4A5A63"> 19138</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">3 bd, 2 ba, 1,320 sq ft, Single family</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">East Germantown</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $138K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $230K, estimate $140K, likely $70K to $210K: asking is over the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 7.6%; width: 74.2%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 44.7%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 92.4%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #b3221f; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $140K</span>, $70K to $210K</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #b3221f"></span>over the likely range</span></div></div>
+</div>
+<div class="lg-row" role="listitem">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px">$332,000</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">12523 Biscayne Dr<span style="font-weight: 400; color: #4A5A63"> 19154</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">3 bd, 2 ba, 1,368 sq ft, Single family</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">Parkwood Manor</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $328K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $332K, estimate $275K, likely $170K to $370K: asking is inside the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 7.6%; width: 84.8%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 52.1%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 76.3%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #4a5056; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $275K</span>, $170K to $370K</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #4a5056"></span>inside the likely range</span></div></div>
+</div>
+<div class="lg-row" role="listitem">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px">$300,000</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">1502 Moore St<span style="font-weight: 400; color: #4A5A63"> 19145</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">2,002 sq ft, Single family, 3 findings in photos</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">Newbold</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $286K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $300K, estimate $355K, likely $230K to $430K: asking is inside the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 7.6%; width: 84.8%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 60.6%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 37.3%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #4a5056; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $355K</span>, $230K to $430K</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #4a5056"></span>inside the likely range</span></div></div>
+</div>
+<div class="lg-row" role="listitem">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px">$259,900</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">7154 Kindred St<span style="font-weight: 400; color: #4A5A63"> 19149</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">3 bd, 1 ba, 1,188 sq ft, Single family, 2 findings in photos</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">Oxford Circle</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $230K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $260K, estimate $210K, likely $130K to $285K: asking is inside the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 7.6%; width: 84.8%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 51.4%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 78.6%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #4a5056; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $210K</span>, $130K to $285K</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #4a5056"></span>inside the likely range</span></div></div>
+</div>
+<div class="lg-row" role="listitem">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px">$550,000</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">713 Fairmount Ave<span style="font-weight: 400; color: #4A5A63"> 19123</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">3 bd, 3 ba, 2,375 sq ft, Single family</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">Northern Liberties</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $555K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $550K, estimate $825K, likely $565K to $1.07M: asking is under the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 10.0%; width: 82.4%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 52.0%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 7.6%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #1f7a43; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $825K</span>, $565K to $1.07M</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #1f7a43"></span>under the likely range</span></div></div>
+</div>
+<div class="lg-row" role="listitem">
+<div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 26px; font-weight: 600; line-height: 1.1; display: flex; gap: 8px">$200,000</div>
+<div style="min-width: 0"><div style="font-weight: 600; line-height: 1.25">1224 N 27th Street<span style="font-weight: 400; color: #4A5A63"> 19121</span></div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">5 bd, 1.5 ba, 1,503 sq ft, Single family, 18 findings in photos</div></div>
+<div style="min-width: 0"><div style="line-height: 1.25">Brewerytown</div><div style="font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #4A5A63; line-height: 1.3; margin-top: 2px">area median $250K</div></div>
+<div style="min-width: 0"><div style="position: relative; height: 22px" role="img" aria-label="Asking $200K, estimate $185K, likely $92K to $280K: asking is inside the likely range">
+<div style="position: absolute; left: 0; right: 0; top: 10px; height: 2px; background: #EEF1EE"></div>
+<div style="position: absolute; left: 7.6%; width: 84.8%; top: 5px; height: 12px; background: #DCE5E3"></div>
+<div style="position: absolute; left: 49.5%; top: 1px; height: 20px; width: 2px; margin-left: -1px; background: #22303A"></div>
+<div style="position: absolute; left: 56.3%; top: 4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #4a5056; box-shadow: 0 0 0 2px #FFFFFF"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; margin-top: 5px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; line-height: 1.25; color: #4A5A63"><span><span style="color: #22303A; font-weight: 600">est. $185K</span>, $92K to $280K</span><span style="display: inline-flex; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #4a5056"></span>inside the likely range</span></div></div>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 12px 20px 14px; font-family: 'Barlow Semi Condensed', 'Barlow', sans-serif; font-size: 14px; color: #33434C; line-height: 1.3">
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 26px; height: 10px; background: #DCE5E3"></span>Likely range</span>
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 2px; height: 16px; background: #22303A"></span>Estimate</span>
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #1f7a43"></span>Asking under the range</span>
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #4a5056"></span>inside</span>
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #e8782c"></span>over</span>
+<span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 50%; background: #b3221f"></span>more than 30% over the estimate</span>
+</div>
+</section>
+
+</main>
+
+<p style="margin: 0; padding: 0 24px 24px; font-size: 14px; color: #33434C">Homes listed Nov 17 to Nov 24, 2026. Estimates come from recorded sales and are not appraisals.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":1220}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
