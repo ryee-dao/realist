@@ -18,7 +18,7 @@
 
 /* ---- Find areas (pages/Screener.tsx): the plat map ----
    Areas are shaded by fifth on the dusk ramp (--seq-*) with paper-coloured lines between them (components/SectionMap.tsx
-   `look`). From 1000px the goal, list and selected area's sheets lie inside the map's frame, the key in a strip under it;
+   `look`). From 1200px the goal, list and selected area's sheets lie inside the map's frame, the key in a strip under it;
    narrower, the page stacks: the goal, the map with its key under it, the list, the selected area. */
 .finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .f-lede { margin: -10px 0 0; max-width: 62ch; font-size: 17px; line-height: 1.45; color: var(--text-2); }
@@ -50,13 +50,13 @@
 @media (orientation: landscape) and (max-height: 500px) { .f-stage { --map-h: clamp(220px, 64dvh, 300px); } }
 /* stacked, the list runs in the page rather than in a box of its own (no scroll inside a scroll on touch): its first
    eight areas and the selected one, then "See all" for the rest */
-@media (max-width: 999.98px) {
+@media (max-width: 1199.98px) {
   .f-side .tv-toplist { max-height: none; overflow: visible; }
   .f-side .tv-row:nth-child(n+9):not(.on) { display: none; }
   .f-side .tv-scroll::after { display: none; }
 }
 
-/* From 1000px the map is one pane across the content width, an ordinary block that scrolls with the page, of one
+/* From 1200px (narrower, the sheets would leave too thin a strip of map between them) the map is one pane across the content width, an ordinary block that scrolls with the page, of one
    fixed height: about the room from under the page head to the screen's foot (--pane-h: the screen's height less the
    head and the key's strip, at least 480px, at most 820px); nothing in it makes it grow. The goal and list sheets lie
    in its frame at the left, the selected area's sheet at its right; each stays inside the frame. The list's box gives
@@ -64,7 +64,7 @@
    needs it, and the selected area's sheet only on a short screen. The key is a strip under the pane. The map takes
    clicks and drags wherever no sheet covers it, and the city is fitted to the uncovered part (pages/Screener.tsx
    sheetPad). */
-@media (min-width: 1000px) {
+@media (min-width: 1200px) {
   .f-stage { --col-w: 250px; --det-w: 300px; --pane-h: clamp(480px, calc(100vh - 172px), 820px);
     grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--pane-h) auto; row-gap: 8px; }
   .f-stage .f-mapbox { grid-area: 1 / 1; align-self: stretch; height: var(--pane-h); border: 1px solid var(--sheet-edge); }
@@ -92,7 +92,7 @@
   .f-mapcard > .f-detail .f-detail-title h2 { font-size: 24px; }
   .f-mapcard > .f-detail .f-fact { padding: 6px 0; }
 }
-@media (min-width: 1000px) and (max-width: 1279.98px) {
+@media (min-width: 1200px) and (max-width: 1279.98px) {
   .f-stage .f-mapcard > .f-detail { padding: 12px 14px; gap: 8px; }
 }
 @media (min-width: 1280px) {
@@ -102,7 +102,6 @@
 /* the map key, one low strip: its title, the five shades as one bar between "Bottom fifth" and "Top fifth", then left
    out, selected and your areas */
 .f-legend.map-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 0; padding: 8px 12px; font-size: 12.5px; }
-.f-legend b { font: 600 13px var(--font-head); color: var(--text); }
 .f-ramp-row { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
 .f-ramp { display: flex; gap: 2px; }
 .f-ramp i { width: 22px; height: 12px; }

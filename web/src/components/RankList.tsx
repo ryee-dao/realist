@@ -34,8 +34,8 @@ export function RankList({ rows, selKey, select, open, mark, figure, figureLabel
     const r = rows[Math.max(0, Math.min(rows.length - 1, to))]
     if (!r) return
     select(r.area.key)
-    // in its own scrolling box the box brings the row into view (the effect above); running down the page (Find areas
-    // side by side, styles/finder.css) the page does
+    // in its own scrolling box the box brings the row into view (the effect above); where the list is laid out in the
+    // page with no box of its own (Find areas stacked, styles/finder.css) the page does
     const own = !!box.current && box.current.scrollHeight > box.current.clientHeight
     rowEl(r.area.key)?.querySelector<HTMLElement>('.tv-pick')?.focus({ preventScroll: own })
   }

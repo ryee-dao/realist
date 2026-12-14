@@ -64,8 +64,8 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-/** Where sheets sit over the map (styles/finder.css, from 1000px): the goal and list column over its left, the selected
- *  area's sheet over its right (from 1280px) and the key over its foot. The room each covers, measured, so the city is
+/** Where sheets sit over the map (styles/finder.css, from 1200px): the goal and list column over its left and the selected
+ *  area's sheet over its right; the key is a strip under the map, counted only if it overlaps. The room each covers, measured, so the city is
  *  fitted clear of them; null where the sheets stack under the map. */
 function sheetPad(stage: HTMLElement | null): { left: number; right: number; top: number; bottom: number } | null {
   const rect = (sel: string) => stage?.querySelector(sel)?.getBoundingClientRect() ?? null
@@ -293,13 +293,13 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
       <p className="f-lede">{lede}</p>
       <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
 
-      {/* wide screens: the goal and ranked list in a column at the left, the map card beside them held in view as the
-          page scrolls, with its key and the selected area's sheet over it; narrower, the map on top and the sheets under
-          it (styles/finder.css; .f-mapcard is display: contents there) */}
+      {/* wide screens: one map pane, the goal and ranked list in a column inside its left edge, the selected area's sheet
+          inside its right, the key in a strip under it; narrower, the map on top and the sheets under it
+          (styles/finder.css; .f-over, .f-sidecol and .f-mapcard are display: contents there) */}
       <div className="f-stage" ref={stageRef}>
 
-        {/* laid over the map from 1000px (styles/finder.css): the goal in its own small sheet, the ranked list in the
-            sheet under it and the all-areas table when open, running down the page over the pinned map */}
+        {/* inside the map's frame from 1200px (styles/finder.css): the goal in its own small sheet, the ranked list in the
+            sheet under it; the column scrolls in itself only when the opened goal needs the room */}
         <div className="f-over">
         <div className="f-sidecol">
           <section className={`f-sheet f-goalsheet f-controls ${tuning ? 'open' : ''}`} aria-label="Your goal">
