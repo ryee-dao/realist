@@ -22,7 +22,7 @@ CITIES = {
             {"name": "Neighborhood boundaries", "publisher": "OpenDataPhilly",
              "url": "https://opendataphilly.org/datasets/philadelphia-neighborhoods/"},
         ],
-        "notes": "Sale prices are the recorded deed consideration. Size, type and assessed value come from the "
+        "notes": "Sale prices are the recorded deed consideration. Size, type, and assessed value come from the "
                  "city's current property record for the parcel. Sales newer than the latest published deeds come "
                  "from property records. Condos are left out: the city's files do not identify condo sales "
                  "consistently enough to chart them.",
@@ -60,7 +60,7 @@ CITIES = {
         "sources": [
             {"name": "Assessor parcel sales", "publisher": "Cook County Assessor's Office",
              "url": "https://datacatalog.cookcountyil.gov/d/wvhk-k5uv"},
-            {"name": "Parcel universe, addresses and characteristics", "publisher": "Cook County Assessor's Office",
+            {"name": "Parcel universe, addresses, and characteristics", "publisher": "Cook County Assessor's Office",
              "url": "https://datacatalog.cookcountyil.gov/d/pabr-t5kh"},
             {"name": "Community area boundaries", "publisher": "City of Chicago",
              "url": "https://data.cityofchicago.org/d/igwz-8jzy"},
@@ -112,7 +112,7 @@ CITIES = {
                  "resets a home's value when it sells; one home's figure may be off by several percent. The Assessor takes "
                  "about two years to set a sold home's new value, so the newest prices are about two years old, and "
                  "some sales are missed, so counts are sales seen in tax records, not market volume, "
-                 "and the newest year is provisional. Price-restricted homes, co-ops and buildings of five or more "
+                 "and the newest year is provisional. Price-restricted homes, co-ops, and buildings of five or more "
                  "units are left out.",
     },
     "alameda": {
@@ -192,10 +192,10 @@ CITIES = {
              "url": "https://gisshare.norfolk.gov/pubserver/rest/services/OpenData/Planning/FeatureServer/2"},
         ],
         "notes": "Sale prices are recorded deed prices, rebuilt from the city's yearly files (2019 on) and the "
-                 "assessor's last three transfers per home. Left out: foreclosure, court, gift and other non-sale "
+                 "assessor's last three transfers per home. Left out: foreclosure, court, gift, and other non-sale "
                  "deeds where the assessor records the deed type; where it does not (older sales), prices under half "
                  "that year's assessment; transfers under $10,000; deeds covering several properties. Two deeds of a "
-                 "home on one day (a double closing) count as one sale. Size, bedrooms, baths and assessed value are "
+                 "home on one day (a double closing) count as one sale. Size, bedrooms, baths, and assessed value are "
                  "today's figures. A ZIP code's asking rent is used only once it has three years of history.",
     },
 }

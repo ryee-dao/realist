@@ -647,7 +647,7 @@ CITIES = {
                  ("Assessment history", "City of Philadelphia, OPA certified values by tax year (assessments)",
                   harvest_assessment_history),
                  # condo estimates for the listing cards: kept apart from the house sales and the house model
-                 ("Condo units, values and sales", "City of Philadelphia, OPA condo units and certified values "
+                 ("Condo units, values, and sales", "City of Philadelphia, OPA condo units and certified values "
                   "(opa_properties_public, assessments) and recorded deeds (rtt_summary)", harvest_condos)],
         "history": history_name("philadelphia"), "value_for_year": value_for_year,
         "value": philadelphia_value, "value_name": "Assessor's market value",

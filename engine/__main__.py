@@ -92,10 +92,10 @@ def quality_checks(facts, harvested, previous, today):
         for name in unreadable_sources(h["sources"]) if h else ():
             add(city, "Source format", "warn", f"{name}: nearly every record was rejected as unreadable (has a column changed?)")
         if h and h.get("context_errors"):
-            add(city, "Crime, population and rent data", "warn", "; ".join(h["context_errors"])[:240])
+            add(city, "Crime, population, and rent data", "warn", "; ".join(h["context_errors"])[:240])
         elif h:
             cx = f.get("context", {})
-            add(city, "Crime, population and rent data", "pass",
+            add(city, "Crime, population, and rent data", "pass",
                 f"{cx.get('crimeAreas', 0)} areas with a crime rate, {cx.get('rentAreas', 0)} with a rent estimate")
         before = (previous or {}).get("cities", {}).get(city, {}).get("rows")
         if before:
