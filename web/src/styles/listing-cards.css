@@ -50,6 +50,7 @@
 .g-lot { grid-area: lot; } .g-ask { grid-area: ask; } .g-home { grid-area: home; } .g-area { grid-area: area; } .g-est { grid-area: est; } .g-act { grid-area: act; }
 .lg-head { padding-top: 10px; padding-bottom: 8px; align-items: end; border-bottom: 1px solid var(--ink); font: 400 14px/1.2 var(--font-head); color: var(--muted); }
 .lg-empty { padding: 14px 16px; margin: 0; }
+.lg-note { margin: 0; padding: 10px 16px 0; }
 .lg-row { border-bottom: 1px solid var(--line); cursor: pointer; min-width: 0; }
 .lg-row:hover { background: color-mix(in srgb, var(--surface-2) 60%, var(--surface)); }
 .lg-row.on { background: linear-gradient(var(--flag), var(--flag)) left / 3px 100% no-repeat, color-mix(in srgb, var(--surface-2) 60%, var(--surface)); }

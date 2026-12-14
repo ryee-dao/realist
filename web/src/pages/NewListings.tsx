@@ -14,6 +14,7 @@ import { clearCount, clearCrops, hasClearInconsistency, ODD_CARD } from '../lib/
 import { InfoTip } from '../components/InfoTip'
 import { photoReason, Reason, summaryReason } from '../lib/reasons'
 import { headlineOf } from '../lib/headline'
+import { recordsCompared } from '../lib/recordLine'
 import { Lot, LotDrawing, useLots } from '../components/LotDrawing'
 import { LastSoldBadge } from '../components/LastSold'
 import { safeUrl } from '../lib/safeUrl'
@@ -192,7 +193,9 @@ export default function NewListings({ city }: { city: City }) {
   const tested = data.model != null          // a tested price model (Philadelphia); elsewhere area figures only
   // a place with no estimate for any home (San Francisco, Alameda County): no "No estimate" chip on every card
   const priced = tested || data.cards.some((c) => c.estimate)
-  const cardProps = { city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced }
+  // the city-record line on every row only where the city's homes are compared at all; else one note above the list
+  const compared = recordsCompared(data.cards)
+  const cardProps = { city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity: data.photoTagging, onOpen: openHome, priced, compared }
   // the goal is named once, in the area column's heading; the fifths' tips name it again
   const goalWords = goalFifths.label === 'Custom' ? 'your custom weights' : goalFifths.label.toLowerCase()
   const areaHead = tierOn ? `Area, match for ${goalWords}` : 'Area'
@@ -200,7 +203,7 @@ export default function NewListings({ city }: { city: City }) {
   // the active filters as removable chips: [key, label, clear]
   const areaName = (k: string) => areasDoc?.areas.find((a) => a.key === k)?.name ?? data.cards.find((c) => c.area?.key === k)?.area?.name ?? k.split('|')[0]
   const COND: Record<string, string> = { defects: 'Findings in photos', asis: 'As-is or needs work', renovated: 'Renovated or new', none: 'Photos not analysed' }
-  const EST: Record<string, string> = { in: 'Inside usual range', under: 'Below usual range', over: 'Above usual range' }
+  const EST: Record<string, string> = { in: 'Inside likely range', under: 'Below likely range', over: 'Above likely range' }
   const k$ = (v: string) => `$${Math.round(+v / 1000).toLocaleString('en-US')}k`
   const chips: [string, string, () => void][] = [
     ...(f.min || f.max ? [['price', f.min && f.max ? `${k$(f.min)}–${k$(f.max)}` : f.min ? `From ${k$(f.min)}` : `Up to ${k$(f.max)}`, () => set({ min: '', max: '' })] as [string, string, () => void]] : []),
@@ -253,7 +256,7 @@ export default function NewListings({ city }: { city: City }) {
             {data.photoTagging && <option value="defects">Findings in photos</option>}
             <option value="asis">As-is or needs work (per listing)</option><option value="renovated">Renovated or new (per listing)</option>
             {data.photoTagging && <option value="none">Photos not analysed</option>}</select></label>
-        {tested && <label className="lc-f"><span>Usual range</span>
+        {tested && <label className="lc-f"><span>Likely range</span>
           <select value={f.est} onChange={(e) => set({ est: e.target.value })}><option value="">Any</option>
             <option value="in">Inside</option><option value="under">Below</option>
             <option value="over">Above</option></select></label>}
@@ -279,6 +282,7 @@ export default function NewListings({ city }: { city: City }) {
         </div>
       </div>
       <div className="lc-list" ref={listRef}>
+        {!compared && <p className="muted lc-small lg-note">Listings here are not checked against city records.</p>}
         <div className="lg-head lg-grid" aria-hidden="true"><span className="g-lot">Lot</span><span className="g-ask">Asking</span>
           <span className="g-home">Home</span><span className="g-area">{areaHead}</span>
           <span className="g-est">{priced ? 'Asking against estimate' : 'Listed'}</span></div>
@@ -342,13 +346,13 @@ interface RowProps {
   onOpen: (id: string) => void
   c: Card; lot: Lot | undefined; on: boolean; onHover: (id: string | null) => void
   city: City; fifths: Map<string, Fifth>; rankN: number; fifthTip: (f: Fifth) => string; naTip: (key: string) => string | null; daysSince: (d: string | null) => number
-  hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean; priced: boolean
+  hiddenSet: Set<string>; toggleHide: (id: string) => void; photoCity: boolean; priced: boolean; compared: boolean
 }
 
 /** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
  *  its fifth, asking against the estimate, then "Summary" (opens in place) and "Hide". A click elsewhere on the row
  *  opens the detail panel. */
-function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced }: RowProps) {
+function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
   const [open, setOpen] = useState(false)
   const moreId = useId()
   const t = c.area ? fifths.get(c.area.key) : undefined
@@ -375,7 +379,7 @@ function LedgerRow({ c, lot, on, onHover, city, fifths, rankN, fifthTip, naTip, 
         <h2 className="lg-headline">{headlineOf(c)}</h2>
         <button className="lc-open" onClick={() => onOpen(c.id)}>{c.address ?? 'Address not given'}</button>
         <FactsLine c={c} />
-        <RecordLine c={c} />
+        {compared && <RecordLine c={c} />}
       </div>
       <div className="g-area">{c.area && <>
         <a href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`} title={`${city.areaNoun}: ${c.area.name}. Detailed view`}>{c.area.name}</a>

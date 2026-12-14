@@ -126,8 +126,8 @@ export function gapText(e: Estimate): string | null {
 /** What a screen reader hears for the chip: the estimate, how rough it is, and where the asking price sits. */
 export function estimateLabel(e: Estimate): string {
   const gap = gapText(e)
-  const where = e.position === 'in' ? 'Asking is inside the usual range.'
-    : gap ? `${gap}, ${e.position === 'over' ? 'above' : 'below'} the usual range.` : ''
+  const where = e.position === 'in' ? 'Asking is inside the likely range.'
+    : gap ? `${gap}, ${e.position === 'over' ? 'above' : 'below'} the likely range.` : ''
   return [`${e.rough ? 'Rough estimate' : 'Estimate'} ${usdCompact(e.value)}.`, where].filter(Boolean).join(' ')
 }
 
@@ -140,8 +140,8 @@ export function EstChip({ e, price, prefix = 'est. ' }: { e: Estimate; price: nu
   </span>
 }
 
-/** The photo-adjusted figure, quiet and secondary: "With photos: $245k · updated". */
-export const photoLine = (e: Estimate | undefined) => (e?.photo ? `With photos: ${usdCompact(e.photo.value)} · ${e.photo.condition}` : null)
+/** The photo-adjusted figure, quiet and secondary: "With photos: $245k, updated". */
+export const photoLine = (e: Estimate | undefined) => (e?.photo ? `With photos: ${usdCompact(e.photo.value)}, ${e.photo.condition}` : null)
 
 export const rangeLine = (e: Estimate) => (e.low && e.high ? `8 in 10 similar ${similar(e)} sold between ${usdCompact(e.low)} and ${usdCompact(e.high)}.` : null)
 const outside = (e: Estimate | undefined) => e?.position === 'under' || e?.position === 'over'
@@ -342,7 +342,7 @@ export function Breakdown({ c, e, max: most = 5, panel = false }: { c: Card; e: 
   const gap = gapText(e), used = basedOn(e)
   const list = panel ? checks(c) : []
   return <>
-    <p className="lc-pop-title">{usdCompact(e.value)}{e.low && e.high ? <span className="muted"> · {usdCompact(e.low)}–{usdCompact(e.high)}</span> : null}</p>
+    <p className="lc-pop-title">{usdCompact(e.value)}{e.low && e.high ? <span className="muted">, likely {usdCompact(e.low)} to {usdCompact(e.high)}</span> : null}</p>
     {condo && <CondoBasis e={e} />}
     {e.rough && <p className="lc-pop-note">Rough estimate: {e.roughReason}</p>}
     {used && <p className="lc-pop-note">{used}</p>}

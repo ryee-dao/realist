@@ -4,7 +4,7 @@ import { Card, monthYear } from './listingParts'
 
 // The "Last sold" line under the asking price, and the same facts in the panel's "This address" section.
 // Three cases, from the card (engine/last_sales.py card_fields):
-// - lastSale: the address's latest ordinary recorded sale: "Last sold $292,500 · Jun 2021" (nothing more to say);
+// - lastSale: the address's latest ordinary recorded sale: "Last sold $292,500, Jun 2021" (nothing more to say);
 // - lastTransfer: its latest recorded transfer is not an ordinary sale (a sheriff's sale...), named as the record names
 //   it; the ordinary sale before it, if any, in the tip and as a second panel line;
 // - lastSaleNone: why there is no last sale, a short muted badge with a one-sentence tip.
@@ -42,9 +42,9 @@ type Transfer = NonNullable<Card['lastTransfer']>
 export function transferText(t: Transfer, cityId = ''): Text & { label: string; value: string } {
   const county = cityId === 'chicago' || cityId === 'alameda' ? 'county' : 'city'
   const when = monthYear(t.date)
-  const before = t.before ? ` Before that: sold ${usd(t.before.price)} · ${monthYear(t.before.date)}.` : ''
-  const priced = `${t.price ? `${usd(t.price)} · ` : ''}${when}`
-  const out = (label: string, value: string, tip: string) => ({ label, value, text: `${label} ${value.replace(/^· /, '')}`.replace(`${label} ${when}`, `${label} · ${when}`), tip })
+  const before = t.before ? ` Before that: sold ${usd(t.before.price)}, ${monthYear(t.before.date)}.` : ''
+  const priced = `${t.price ? `${usd(t.price)}, ` : ''}${when}`
+  const out = (label: string, value: string, tip: string) => ({ label, value, text: `${label} ${value}`.replace(`${label} ${when}`, `${label}, ${when}`), tip })
   switch (t.kind) {
     case 'sheriff': return out("Sheriff's sale", priced, `The latest recorded transfer is a sheriff's deed.${before}`)
     case 'multi': return out('Multi-property sale', priced,
@@ -61,7 +61,7 @@ export function transferText(t: Transfer, cityId = ''): Text & { label: string; 
 
 /** The line under the asking price: a small caps label and its value, or null. A value with a tip is dotted-underlined. */
 export function LastSoldBadge({ c, cityId }: { c: Card; cityId: string }) {
-  if (c.lastSale) return <span className="lc-sold"><span className="lc-sold-k">Last sold</span><b className="lc-sold-v">{usd(c.lastSale.price)}</b> <span className="lc-sold-d">· {monthYear(c.lastSale.date)}</span></span>
+  if (c.lastSale) return <span className="lc-sold"><span className="lc-sold-k">Last sold</span><b className="lc-sold-v">{usd(c.lastSale.price)}</b>, <span className="lc-sold-d">{monthYear(c.lastSale.date)}</span></span>
   if (c.lastTransfer) {
     const t = transferText(c.lastTransfer, cityId)
     return <span className="lc-sold is-transfer"><span className="lc-sold-k">{t.label}</span>
@@ -75,13 +75,13 @@ export function LastSoldBadge({ c, cityId }: { c: Card; cityId: string }) {
 
 /** The panel's lines for "This address", or null. */
 export function LastSoldLines({ c, cityId }: { c: Card; cityId: string }) {
-  if (c.lastSale) return <p className="lc-small">Last sold <b>{usd(c.lastSale.price)}</b> · {monthYear(c.lastSale.date)}</p>
+  if (c.lastSale) return <p className="lc-small">Last sold <b>{usd(c.lastSale.price)}</b>, {monthYear(c.lastSale.date)}</p>
   if (c.lastTransfer) {
     const t = c.lastTransfer
     return <>
       <p className="lc-small">{transferText(t, cityId).text}</p>
       <p className="lc-small muted">{transferText({ ...t, before: undefined }, cityId).tip}</p>
-      {t.before && <p className="lc-small">Before that: sold <b>{usd(t.before.price)}</b> · {monthYear(t.before.date)}</p>}
+      {t.before && <p className="lc-small">Before that: sold <b>{usd(t.before.price)}</b>, {monthYear(t.before.date)}</p>}
     </>
   }
   const n = c.lastSaleNone ? noneText(c.lastSaleNone, cityId) : null

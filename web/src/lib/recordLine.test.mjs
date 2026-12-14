@@ -1,6 +1,6 @@
 // Run with: node src/lib/recordLine.test.mjs   (Node 22.18+ strips the TypeScript types in recordLine.ts)
 import assert from 'node:assert/strict'
-import { recordLine } from './recordLine.ts'
+import { recordLine, recordsCompared } from './recordLine.ts'
 
 const cmp = (listing, record, differ) => ({ facts: listing, estimate: { compare: { listing, record, differ } } })
 
@@ -25,5 +25,10 @@ assert.deepEqual(recordLine(cmp({ beds: 3, baths: 1, sqft: 1200 }, { beds: '3', 
 // a type difference adds the record's type
 assert.deepEqual(recordLine(cmp({ beds: 3, baths: 1, sqft: 1188, type: 'Condo' }, { beds: '3', baths: '1', sqft: 1188, type: 'Single Family' }, ['type'])).parts,
   [{ text: '3 bd', kind: 'same' }, { text: '1 ba', kind: 'same' }, { text: '1,188 sq ft', kind: 'same' }, { text: 'single family', kind: 'differ' }])
+
+// a city where no card carries a comparison says so once, above the list; one with any keeps the line on every row
+assert.equal(recordsCompared([{ facts: {} }, { facts: {}, estimate: { kind: 'model', value: 1 } }]), false)
+assert.equal(recordsCompared([]), false)
+assert.equal(recordsCompared([{ facts: {} }, cmp({ beds: 3 }, { beds: '3' }, [])]), true)
 
 console.log('recordLine tests passed')

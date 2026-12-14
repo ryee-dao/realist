@@ -171,7 +171,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 
 ### Page chrome
 - [x] Count badge with the number of homes after the filters, placed in the page heading row, aria label "N homes" (NewListings.tsx:198, 92)
-- [ ] Loading and empty text: "Loading listings…", "Listings could not be loaded.", "No listings for <city> yet." (NewListings.tsx:199)
+- [x] Loading and empty text: "Loading listings…", "Listings could not be loaded.", "No listings for <city> yet." (NewListings.tsx:199) Task 6: "Loading listings…" and "Listings could not be loaded." seen with the cards request held and blocked. "No listings for <city> yet." is unreachable today: index.json gives Norfolk hasListings true, so Norfolk shows "Listings could not be loaded." (data, not page code).
 - [x] "No homes match." when filters leave nothing (NewListings.tsx:288)
 - [ ] The city's own time zone decides "today" for listing ages (NewListings.tsx:95-96, lib/listingFilters.ts:34)
 
@@ -190,9 +190,9 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] Baths: Any, 1+ to 3+ (NewListings.tsx:251-252, 129)
 - [x] Area rank: Any, "S only", "A or better", "B or better", "C or better"; shown only where Find areas ranks (tiersShown) (NewListings.tsx:253-255, 130, lib/period.ts:31) Task 6: Now fifths: "Top fifth only", "Upper/Middle/Lower fifth or better"; hidden and not applied when fewer than FIFTH_MIN_POOL areas are ranked.
 - [x] Condition: Any; "Findings in photos" and "Photos not analysed" (only where photos are read); "As-is or needs work (per listing)"; "Renovated or new (per listing)" (NewListings.tsx:256-260, 131-134)
-- [x] Usual range: Any, Inside, Below, Above; only where a tested price model exists (NewListings.tsx:261-264, 135)
+- [x] Usual range: Any, Inside, Below, Above; only where a tested price model exists (NewListings.tsx:261-264, 135) Task 6: the label now reads "Likely range" (chips "Inside/Below/Above likely range"); values and behaviour unchanged.
 - [x] "+ <area noun>" add menu: searchable list of areas with the number of homes listed in each, sorted by name, Enter adds the first match, Escape and an outside press close, "No match" when empty (NewListings.tsx:265-267, 300-328)
-- [ ] "★ My watchlist (N)" toggle, shown when areas are starred or the toggle is on (NewListings.tsx:268-269, 115-119)
+- [x] "★ My watchlist (N)" toggle, shown when areas are starred or the toggle is on (NewListings.tsx:268-269, 115-119) Task 6: with one starred area, "★ My watchlist (1)" toggles `watch=1`, a "My watchlist" chip, Filters (1).
 - [ ] Any filter change returns to page 1 (NewListings.tsx:93)
 
 ### Area-rank goal (the goal line inside the controls)
@@ -208,7 +208,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] Pin style by days on market: under 30 days, 30 to 90, 90 plus (solid, light, hatched outline, not colour alone) (NewListings.tsx:56, ListingsMap.tsx:30)
 - [ ] Pins of the current page labelled first; other pages' pins faded and small; labels that would overlap shrink to dots; the active pin sits on top (NewListings.tsx:161, ListingsMap.tsx:39-58)
 - [x] Hover a pin highlights its card; hover a card highlights its pin; click a pin selects the card (moves to its page, scrolls it into view) and opens the panel (NewListings.tsx:169-176, 278, ListingsMap.tsx:94-96, 112) Task 6: Hovering a row marks its pin (now survey-flag pink); the row gets a pink edge.
-- [ ] Map fits all pins on first show and again when the area filter or watchlist toggle changes (NewListings.tsx:279, ListingsMap.tsx:38, 104-107)
+- [ ] Map fits all pins on first show and again when the area filter or watchlist toggle changes (NewListings.tsx:279, ListingsMap.tsx:38, 104-107) Task 6: map pin click verified (selects the row, opens the panel); fit not separately checked.
 - [ ] Map re-measures and re-fits when shown after being hidden (phone Map toggle) (ListingsMap.tsx:116-126)
 - [ ] A picked card pans its pin into view without changing zoom (ListingsMap.tsx:128-132)
 - [x] Legend "Pin style by days on market": "< 30 days", "30-90", "90+", "other pages" (NewListings.tsx:281-284)
@@ -218,7 +218,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] Pager: Prev, first, previous, current, next, last with "…" gaps, Next; scrolls to the list top on change; current page marked `aria-current` (NewListings.tsx:165-168, 330-340)
 - [x] Card click (outside links and buttons) opens the panel (NewListings.tsx:366) Task 6: Row click outside links, buttons and the opened summary opens the panel.
 - [x] Price "Asking $X" or "not given" (NewListings.tsx:370) Task 6: The column heading says Asking; on a narrow list the row shows "Asking $X".
-- [x] "Last sold" badge: last recorded sale price and month; or a non-sale transfer named as the record names it (sheriff's sale, multi-property sale, quit-claim, executor's deed, partial-interest deed, non-home parcel, non-market) with a popover; or why there is none (none on record, address not matched, unit not matched, co-op none since 2016, no public price, records unclear, not checked yet) with a popover; per-city wording for Philadelphia, New York City, Chicago, Alameda, Norfolk (components/LastSold.tsx:16-74, NewListings.tsx:371)
+- [x] "Last sold" badge: last recorded sale price and month; or a non-sale transfer named as the record names it (sheriff's sale, multi-property sale, quit-claim, executor's deed, partial-interest deed, non-home parcel, non-market) with a popover; or why there is none (none on record, address not matched, unit not matched, co-op none since 2016, no public price, records unclear, not checked yet) with a popover; per-city wording for Philadelphia, New York City, Chicago, Alameda, Norfolk (components/LastSold.tsx:16-74, NewListings.tsx:371) Task 6: price and date joined by a comma ("$205,000, Mar 2023"), also in the panel lines.
 - [x] "Last seen <date>" when the home has not been seen for over 14 days (NewListings.tsx:23, 353, 373)
 - [x] Address button opens the panel; "Address not given" fallback (NewListings.tsx:374)
 - [x] External arrow link to the publisher's listing, new tab, title "Open on <source>" (NewListings.tsx:375). Note for later tasks: the Global Constraints say the listings pages do not name source sites; this link and the "<source> ↗" links below name them today Task 6: Replaced: no arrow and no publisher name; the links read "Open listing" / "Second listing", in the opened summary, or in the row itself when the home has nothing to open.
@@ -231,7 +231,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] Chip tint strength has three steps by how far asking sits beyond the range edge: up to 10% of the estimate, 10 to 25%, over 25% (listingParts.tsx:105-114, 133)
 - [x] "No estimate" chip with the reason in a popover, only where the place has estimates (priced) (NewListings.tsx:203, 380, 431-433)
 - [x] Range bar: the usual range as a band, asking price as a marker, ends labelled, label "8 in 10 similar homes sold between X and Y" (NewListings.tsx:385, listingParts.tsx:169-191) Task 6: The marker now takes the asking-against-estimate colour (under, inside, over, more than 30% over), with "under/inside/over the likely range" and a dot beside the chip.
-- [ ] Condo basis line "City's assessed value, adjusted to recent condo sales" (NewListings.tsx:386)
+- [ ] Condo basis line "City's assessed value, adjusted to recent condo sales" (NewListings.tsx:386) Task 6: no card in any city's data has a condo estimate today (searched all five listing-cards.json); the line is kept in the opened summary, unexercised.
 - [x] "Listed N days ago / today / yesterday / N months ago", hover shows the date; "List date not given" (NewListings.tsx:382, lib/listingFilters.ts:38)
 - [x] "Listing summary" block: summary text (hover shows full text), or the reason there is none: No listing description, No summary: description too short, The AI reader found no facts..., Not summarised yet, No summary after 30 days, No summary: removed on request, each with its popover where one exists (NewListings.tsx:387-389, 405-408, lib/reasons.ts:11-36) Task 6: Now inside the "Summary" disclosure under the row (full text, no clamp); a home with no summary and nothing else to open has no Summary button and shows the reason in the panel Overview.
 - [x] "Photo findings" block (only where photos are read): count "N findings in photos" or "No findings in photos" with the method as hover title; purple mark where a photo shows an inconsistency; up to 5 crop thumbnails (clear findings only) linking to the listing, with "+N" for more; or the reason there are none: No photos to read, Too few photos to read, No photo findings after 30 days, Photos can't be read: site rules unclear, Photo analysis not run yet (NewListings.tsx:390-391, 410-426, lib/reasons.ts:23-42, lib/findings.ts) Task 6: Now inside the "Summary" disclosure.
@@ -243,7 +243,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 
 ### Detail panel (`components/ListingPanel.tsx`; `?home=<id>`)
 - [x] Opens as a slide-in panel (full-screen sheet on phones); `?home=<id>` in the hash; opening pushes a history entry so Back closes it; Close uses history.back when it pushed (NewListings.tsx:178-189, ListingPanel.tsx:99-100)
-- [ ] Back and Forward re-read the address and keep the scroll position (NewListings.tsx:190-195)
+- [x] Back and Forward re-read the address and keep the scroll position (NewListings.tsx:190-195) Task 6: Back closes the panel, Forward reopens it.
 - [x] An address with `?home=` opens the panel straight away (NewListings.tsx:196, 293)
 - [x] Close button "✕ Close", Escape (when no lightbox is open), click on the dim backdrop (ListingPanel.tsx:75-79, 99, 111)
 - [x] Focus moves to Close on open and returns to the opener on close (ListingPanel.tsx:66-71)
@@ -263,12 +263,12 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] Condition chip hover title: "From the listing photos", or "From a few of the listing photos" when thin (listingParts.tsx:83)
 - [x] Findings grouped by room (Exterior, Yard, Utility room, Bedroom 1, Unknown bedroom, Kitchen...), rooms with most findings first, numbered rooms in order, Unknown room last; each line "Label, item" with crops (ListingPanel.tsx:199-237, 255-266)
 - [x] Crop images with marks (box or point); click enlarges (ListingPanel.tsx:258-264)
-- [ ] "Photo inconsistencies (N)" group with purple mark and a pair of crops "Photo A" / "Photo B" per item (ListingPanel.tsx:267-278)
+- [x] "Photo inconsistencies (N)" group with purple mark and a pair of crops "Photo A" / "Photo B" per item (ListingPanel.tsx:267-278) Task 6: 711 Kenmore Rd (Philadelphia): "Photo inconsistencies (1)" with its crop pair.
 - [x] "Show low confidence (N)" / "Hide low confidence" toggle; low-confidence lines carry a "!" mark with a tip (ListingPanel.tsx:62, 279-280)
 - [x] "Crops of <credit> photos (tap to enlarge)" and a link "all photos on <credit> ↗" (ListingPanel.tsx:281). Note: this is the publishers' photo link the Global Constraints rule out for new work; record it here so its removal is deliberate Task 6: Now "Crops from the listing's photos (tap to enlarge), Open listing": no publisher named.
 - [x] Listing's own photo label ("Listing label: ...") and "Not shown in photos: ..." line (ListingPanel.tsx:282-283)
 - [x] Lightbox: enlarged crop sized to the screen, caption with evidence text, "N of M", credit and listing link, "Hide marks / Show marks" toggle, previous and next buttons, ArrowLeft/ArrowRight keys, swipe left or right, Escape and backdrop click and X close, focus on close (ListingPanel.tsx:360-397) Task 6: Caption now ", N of M, a crop of a listing photo, enlarged. Open listing".
-- [ ] Lightbox caption carries the "!" low-confidence mark for a low-confidence finding (ListingPanel.tsx:388)
+- [x] Lightbox caption carries the "!" low-confidence mark for a low-confidence finding (ListingPanel.tsx:388) Task 6: 743 S Mildred St, after "Show low confidence (1)".
 
 #### Price tab
 - [x] "Estimate" section with the full breakdown, range bar, "8 in 10 similar homes sold between...", and the "Worth checking" list (photo findings, not shown in photos, listing label, minus tags) for homes asking outside the usual range (ListingPanel.tsx:287-295, listingParts.tsx:151-165, 193-198)

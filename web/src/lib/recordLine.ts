@@ -29,3 +29,7 @@ export function recordLine(c: Pick<Card, 'facts' | 'estimate'>): RecordLine {
   const sameSize = !r.sqft || !l.sqft || Number(r.sqft) === Number(l.sqft)
   return parts.every((p) => p.kind === 'same') && sameSize ? { state: 'match' } : { state: 'list', parts }
 }
+
+/** Whether the city's listings are compared with a city record at all (Philadelphia today). Where none is, the page
+ *  says so once above the list instead of "Not checked" on every row. */
+export const recordsCompared = (cards: Pick<Card, 'estimate'>[]): boolean => cards.some((c) => c.estimate?.compare)

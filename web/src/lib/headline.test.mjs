@@ -5,7 +5,12 @@ import { headlineOf, plainHeadline } from './headline.ts'
 // the plain headline: beds, else floor area, then the home type (homeType wins over type); "Home for sale" last
 assert.equal(plainHeadline({ facts: { beds: 3, homeType: 'Row house', sqft: 1368 } }), '3-bed row house')
 assert.equal(plainHeadline({ facts: { beds: 3 } }), '3-bed home')
-assert.equal(plainHeadline({ facts: { sqft: 1368, type: 'Single family' } }), '1,368 sq ft single family')
+assert.equal(plainHeadline({ facts: { sqft: 1368, type: 'Single family' } }), '1,368 sq ft single-family home')
+// a type that is an adjective takes "home", so the headline is not a fragment; noun types stay as they are
+assert.equal(plainHeadline({ facts: { beds: 3, homeType: 'Single family' } }), '3-bed single-family home')
+assert.equal(plainHeadline({ facts: { beds: 8, homeType: 'Multi-family' } }), '8-bed multi-family home')
+assert.equal(plainHeadline({ facts: { homeType: 'Single family' } }), 'Single-family home')
+assert.equal(plainHeadline({ facts: { beds: 2, homeType: 'Co-op' } }), '2-bed co-op')
 assert.equal(plainHeadline({ facts: { sqft: 1368 } }), '1,368 sq ft home')
 assert.equal(plainHeadline({ facts: { homeType: 'Condo' } }), 'Condo')
 assert.equal(plainHeadline({ facts: {} }), 'Home for sale')
