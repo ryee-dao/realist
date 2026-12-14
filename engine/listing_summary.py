@@ -1225,10 +1225,13 @@ _HEADLINE_ARTICLES = {"a", "an", "the"}
 _HEADLINE_JOINS = {"and", "with", "also", "plus"}     # join two facts' phrases; never inside a phrase
 _NEGATIONS = {"not", "no", "never", "non", "without", "except", "isn't", "aren't", "wasn't", "weren't", "doesn't",
               "don't"}
-# Words that limit or hedge a fact: a phrase taken from a fact with one of these (or a negation) left off says more
-# than the fact ("Two units" from "Zoned for two units", "Finished basement" from "Partially finished basement").
-_LIMITS = {"up", "to", "about", "partly", "partially", "only", "some", "zoned", "allowed", "approved", "possible",
-           "potential", "could", "can", "may", "plans", "proposed", "pending"}
+# Words that limit, hedge or date a fact: a phrase taken from a fact with one of these (or a negation) left off says
+# more than the fact ("Two units" from "Zoned for two units", "Finished basement" from "Partially finished basement",
+# "Three units" from "Formerly three units"). "Up to" counts by its "up"; a plain "to" ("Fire damage to kitchen") not.
+_LIMITS = {"up", "about", "partly", "partially", "only", "some", "zoned", "allowed", "approved", "possible",
+           "potential", "could", "can", "plans", "proposed", "pending", "formerly", "former", "previously", "once", "if",
+           "unless", "converted", "convert", "conversion", "option", "room", "space", "permitted", "eligible", "illegal",
+           "would", "might"}
 
 
 def _headline_tokens(text):

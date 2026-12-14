@@ -461,6 +461,29 @@ class HeadlineChecks(unittest.TestCase):
         self.assertRejected("Finished basement, garage", facts=fact_list("Partially finished basement", "Garage"),
                             why="a fact trimmed")
 
+    def test_formerly_left_off_is_rejected(self):
+        self.assertRejected("Three units", facts=fact_list("Formerly three units"), why="a fact trimmed")
+
+    def test_permitted_left_off_is_rejected(self):
+        self.assertRejected("Three units", facts=fact_list("Permitted for three units"), why="a fact trimmed")
+
+    def test_a_condition_left_off_is_rejected(self):
+        self.assertRejected("Three units", facts=fact_list("Three units if converted"), why="a fact trimmed")
+
+    def test_room_for_left_off_is_rejected(self):
+        self.assertRejected("Garage, two units", facts=fact_list("Room for a garage", "Two units"), why="a fact trimmed")
+
+    def test_an_illegal_unit_left_off_is_rejected(self):
+        self.assertRejected("Two units", facts=fact_list("Two units, one illegal"), why="a fact trimmed")
+
+    def test_an_option_left_off_is_rejected(self):
+        self.assertRejected("Second unit, garage", facts=fact_list("Option to add second unit", "Garage"),
+                            why="a fact trimmed")
+
+    def test_a_plain_to_left_off_passes(self):
+        facts = [{"text": "Fire damage to kitchen", "kind": "issue"}, {"text": "Sold as-is", "kind": "terms"}]
+        self.assertEqual(self.check("Fire damage, sold as-is", facts=facts)[1], None)
+
     def test_a_negation_left_off_after_is_rejected(self):
         self.assertRejected("Three units, garage", facts=fact_list("Three units", "Garage not included"),
                             why="a fact negated")
