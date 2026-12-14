@@ -1154,7 +1154,7 @@ def rewrite(group, asker, log=print):
 # writes a short phrase naming what kind of deal the home is ("Three units, sold as-is"), the lead of a listing row
 # that shows no photo. Code checks it (``check_headline_detail``); one that fails is dropped and the site shows its
 # plain headline built from fields.
-HEADLINE_VERSION = "fact-headline-v1"
+HEADLINE_VERSION = "fact-headline-v2"   # v2: deal-first lead, stress-test rule changes (task 11)
 HEADLINE_WORDS, HEADLINE_CHARS = 6, 48
 HEADLINE_MAX = 100               # listings a run, all places together (about 5 calls; the job runs about hourly)
 HEADLINE_DAYS = 30               # listing_cards.DESCRIPTION_DAYS: an older listing's headline could never be shown
@@ -1165,14 +1165,40 @@ HEADLINE_PASS = False
 # or a lease, which the safety net's "occupied" leaves ambiguous: owner-occupied stays neutral). A home whose facts
 # or safety net hold one gets a headline that says one, so a problem home never reads clean. Neutral terms
 # (renovation, corner, zoning, meters, rents, historic ...) are left out.
+# Where a description pattern over-matches a fact (the stress test, task 11), the headline has its own: no "fire-rated"
+# or "post-fire" district, no "virtually staged" photo note, no utility split, leased parking, solar or office, and the
+# condition wordings the description patterns miss ("needs substantial renovation", "taken down to studs").
 HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
     "as_is", "cash_only", "financing_limited", "no_repairs_or_inspections", "estate_sale", "distressed_sale",
-    "disclosed_damage", "tenant_occupied", "fire_water", "structural", "gut_shell", "lien", "violation", "condemned",
-    "no_access", "unpermitted", "court", "repairs_needed", "unrenovated")},
-    "occupancy": re.compile(r"\btenan(?:t|ts|cy|cies)\b|\bsquatters?\b|\bleas(?:e|es|ed|ing)\b|\bcurrently (?:rented|occupied)\b|"
+    "disclosed_damage", "tenant_occupied", "structural", "lien", "violation", "condemned", "no_access", "unpermitted",
+    "court")},
+    "fire_water": re.compile(r"(?<!post-)(?<!post )\bfire\b(?![- ]?(?:place|pit|station|alarm|sprinkler|escape|wood|rated|"
+                             r"resistant|proof|retardant|code|district|department|hydrant|wall|door|suppression)\b)|"
+                             r"\bsmoke\b(?!\s*(?:detector|alarm)s?)|\bflood(?:ed|ing)?\b(?! with (?:natural |sun)?light)|"
+                             r"\bwater (?:intrusion|infiltration|issues?|damage)\b|\bleak(?:s|ing|ed)?\b|\bmou?ld\b", re.I),
+    "gut_shell": re.compile(MUST_TERMS["gut_shell"].pattern + r"|\b(?:taken|stripped|gutted) (?:down |back )?to (?:the )?studs\b",
+                            re.I),
+    "repairs_needed": re.compile(MUST_TERMS["repairs_needed"].pattern + r"|\bneeds? (?:\w+ ){1,2}(?:renovation|rehab\w*|"
+                                 r"repairs?|work|updating|remodel\w*)\b", re.I),
+    "unrenovated": re.compile(r"\bunrenovated\b|\boriginal condition\b|\bneeds? updating\b|\bestate condition\b|\bdated\b",
+                              re.I),
+    "occupancy": re.compile(r"\btenan(?:t|ts|cy|cies)\b(?!\s+(?:pays?|paying|responsible for|cover)\s+(?:(?:all|own|their|for|"
+                            r"the|separate)\s+)*(?:gas|electric\w*|heat\w*|water|utilit\w+|cooking|hot|sewer|trash|cable|"
+                            r"internet|oil)\b)|\bsquatters?\b|"
+                            r"(?<!solar )(?<!panels are )(?<!panel is )\bleas(?:e|es|ed|ing)\b(?!\s+(?:parking|solar|office|"
+                            r"options?|panels?|equipment|purchase|to own)\b)|\bcurrently (?:rented|occupied)\b|"
                             r"\bmonth[- ]to[- ]month\b|\boccupied by (?!(?:the )?(?:owners?|sellers?)\b)|"
                             r"(?<!owner )(?<!owner-)(?<!seller )(?<!seller-)\boccupied\b(?! by (?:the )?(?:owners?|sellers?)\b)",
                             re.I)}
+# A structural fact that reports the work done ("Structural beam newly installed") is an update, not a problem.
+_DONE_WORK = re.compile(r"\b(?:new|newly|installed|replaced|repaired|reinforced|done|completed|upgraded|fixed|rebuilt|"
+                        r"retrofitted)\b", re.I)
+# Facts that are not about the deal: photo notes, showing instructions, comparisons with the site's own fields. They
+# are never headline material and never a must term.
+_NOT_DEAL = re.compile(r"\bphotos?\b|\bvirtual(?:ly)? (?:staged|renovated|remodel\w*)\b|\brenderings?\b|"
+                       r"\bdisturb\w*|\bshowings?\b|\bappointments?\b|\bversus\b|\bvs\b|\bshown\b", re.I)
+# Safety-net names whose description patterns over-match (above): they count only when a fact states them.
+_FACT_ONLY = frozenset({"fire_water", "structural", "unrenovated", "gut_shell", "repairs_needed"})
 HEADLINE_MUST = tuple(HEADLINE_TERMS)
 # Which term a headline must say, most serious first: a condition term (damage, needs work, no access, violations)
 # is said by a condition term only, never by a sale term or occupancy ("Sold as-is" does not tell a buyer about fire
@@ -1196,12 +1222,12 @@ The message is JSON: {"listings": [{"id", "home", "facts", "must"?, "problem"?}]
 
 For every listing return {"id": its id copied exactly, "headline": "..."}.
 
-Write one phrase of at most 6 words naming what kind of deal the home is: a problem or a sale term first (damage, needs work, as-is, cash only, estate, auction, short sale, tenants, no access), then what was redone, then units, parking and other features. Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
+Write one phrase of at most 6 words naming what kind of deal the home is. Lead with the fact that most changes what a buyer pays or gets: its condition (damage, needs work, gutted), then sale terms (as-is, cash only, estate, auction, short sale), then occupancy (tenants, vacant), then units and costs (fees, assessments, rents), then what was redone, then parking and other features. When any of those exists, never lead with an appliance or amenity. Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
 
 Rules:
 - Copy each fact's words together and in their order, shortened only by leaving words off its start or end. Join two facts with a comma, "and" or "with". Never move a word or a number from one fact to another, and never mix two facts' words into one phrase.
 - You may add the home word. Add no other word: no adjective, adverb, synonym, reason or time word of your own.
-- Never drop a "not", "no" or "never" a fact has, never drop or add a limit (up to, about, partly, only, all, new), and never strengthen or soften a fact.
+- Never drop a "not", "no" or "never" a fact has, never drop or add a limit (up to, about, partly, only, all, new) or who pays (paid by seller), and never strengthen or soften a fact.
 - Neutral: no verdict, advice, opinion or selling words, nothing about the area or about people, never a street, neighbourhood or city name.
 - If no headline can be written from the facts this way, return the headline \"\"."""
 
@@ -1229,10 +1255,12 @@ _NEGATIONS = {"not", "no", "never", "non", "without", "except", "isn't", "aren't
 # more than the fact ("Two units" from "Zoned for two units", "Finished basement" from "Partially finished basement",
 # "Three units" from "Formerly three units"). "Up to" counts by its "up"; a plain "to" ("Fire damage to kitchen") not.
 # "Room" and "space" count only before "for" ("Room for a garage", not "rec room" or "parking space").
-_LIMITS = {"up", "about", "partly", "partially", "only", "some", "zoned", "allowed", "approved", "possible",
+# Who pays is kept with its cost ("Assessment ends 2027, paid by seller"). A limit the headline itself keeps
+# elsewhere ("Sound inserts, about $8K") is not left off.
+_LIMITS = {"up", "about", "partly", "partially", "only", "some", "zoned", "allowed", "allows", "approved", "possible",
            "potential", "could", "can", "plans", "proposed", "pending", "formerly", "former", "previously", "once", "if",
            "unless", "converted", "convert", "conversion", "option", "room", "space", "permitted", "eligible", "illegal",
-           "would", "might"}
+           "would", "might", "paid", "pays", "seller", "sellers", "buyer", "buyers", "credit"}
 
 
 def _headline_tokens(text):
@@ -1244,7 +1272,7 @@ def _headline_runs(s, home):
     words (which a headline may add)."""
     home_words = set(_norm(home_word(home)).split()) | set(_norm(str((home or {}).get("type") or "")).split())
     runs = []
-    for part in re.split(r"[,;:]", s):
+    for part in re.split(r"(?<!\d),|,(?!\d{3})|[;:]", s):
         cur = []
         for t in _headline_tokens(part):
             if t in _HEADLINE_JOINS or t in home_words:
@@ -1265,6 +1293,7 @@ def _unsupported_runs(s, used, home):
     leaves off, before or after, hold no negation (_NEGATIONS: the fact turned around) and no limit (_LIMITS: the
     fact made stronger). One clean place in a fact is enough."""
     facts = [_headline_tokens(f["text"]) for f in used]
+    kept = set(_headline_tokens(s))
     added, negated, limited = [], [], []
     for run in _headline_runs(s, home):
         roots, phrase = [_root(t) for t in run], " ".join(run)
@@ -1279,16 +1308,33 @@ def _unsupported_runs(s, used, home):
                       for k in range(len(toks) - len(run) + 1) if froots[k:k + len(run)] == roots]
         if not found:
             added.append(phrase)
-        elif all(left & (_NEGATIONS | _LIMITS) for left in found):
-            (negated if any(left & _NEGATIONS for left in found) else limited).append(phrase)
+        elif all((left - kept) & (_NEGATIONS | _LIMITS) for left in found):
+            (negated if any((left - kept) & _NEGATIONS for left in found) else limited).append(phrase)
     return added, negated, limited
 
 
+def _states(name, text):
+    """True when ``text`` (a fact, or a headline) states the HEADLINE_TERMS term ``name``; a structural term only
+    when the text does not report the work done."""
+    text = str(text or "")
+    if name == "structural" and _DONE_WORK.search(text):
+        return False
+    return bool(HEADLINE_TERMS[name].search(text) or HEADLINE_TERMS[name].search(_norm(text)))
+
+
+def _headline_facts(facts, home=None):
+    """The facts a headline may use: ``rewrite_facts`` without the ones not about the deal (_NOT_DEAL)."""
+    deal = [f for f in facts or [] if isinstance(f, dict) and not _NOT_DEAL.search(str(f.get("text") or ""))]
+    return rewrite_facts(deal, home)
+
+
 def headline_must(facts, covered=()):
-    """The HEADLINE_MUST terms of a listing: those the safety net found covered, or that a fact states."""
-    text = " ".join(str(f.get("text") or "") for f in facts or [] if isinstance(f, dict))
-    return tuple(n for n in HEADLINE_MUST if n in set(covered or ()) or HEADLINE_TERMS[n].search(text)
-                 or HEADLINE_TERMS[n].search(_norm(text)))
+    """The HEADLINE_MUST terms of a listing: those a fact about the deal states, and those the safety net found
+    covered (but for _FACT_ONLY names, whose description patterns over-match)."""
+    texts = [str(f.get("text") or "") for f in facts or []
+             if isinstance(f, dict) and not _NOT_DEAL.search(str(f.get("text") or ""))]
+    covered = set(covered or ()) - _FACT_ONLY
+    return tuple(n for n in HEADLINE_MUST if n in covered or any(_states(n, t) for t in texts))
 
 
 def _required(must):
@@ -1307,7 +1353,7 @@ def check_headline_detail(headline, facts, home, must=()):
     (or is the home word or the home's own type), leaving off none of the fact's negations or limits
     (``_unsupported_runs``). No bare "no repairs". When ``must`` names terms, it says one of the most serious
     (``_required``: a condition term for a home with one)."""
-    used = rewrite_facts(facts, home)
+    used = _headline_facts(facts, home)
     s = re.sub(r"\s+", " ", str(headline or "")).strip()
     if not s or not used:
         return None, "empty", []
@@ -1340,7 +1386,8 @@ def check_headline_detail(headline, facts, home, must=()):
     if re.search(r"(?<!make )\bno repairs?\b", _norm(s)):
         return None, "reads as clean", ["no repairs"]
     required = _required(must)
-    if required and not any(_HEADLINE_SAYS[n].search(s) or _HEADLINE_SAYS[n].search(_norm(s)) for n in required):
+    if required and not any((_HEADLINE_SAYS[n].search(s) or _HEADLINE_SAYS[n].search(_norm(s)))
+                            and not (n == "structural" and _DONE_WORK.search(s)) for n in required):
         return None, "must-not-miss term absent", []
     return s, None, []
 
@@ -1355,15 +1402,14 @@ def headline_problem(why, words):
 
 def _must_facts(facts, home, must):
     """The facts sent that state one of the ``must`` terms (the words the headline must say)."""
-    return [f["text"] for f in rewrite_facts(facts, home) if any(
-        HEADLINE_TERMS[n].search(f["text"]) or HEADLINE_TERMS[n].search(_norm(f["text"])) for n in must)]
+    return [f["text"] for f in _headline_facts(facts, home) if any(_states(n, f["text"]) for n in must)]
 
 
 def _sayable(facts, home, must):
     """True when every ``must`` term is stated by a fact the call is sent (not past the REWRITE_FACTS cap, not left
     out for naming a place): otherwise no headline could pass, and the listing is not asked."""
-    sent = [f["text"] for f in rewrite_facts(facts, home)]
-    return all(any(HEADLINE_TERMS[n].search(t) or HEADLINE_TERMS[n].search(_norm(t)) for t in sent) for n in must)
+    sent = [f["text"] for f in _headline_facts(facts, home)]
+    return all(any(_states(n, t) for t in sent) for n in must)
 
 
 def headline_message(group, labels, problems=None):
@@ -1371,7 +1417,7 @@ def headline_message(group, labels, problems=None):
     and the facts it must name. ``group`` is [(home, facts, must)]."""
     rows = []
     for label, (home, facts, must) in zip(labels, group):
-        row = {"id": label, "home": home_word(home), "facts": [f["text"] for f in rewrite_facts(facts, home)]}
+        row = {"id": label, "home": home_word(home), "facts": [f["text"] for f in _headline_facts(facts, home)]}
         words = _must_facts(facts, home, must)
         if words:
             row["must"] = words

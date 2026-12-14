@@ -520,6 +520,97 @@ class HeadlineChecks(unittest.TestCase):
         self.assertEqual(self.check("Fire damage, sold as-is", facts=facts)[1], None)
 
 
+class HeadlineStressRows(unittest.TestCase):
+    """The stress test's misleading rows (task-11 report, M1-M16) and its false must terms, one scenario per test."""
+    CONDO = {"_city": "nyc", "_places": [], "type": "Condo"}
+    HOUSE = {"_city": "chicago", "_places": [], "type": "Single Family"}
+
+    def check(self, h, facts, home=None):
+        return ls.check_headline_detail(h, facts, home or self.HOUSE, ls.headline_must(facts))
+
+    def test_m1_a_comparison_with_the_sites_own_fields_is_not_headline_material(self):
+        self.assertIsNone(self.check("Three bedrooms, versus two shown", fact_list("Three bedrooms, versus two shown"))[0])
+
+    def test_m2_a_photo_note_is_not_a_must_term(self):
+        self.assertEqual(ls.headline_must(fact_list("Some photos virtually renovated")), ())
+
+    def test_m2_a_photo_note_is_not_headline_material(self):
+        facts = [{"text": "Some photos virtually renovated", "kind": "issue"},
+                 {"text": "Special assessment $351.11/mo to June 2027", "kind": "terms"}]
+        self.assertIsNone(self.check("Some photos virtually renovated", facts, self.CONDO)[0])
+
+    def test_m3_m4_virtually_staged_is_not_a_must_term(self):
+        for text in ("Photos may be virtually staged", "Some photos may be virtually staged"):
+            self.assertEqual(ls.headline_must(fact_list(text)), (), text)
+
+    def test_m5_an_allowance_cannot_be_trimmed(self):
+        facts = fact_list("Dishwasher not installed; building allows adding one")
+        self.assertIsNone(self.check("Co-op, dishwasher not installed", facts, dict(self.CONDO, type="Co-op"))[0])
+
+    def test_m6_who_pays_cannot_be_trimmed(self):
+        facts = fact_list("Building assessment ends December 2027, paid by seller")
+        self.assertEqual(self.check("Condo, building assessment ends December 2027", facts, self.CONDO)[1],
+                         "a fact trimmed")
+
+    def test_m7_needs_substantial_renovation_is_a_condition(self):
+        self.assertIn("repairs_needed", ls.headline_must(fact_list("Needs substantial renovation and improvement")))
+
+    def test_m7_a_completed_structural_repair_is_not_a_must_term(self):
+        self.assertNotIn("structural", ls.headline_must(fact_list("Structural beam newly installed; brick repointing done")))
+
+    def test_m7_the_update_cannot_lead_on_a_home_that_needs_renovation(self):
+        facts = [{"text": "Needs substantial renovation and improvement", "kind": "issue"},
+                 {"text": "Structural beam newly installed", "kind": "update"}]
+        self.assertEqual(self.check("Structural beam newly installed", facts)[1], "must-not-miss term absent")
+
+    def test_m9_a_thousands_comma_does_not_split_a_phrase(self):
+        facts = fact_list("Deeded parking space costs extra $30,000")
+        self.assertEqual(self.check("Parking space costs extra $30,000", facts, self.CONDO)[1], None)
+
+    def test_m11_post_fire_district_is_not_fire(self):
+        self.assertNotIn("fire_water", ls.headline_must(fact_list("Located in a post-fire historic district")))
+
+    def test_m12_tenants_paying_utilities_is_not_occupancy(self):
+        self.assertNotIn("occupancy", ls.headline_must(fact_list("Tenants pay gas, electricity and heat")))
+
+    def test_m14_fire_rated_is_not_fire(self):
+        self.assertNotIn("fire_water", ls.headline_must(fact_list("Fire-rated facade")))
+
+    def test_m15_a_showing_instruction_is_not_headline_material(self):
+        facts = fact_list("Tenants must not be disturbed", "Five units")
+        self.assertIsNone(self.check("Tenants must not be disturbed", facts)[0])
+
+    def test_m15_a_showing_instruction_is_not_a_must_term(self):
+        self.assertEqual(ls.headline_must(fact_list("Tenants must not be disturbed")), ())
+
+    def test_m16_taken_down_to_studs_is_gutted(self):
+        self.assertIn("gut_shell", ls.headline_must(fact_list("Standalone house taken down to studs")))
+
+    def test_m16_vacancy_cannot_lead_on_a_gutted_house(self):
+        facts = [{"text": "Standalone house taken down to studs", "kind": "issue"},
+                 {"text": "Four of seven units delivered vacant", "kind": "terms"}]
+        self.assertEqual(self.check("Four of seven units delivered vacant", facts)[1], "must-not-miss term absent")
+
+    def test_leased_parking_solar_office_and_option_are_not_occupancy(self):
+        for text in ("Leased parking", "Solar panels are leased", "Leased solar panels", "Leasing office on site",
+                     "Lease option available"):
+            self.assertNotIn("occupancy", ls.headline_must(fact_list(text)), text)
+
+    def test_tenants_paying_rent_is_still_occupancy(self):
+        self.assertIn("occupancy", ls.headline_must(fact_list("Tenants pay $1,200")))
+
+    def test_real_fire_damage_is_still_fire(self):
+        self.assertIn("fire_water", ls.headline_must(fact_list("Fire damage in kitchen")))
+
+    def test_about_kept_in_the_headline_is_not_trimmed(self):
+        facts = fact_list("Sound inserts added, about $8K")
+        self.assertEqual(self.check("Sound inserts, about $8K", facts)[1], None)
+
+    def test_the_prompt_says_to_lead_with_what_changes_the_deal(self):
+        self.assertIn("never lead with an appliance or amenity", ls.HEADLINE_INSTRUCTIONS)
+        self.assertNotEqual(ls.HEADLINE_VERSION, "fact-headline-v1")
+
+
 class HeadlineMust(unittest.TestCase):
     def test_must_names_problems_and_sale_terms_only(self):
         for name in ("as_is", "cash_only", "estate_sale", "distressed_sale", "tenant_occupied", "fire_water",
