@@ -332,12 +332,12 @@ function AreaAdd({ noun, options, chosen, onAdd }: { noun: string; options: { ke
 function Pager({ page, pages, go }: { page: number; pages: number; go: (p: number) => void }) {
   const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b)
   return <nav className="lc-pager" aria-label="Pages">
-    <button className="ghost small" disabled={page <= 1} onClick={() => go(page - 1)}>‹ Prev</button>
+    <button className="ghost small" disabled={page <= 1} onClick={() => go(page - 1)}>Previous</button>
     {nums.map((n, i) => <span key={n} className="lc-pager-n">
       {i > 0 && n - nums[i - 1] > 1 && <span className="muted">…</span>}
       <button className={`ghost small ${n === page ? 'on' : ''}`} aria-current={n === page ? 'page' : undefined} onClick={() => go(n)}>{n}</button>
     </span>)}
-    <button className="ghost small" disabled={page >= pages} onClick={() => go(page + 1)}>Next ›</button>
+    <button className="ghost small" disabled={page >= pages} onClick={() => go(page + 1)}>Next</button>
   </nav>
 }
 

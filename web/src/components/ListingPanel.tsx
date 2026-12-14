@@ -346,7 +346,7 @@ function AreaTab({ c, area, areas, city, fifth, n, fifthTip, naTip, cityGrowth }
       {!fifth && naTip && <InfoTip tip={naTip} label="Rank not available"><span className="fifths-na">N/A</span></InfoTip>}
       <b>{c.area.name}</b>
       {zipsBeside(c.area.name, area.zips).length > 0 && <span className="muted lp-zip">ZIP {zipsBeside(c.area.name, area.zips).join(', ')}</span>}
-      <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed View ›</a>
+      <a className="lc-small" href={`#/${city.id}/areas?area=${encodeURIComponent(c.area.key)}`}>Detailed view</a>
     </div>
     <div className="a-rows">{rows.map((r, i) => <div key={i} className="a-row" title={r.title}>
       <span className="a-label">{r.label}</span>
