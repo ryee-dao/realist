@@ -346,46 +346,6 @@ class NoiseCalibrationTests(unittest.TestCase):
         self.assertIsNone(g.noise_ratio({}))
 
 
-GRADES_SNIPPET = """
-export const CHEAP_SHARE = 20
-export const TIER_IDS: Graded[] = ['change5y', 'sales12', 'yield']
-    if (ps.length * 2 < TIER_IDS.length) return
-"""
-
-
-class TierParts(unittest.TestCase):
-    def test_parse_rule(self):
-        self.assertEqual(g.parse_tier_rule(GRADES_SNIPPET), (["change5y", "sales12", "yield"], 2, 20.0))
-        with self.assertRaises(g.Missing):
-            g.parse_tier_rule("export const TIER_IDS: Graded[] = ['sales12']")
-
-    def test_real_grades_ts_still_parses(self):
-        ids, k, cheap = g.parse_tier_rule(g.GRADES_TS.read_text())
-        self.assertIn("sales12", ids)
-        self.assertGreater(k, 0)
-
-    def test_cheap_yield_is_no_part(self):
-        self.assertIsNone(g.tier_part({"yield": 9.0, "under50kShare": 25}, "yield", 20))
-        self.assertEqual(g.tier_part({"yield": 9.0, "under50kShare": 20}, "yield", 20), 9.0)
-
-    def test_current_rule_passes(self):
-        areas = [area("Two", change5y=None, sales12=50, **{"yield": 7.0}), area("One", change5y=None, sales12=50, **{"yield": None})]
-        notes = []
-        self.assertEqual(g.check_tier_parts(areas, ["change5y", "sales12", "yield"], 2, 20, notes=notes), [])
-        self.assertIn("1 of 2 areas tiered", notes[0])
-
-    def test_loosened_rule_fails(self):
-        # a rule tiering with one part of three (ps.length * 3 < 3) would tier "One"
-        areas = [area("One", change5y=None, sales12=50, **{"yield": 8.0, "under50kShare": 40})]
-        fails = g.check_tier_parts(areas, ["change5y", "sales12", "yield"], 3, 20)
-        self.assertEqual(len(fails), 1)
-        self.assertIn("1 part", fails[0])
-
-    def test_unknown_part(self):
-        with self.assertRaises(g.Missing):
-            g.check_tier_parts([area("A")], ["schools"], 2, 20)
-
-
 class Incidents(unittest.TestCase):
     def test_a_city_marking_no_area_shows_none_up_or_down(self):
         flat = [area("A", crimeTrend="flat", crimeYoY=None, crimeChange=154.5), area("B", crimeTrend=None, crimeYoY=None)]

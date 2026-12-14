@@ -35,10 +35,13 @@ Checks
      ones is plausible, and each clear one's unseen-homes range excludes zero on the side of its shown size; the
      blind-test counts (fitted / tested homes) present.
   4  Areas (every city in index.json): a 5-year change is shown exactly when both 12-month windows have at least
-     engine GROWTH5_MIN_SALES sales (both recounted from the store); no area tiered with fewer than two of the tier's
-     parts present (the counting rule is read from web/src/lib/grades.ts); every shown change lies inside its range
+     engine GROWTH5_MIN_SALES sales (both recounted from the store); every shown change lies inside its range
      with a weight from 0 to 1; the ranges, weights and cityGrowth.spread5 rebuilt from the store with the engine's
      own growth5 / growth5_weights match the published ones within rounding.
+     4b (retired 2026-12-14): guarded the fixed even-weight Areas tier (no area tiered from fewer than two of its
+     three parts, the rule read from grades.ts). That tier was removed with the fifths change (no page showed it even
+     before); the rank a visitor sees is Find areas' (grades.ts rankPool), whose rule leaving out an area missing over
+     40% of the weight is covered by web/src/lib/grades.test.mjs. The number is not reused.
      4d uses the real spread from seeded half-samples (stats.half_sample_spread), as build_city does.
      4e: the 1-year change the same way: range ordered around it, change1yWeight from 0 to 1 exactly where it is
      shown, ranges, weights and cityGrowth.spread1 rebuilt from the store (analytics.growth1_noise / growth1_range /
@@ -102,7 +105,6 @@ PHOTO_CLEAR_MAX_SHARE = 0.75        # after a 5% false-discovery correction on ~
 NOISE_RATIO_LOW, NOISE_RATIO_HIGH = 0.85, 1.15   # stated growth noise against random half-samples (4g): the full
                                                  # review found 0.93-1.0; 20 quick splits move the ratio ~2-3%
 NOISE_SPLITS = 20                   # seeded half-sample splits behind 4g
-TIER_MIN_PARTS = 2                  # a tier from one figure is that figure's grade dressed up as a blend
 LOTS_MAX_BYTES = 1_500_000          # a city's lot drawings load after its list; past this they would slow the page
 MAX_EXAMPLES = 5                    # failures listed per line; the rest are counted
 
@@ -701,54 +703,6 @@ def check_noise_calibration(areas, now_prices, prev_prices, old_prices, notes=No
 
 
 GRADES_TS = ROOT / "web" / "src" / "lib" / "grades.ts"
-CHEAP_SHARE_RE = re.compile(r"export const CHEAP_SHARE\s*=\s*(\d+(?:\.\d+)?)")
-TIER_IDS_RE = re.compile(r"export const TIER_IDS\s*:\s*Graded\[\]\s*=\s*\[([^\]]*)\]")
-TIER_RULE_RE = re.compile(r"if\s*\(\s*ps\.length\s*\*\s*(\d+)\s*<\s*TIER_IDS\.length\s*\)\s*return")
-
-
-def parse_tier_rule(text):
-    """(tier ids, k, cheap share) from grades.ts: an area is tiered when (parts present) * k >= len(tier ids).
-    Raises Missing when grades.ts no longer has the expected lines."""
-    ids, rule, cheap = TIER_IDS_RE.search(text), TIER_RULE_RE.search(text), CHEAP_SHARE_RE.search(text)
-    if not ids:
-        raise Missing("TIER_IDS not found in grades.ts")
-    if not rule:
-        raise Missing("the tier's counting rule (ps.length * k < TIER_IDS.length) not found in grades.ts")
-    if not cheap:
-        raise Missing("CHEAP_SHARE not found in grades.ts")
-    return re.findall(r"'([^']+)'", ids.group(1)), int(rule.group(1)), float(cheap.group(1))
-
-
-def tier_part(a, part, cheap_share):
-    """The value grades.ts GRADED gives an area for a tier part (None when the area has no figure)."""
-    if part == "change5y":
-        v = a.get("change5y")
-    elif part == "sales12":
-        v = a.get("sales12")
-    elif part == "yield":
-        v = None if (a.get("under50kShare") or 0) > cheap_share else a.get("yield")
-    elif part == "violentRate":
-        v = a.get("violentRate")
-    else:
-        raise Missing(f"unknown tier part '{part}' in grades.ts")
-    return v if _num(v) else None
-
-
-def check_tier_parts(areas, tier_ids, k, cheap_share, min_parts=TIER_MIN_PARTS, notes=None):
-    """Mirror grades.ts areaStandings' counting rule only: an area is tiered when (parts present) * k >=
-    len(tier_ids). No tiered area may have fewer than `min_parts` parts present."""
-    fails, counts = [], Counter()
-    for a in areas:
-        present = [p for p in tier_ids if tier_part(a, p, cheap_share) is not None]
-        tiered = len(present) * k >= len(tier_ids)
-        counts[(len(present), tiered)] += 1
-        if tiered and len(present) < min_parts:
-            fails.append(f"{a.get('name')} gets a tier from {len(present)} part(s): {', '.join(present) or 'none'}")
-    tiered = sum(n for (_, t), n in counts.items() if t)
-    fewest = min((p for (p, t) in counts if t), default=None)
-    _note(notes, f"{tiered} of {len(areas)} areas tiered (parts {', '.join(tier_ids)}); fewest parts behind a tier "
-                 f"{fewest}; need {min_parts}")
-    return fails
 
 
 # ---- 5. Incidents ------------------------------------------------------------------------------------------------
@@ -1168,10 +1122,6 @@ def main(argv=None):
 
     # 4 and 5 need the store's rows
     store = ReadOnlyStore(args.store) if os.path.isdir(args.store) else None
-    try:
-        tier_rule = parse_tier_rule(GRADES_TS.read_text()) if GRADES_TS.exists() else Missing("missing file web/src/lib/grades.ts")
-    except Missing as e:
-        tier_rule = e
     floor = inspect.signature(S.swing_trend).parameters["min_each"].default
     ordered = [c for c in CITIES_ORDER if c in cities] + [c for c in cities if c not in CITIES_ORDER]
     for city in ordered:
@@ -1222,11 +1172,6 @@ def main(argv=None):
             return check_noise_calibration(city_areas(city), window_prices(rows(), through(), 0),
                                            window_prices(rows(), through(), 12), window_prices(rows(), through(), 60), notes=notes)
 
-        def c4b(notes, city=city):
-            if isinstance(tier_rule, Missing):
-                raise tier_rule
-            return check_tier_parts(city_areas(city), *tier_rule, notes=notes)
-
         def c5(notes, city=city):
             areas = city_areas(city)
             if not any("crimeTrend" in a for a in areas):
@@ -1245,7 +1190,6 @@ def main(argv=None):
             notes.append(f"recount reproduces the published trend for {agree} of {total} areas")
             return fails
         run(f"4a {city}: 5-yr change sales", c4a, results)
-        run(f"4b {city}: tier parts", c4b, results)
         run(f"4c {city}: 5-yr change range and weight", c4c, results)
         run(f"4d {city}: 5-yr change rebuilt from store", c4d, results)
         run(f"4e {city}: 1-yr change range and weight rebuilt from store", c4e, results)
