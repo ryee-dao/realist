@@ -1,6 +1,6 @@
 import '../styles/finder.css'
 import '../styles/listing-cards.css'
-import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Areas, City, useData } from '../lib/data'
 import { Fifth, FIFTH_MIN_POOL, FIFTH_WORDS } from '../lib/grades'
@@ -19,6 +19,7 @@ import { Lot, LotDrawing, useLots } from '../components/LotDrawing'
 import { LastSoldBadge } from '../components/LastSold'
 import { safeUrl } from '../lib/safeUrl'
 import { areasFromParam, areasParam, useWatchlist } from '../lib/areaPick'
+import { sameExcept } from '../lib/sameProps'
 import { cityToday, daysBetween, DEFAULTS, Filters, hashFor, listedAgo, pinLabel, readFilters, writeFilters } from '../lib/listingFilters'
 
 const PER_PAGE = 10
@@ -82,7 +83,7 @@ export default function NewListings({ city }: { city: City }) {
 
   const timeZone = city.timeZone ?? 'America/New_York'   // the city's own day (engine/cities.py timezone)
   const today = cityToday(timeZone)
-  const daysSince = (d: string | null) => (d ? daysBetween(today, d) : 0)
+  const daysSince = useCallback((d: string | null) => (d ? daysBetween(today, d) : 0), [today])   // the same function all day (LedgerRow's memo)
 
   // area fifths as Find areas ranks them for the visitor's goal and weights; none where Find areas ranks nothing (lib/period.ts rankShown)
   const rankOn = rankShown(city)
@@ -354,9 +355,9 @@ interface RowProps {
  *  (not on a link or button, nor one that ends a text selection). The keyboard's way is a "Show summary" ("Show
  *  details" on a row with no written summary) button, hidden until it has focus. */
 /** "More" on a row: "See listing 1", "See listing 2", ... (each a new tab, as the panel's listing links) and then Hide,
- *  in a small menu with the city menu's look and keys: arrows move, Escape and a click outside close it, focus goes
- *  back to the button. Drawn over the page (fixed, from the button's place) so no row, the list's edge or the map
- *  covers it; it opens upward near the screen's foot and closes if the page scrolls. */
+ *  in a small menu with the city menu's look and keys: arrows move; Escape or a link's click closes it and focus goes
+ *  back to the button; Tab closes it and moves on from the button; a click outside closes it. Drawn over the page
+ *  (fixed, from the button's place) so no row, the list's edge or the map covers it; it opens upward near the screen's foot and closes if the page scrolls. */
 function RowMenu({ c, hidden, onHide }: { c: Card; hidden: boolean; onHide: () => void }) {
   const [at, setAt] = useState<{ right: number; top?: number; bottom?: number } | null>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -384,14 +385,16 @@ function RowMenu({ c, hidden, onHide }: { c: Card; hidden: boolean; onHide: () =
     if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(true) }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (!open) show(); else list[(i + 1) % list.length]?.focus() }
     else if (e.key === 'ArrowUp' && open) { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus() }
-    else if (e.key === 'Tab' && open) close(false)
+    // Tab and Shift+Tab leave the menu for the control after or before "More" in the row (the menu sits at the end of
+    // the page): focus goes back to the button first and the key's own move then starts from there
+    else if (e.key === 'Tab' && open) { if (menu.current?.contains(document.activeElement)) button.current?.focus(); close(false) }
   }
   return <>
     <button ref={button} type="button" className="lg-act-btn lg-menu-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => (open ? close(false) : show())} onKeyDown={onKey}>More</button>
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label="More for this home" className="lg-menu" onKeyDown={onKey}
       style={{ right: at.right, top: at.top, bottom: at.bottom }}>
-      {c.links.map((l, i) => <a key={l.url} role="menuitem" href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" onClick={() => close(false)}>See listing {i + 1}</a>)}
+      {c.links.map((l, i) => <a key={l.url} role="menuitem" href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" onClick={() => close(true)}>See listing {i + 1}</a>)}
       {c.links.length > 0 && <div role="separator" className="lg-menu-sep" />}
       <button type="button" role="menuitem" onClick={() => { close(true); onHide() }}>{hidden ? 'Unhide' : 'Hide'}</button>
     </div>, document.body)}
@@ -399,9 +402,11 @@ function RowMenu({ c, hidden, onHide }: { c: Card; hidden: boolean; onHide: () =
 }
 
 // A hover (a row's or a pin's) re-renders the page; each row draws again only when its own figures or state change, not
-// for a new callback made by that render (the callbacks are rebuilt from the same state the other props carry), so
-// moving the pointer over the list or the map, or scrolling rows under it, stays cheap
-const LedgerRow = memo(LedgerRowView, (a, b) => (Object.keys(b) as (keyof RowProps)[]).every((k) => typeof b[k] === 'function' || a[k] === b[k]))
+// for a fresh copy of a click or hover handler made by that render, so moving the pointer over the list or the map, or
+// scrolling rows under it, stays cheap. The functions a row calls while drawing (fifthTip, naTip, daysSince) are kept
+// identical by their makers while what they read is unchanged, and are compared like the rest: a new goal name, say,
+// draws the rows' tips again
+const LedgerRow = memo(LedgerRowView, sameExcept<RowProps>(['onHover', 'toggleHide', 'onOpen']))
 function LedgerRowView({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
   const [open, setOpen] = useState(false)
   const moreId = useId()

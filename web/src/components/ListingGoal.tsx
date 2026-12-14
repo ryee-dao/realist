@@ -1,7 +1,7 @@
 // New listings' area fifths, ranked for the visitor's goal and weights exactly as Find areas ranks them (lib/goal.ts),
 // with the same goal buttons and sliders (GoalWeights.tsx). The choice is shared with Find areas (lib/useGoal.ts).
 import '../styles/listing-goal.css'
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import { Area, City } from '../lib/data'
 import { effectiveWeights, factorsFor, FactorDef, goalFifthTip, goalLabel, goalPool, goalRank, goalScope, MIN_SALES, Scope } from '../lib/goal'
 import { Fifth } from '../lib/grades'
@@ -33,11 +33,14 @@ export function useListingFifths(city: City, areas: Area[] | undefined, through:
   const factors = factorsFor(P).filter((f) => scope.offered(f.id))
   const label = goalLabel(goal.preset, scope.presets)
   const inPool = useMemo(() => new Set(pool.map((r) => r.key)), [pool])
-  // the same two reasons goalPool and rankPool leave an area out: too few sales, or too little data for the goal's measures
-  const naTip = (key: string) => (!n || fifths.has(key) ? null
+  // the same two reasons goalPool and rankPool leave an area out: too few sales, or too little data for the goal's measures.
+  // Both tips stay the same function while what they read is unchanged, and change when it does (New listings' rows
+  // draw again only on a changed prop)
+  const naTip = useCallback((key: string) => (!n || fifths.has(key) ? null
     : inPool.has(key) ? 'Not ranked: too little data here for this goal.'
-    : `Not ranked: fewer than ${MIN_SALES} sales here a year, too few to rank.`)
-  return { goal, scope, factors, fifths, n, label, naTip, fifthTip: (f) => goalFifthTip(f, n, label, city.name) }
+    : `Not ranked: fewer than ${MIN_SALES} sales here a year, too few to rank.`), [n, fifths, inPool])
+  const fifthTip = useCallback((f: Fifth) => goalFifthTip(f, n, label, city.name), [n, label, city.name])
+  return { goal, scope, factors, fifths, n, label, naTip, fifthTip }
 }
 
 
