@@ -473,6 +473,13 @@ class HeadlineChecks(unittest.TestCase):
     def test_room_for_left_off_is_rejected(self):
         self.assertRejected("Garage, two units", facts=fact_list("Room for a garage", "Two units"), why="a fact trimmed")
 
+    def test_a_parking_space_is_not_a_limit(self):
+        for h in ("Condo with deeded parking", "Short sale condo with parking"):
+            self.assertNotEqual(self.check(h, facts=fact_list("Deeded parking space"))[1], "a fact trimmed", h)
+
+    def test_a_rec_room_is_not_a_limit(self):
+        self.assertEqual(self.check("Finished basement", facts=fact_list("Finished basement with rec room"))[1], None)
+
     def test_an_illegal_unit_left_off_is_rejected(self):
         self.assertRejected("Two units", facts=fact_list("Two units, one illegal"), why="a fact trimmed")
 

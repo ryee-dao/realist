@@ -1228,6 +1228,7 @@ _NEGATIONS = {"not", "no", "never", "non", "without", "except", "isn't", "aren't
 # Words that limit, hedge or date a fact: a phrase taken from a fact with one of these (or a negation) left off says
 # more than the fact ("Two units" from "Zoned for two units", "Finished basement" from "Partially finished basement",
 # "Three units" from "Formerly three units"). "Up to" counts by its "up"; a plain "to" ("Fire damage to kitchen") not.
+# "Room" and "space" count only before "for" ("Room for a garage", not "rec room" or "parking space").
 _LIMITS = {"up", "about", "partly", "partially", "only", "some", "zoned", "allowed", "approved", "possible",
            "potential", "could", "can", "plans", "proposed", "pending", "formerly", "former", "previously", "once", "if",
            "unless", "converted", "convert", "conversion", "option", "room", "space", "permitted", "eligible", "illegal",
@@ -1273,8 +1274,9 @@ def _unsupported_runs(s, used, home):
         found = []
         for toks in facts:
             froots = [_root(t) for t in toks]
-            found += [set(toks[:k] + toks[k + len(run):]) for k in range(len(toks) - len(run) + 1)
-                      if froots[k:k + len(run)] == roots]
+            found += [{t for j, t in enumerate(toks) if not k <= j < k + len(run)
+                       and (t not in ("room", "space") or toks[j + 1:j + 2] == ["for"])}
+                      for k in range(len(toks) - len(run) + 1) if froots[k:k + len(run)] == roots]
         if not found:
             added.append(phrase)
         elif all(left & (_NEGATIONS | _LIMITS) for left in found):
