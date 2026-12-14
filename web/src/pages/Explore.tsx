@@ -7,6 +7,7 @@ import type { Loaded, Progress, QueryManifest, Result, Scope } from '../lib/duck
 import { dateLabel, num, usd, usdCompact } from '../lib/format'
 import { AREA_TYPES, SALES_TYPES } from '../lib/querySchema'
 import { Est } from '../components/bits'
+import { areaLabel } from '../lib/areaName'
 
 type Duck = typeof import('../lib/duck')
 const monthName = (d: string) => new Date(`${d.slice(0, 7)}-15`).toLocaleString('en-US', { month: 'short', year: 'numeric' })
@@ -818,8 +819,9 @@ function PlaceSearch({ noun, options, value, onChange }: { noun: string; options
     const s = q.trim().toLowerCase()
     const pool = options.filter((o) => !value.includes(o.name) && (s ? true : !o.zip))
     if (!s) return pool.slice(0, 8)
-    const starts = pool.filter((o) => o.name.toLowerCase().startsWith(s) || o.name.toLowerCase().split(/[\s-]+/).some((w) => w.startsWith(s)))
-    const inside = pool.filter((o) => !starts.includes(o) && o.name.toLowerCase().includes(s))
+    const low = (o: PlaceOpt) => areaLabel(o.name).toLowerCase()   // matched as shown
+    const starts = pool.filter((o) => low(o).startsWith(s) || low(o).split(/[\s,-]+/).some((w) => w.startsWith(s)))
+    const inside = pool.filter((o) => !starts.includes(o) && low(o).includes(s))
     return [...starts, ...inside].slice(0, 8)
   }, [q, options, value])
   const add = (name: string) => { onChange([...value, name]); setQ(''); setHi(0); setOpen(false) }
@@ -842,7 +844,7 @@ function PlaceSearch({ noun, options, value, onChange }: { noun: string; options
           {matches.map((m, i) => (
             <li key={m.name} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : ''}
               onMouseDown={(e) => { e.preventDefault(); add(m.name) }} onMouseEnter={() => setHi(i)}>
-              <span>{m.zip ? `ZIP ${m.name}` : m.name}</span><em>{num(m.n)}</em>
+              <span>{m.zip ? `ZIP ${m.name}` : areaLabel(m.name)}</span><em>{num(m.n)}</em>
             </li>
           ))}
         </ul>
@@ -851,8 +853,8 @@ function PlaceSearch({ noun, options, value, onChange }: { noun: string; options
       {value.length > 0 && (
         <div className="ex-chips ex-picked">
           {value.map((v) => (
-            <button key={v} className="ex-chip on" onClick={() => onChange(value.filter((x) => x !== v))} aria-label={`Remove ${v}`}>
-              {isZip(v) ? `ZIP ${v}` : v} <span aria-hidden="true">×</span></button>
+            <button key={v} className="ex-chip on" onClick={() => onChange(value.filter((x) => x !== v))} aria-label={`Remove ${isZip(v) ? `ZIP ${v}` : areaLabel(v)}`}>
+              {isZip(v) ? `ZIP ${v}` : areaLabel(v)} <span aria-hidden="true">×</span></button>
           ))}
         </div>
       )}
@@ -863,7 +865,7 @@ function PlaceSearch({ noun, options, value, onChange }: { noun: string; options
 // ---------- search results ----------
 function describe(f: Filters, nounPlural: string, toMonth: string | null): string {
   const parts: string[] = []
-  if (f.places.length === 1) parts.push(`in ${isZip(f.places[0]) ? `ZIP ${f.places[0]}` : f.places[0]}`)
+  if (f.places.length === 1) parts.push(`in ${isZip(f.places[0]) ? `ZIP ${f.places[0]}` : areaLabel(f.places[0])}`)
   else if (f.places.length > 1) parts.push(`in ${f.places.length} places`)
   else parts.push(`across all ${nounPlural}`)
   const w = WITHIN.find((x) => x.m === f.within)
@@ -959,6 +961,7 @@ function GroupTable({ est, rows, group, view, patchView, noun, nounPlural, pick,
   const LIMIT = 15
   const shown = all ? sorted : sorted.slice(0, LIMIT)
   const label = { area: noun, year: 'Year', type: 'Home type' }[group]
+  const name = (k: string) => (group === 'area' ? areaLabel(k) : k)   // shown with a comma; the filter keeps the data's name
   const f = (v: number | null) => (m === 'sales' ? num(v) : m === 'price' ? usdCompact(v) : usd(v))
   return (
     <div className="card ex-group">
@@ -979,8 +982,8 @@ function GroupTable({ est, rows, group, view, patchView, noun, nounPlural, pick,
           const v = val(r)
           return (
             <li key={r.k} className="ex-grow">
-              {pick ? <button className="ex-gname" onClick={() => pick(r.k)} title={`Show only ${r.k}`}>{r.k}</button> : <span className="ex-gname">{r.k}</span>}
-              <span className="ex-gbar" title={`${r.k}: ${f(v)}`}>
+              {pick ? <button className="ex-gname" onClick={() => pick(r.k)} title={`Show only ${name(r.k)}`}>{name(r.k)}</button> : <span className="ex-gname">{name(r.k)}</span>}
+              <span className="ex-gbar" title={`${name(r.k)}: ${f(v)}`}>
                 <span className="ex-gtrack"><span className="ex-gfill" style={{ width: `${v == null ? 0 : Math.max(1.5, (v / top) * 100)}%` }} /></span>
                 <b>{f(v)}</b>
               </span>
@@ -1015,7 +1018,7 @@ function SalesList({ result, showBeds, showSize = true, est }: { result: Result;
         {result.rows.map((r, i) => (
           <li key={i} className={`ex-srow ${cls}`}>
             <span className="ex-sdate">{fmt(r[ix.date], 'date')}</span>
-            <span className="ex-saddr"><b>{String(r[ix.address] ?? '–')}</b><em>{[r[ix.area], r[ix.type]].filter(Boolean).join(', ')}</em></span>
+            <span className="ex-saddr"><b>{String(r[ix.address] ?? '–')}</b><em>{[r[ix.area] == null ? null : areaLabel(String(r[ix.area])), r[ix.type]].filter(Boolean).join(', ')}</em></span>
             {showBeds && <span className={`n ex-sbeds ${r[ix.beds] == null ? 'nil' : ''}`}>{r[ix.beds] == null ? '–' : `${r[ix.beds]} bd`}</span>}
             {showSize && <span className={`n ex-ssize ${r[ix.sqft] == null ? 'nil' : ''}`}>{r[ix.sqft] == null ? '–' : `${num(r[ix.sqft] as number)} sq ft`}</span>}
             {showSize && <span className={`n ex-sppsf ${r[ix.ppsf] == null ? 'nil' : ''}`}>{r[ix.ppsf] == null ? '–' : `${usd(r[ix.ppsf] as number)}/sq ft`}</span>}
@@ -1092,7 +1095,8 @@ function AnswerView({ answer, busy, ask, isSql, noun, back, recentOnly, recentYe
                                 <span className="ex-gtrack"><span className={`ex-gfill ${n < 0 ? 'neg' : ''}`} style={{ width: `${v == null ? 0 : Math.max(1.5, (Math.abs(n) / top) * 100)}%` }} /></span>
                                 {fmt(v, c.fmt)}
                               </span>
-                            ) : est && c.fmt === 'usd' && hasAddress ? <Est on>{fmt(v, c.fmt)}</Est> : fmt(v, c.fmt)}
+                            ) : est && c.fmt === 'usd' && hasAddress ? <Est on>{fmt(v, c.fmt)}</Est>
+                              : c.key === 'area' && !isSql && typeof v === 'string' ? areaLabel(v) : fmt(v, c.fmt)}
                           </td>
                         )
                       })}

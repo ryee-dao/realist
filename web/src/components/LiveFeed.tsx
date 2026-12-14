@@ -29,8 +29,10 @@ const utc = (iso: string) => {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`
 }
 
-const reasonLabel = (r: string | null) => { const t = (r ?? '').split(' (')[0]; return t.charAt(0).toUpperCase() + t.slice(1) }
-const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+// the engine joins a reason's parts with a middle dot ("merged · 2 sites"); the site shows "merged, 2 sites"
+const plain = (t: string) => t.replace(/\s+·\s+/g, ', ')
+const reasonLabel = (r: string | null) => { const t = plain((r ?? '').split(' (')[0]); return t.charAt(0).toUpperCase() + t.slice(1) }
+const cap = (t: string) => { const p = plain(t); return p.charAt(0).toUpperCase() + p.slice(1) }
 const listingKey = (r: ListingIntakeRecord) => `${r.firstSeen ?? r.offAt}|${r.address}|${r.price}|${r.tag}`
 
 async function fetchJson<T>(path: string): Promise<T> {
@@ -141,7 +143,7 @@ export default function LiveTerminal({ index, city, note, lag, checked }: { inde
             return (
               <div key={`${k}#${i}`} className={`term-line rec ${rej ? 'rej' : 'ok'} ${loaded!.fresh.has(k) ? 'arrive' : ''}`} title={r.source === 'stored' ? undefined : r.source}>
                 <span>{r.date}</span><b>{rej ? 'Left out' : 'Kept'}</b><span className="num">{r.price == null ? '–' : data!.priceSource || /tax roll/i.test(r.source) ? <span className="est" title={EST_TIP}>≈{usd(r.price)}</span> : usd(r.price)}</span>
-                <span className="term-addr">{r.address || '–'}</span><em title={r.reason ?? undefined}>{rej ? reasonLabel(r.reason) : r.kind}</em>
+                <span className="term-addr">{r.address || '–'}</span><em title={r.reason == null ? undefined : plain(r.reason)}>{rej ? reasonLabel(r.reason) : r.kind}</em>
               </div>
             )
           })}

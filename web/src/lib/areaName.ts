@@ -14,3 +14,11 @@ export function withAreaLabels<T>(path: string, doc: T): T {
     for (const c of d.cards) if (typeof c?.area?.name === 'string') c.area.name = areaLabel(c.area.name)
   return doc
 }
+
+/** The area a ?area= link names: by key, else by name as shown or as in the data (an old link may carry the dotted
+ *  name), case ignored; null where none matches. */
+export function findArea<T extends { key: string; name: string }>(areas: T[], param: string | null): T | null {
+  if (param == null) return null
+  const want = areaLabel(param).toLowerCase()
+  return areas.find((a) => a.key === param) ?? areas.find((a) => a.name.toLowerCase() === want) ?? null
+}

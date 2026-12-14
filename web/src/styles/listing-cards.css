@@ -28,12 +28,11 @@
 .lc-pager .ghost.on { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--brand); }
 
 /* layout */
-.lc-split { display: grid; grid-template-columns: minmax(260px, 3fr) minmax(0, 7fr); gap: 14px 20px; align-items: start; }
+.lc-split { display: grid; grid-template-columns: minmax(260px, 3fr) minmax(0, 7fr); gap: 14px 12px; align-items: start; }
 /* beside the list the map is a sheet at the page's left edge, in line with the filters above it: the screen's height
    (--lc-map-h), held at the screen's top as the page scrolls (sticky) and let go where the list ends, before the pager's
    foot and the footer, which spans under it; its key at its top beside the zoom buttons, so it is in view at every
    scroll. On phones (760px) it stacks behind the List / Map switch, not held */
-.lc-split { column-gap: 12px; }
 .lc-mapcol { position: sticky; top: 0; min-width: 0; }
 .lc-mapcol > .lc-map { border: 1px solid var(--sheet-edge); border-radius: var(--radius); background: var(--paper); }
 .lc-mapcol > .lc-legend.over { top: 10px; bottom: auto; left: 54px; max-width: calc(100% - 64px); }
@@ -141,7 +140,7 @@
 .lc-area a { color: var(--brand-ink); }
 .lc-pm { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .lc-pm.lc-notes li { display: block; position: relative; padding-left: 14px; }
-.lc-pm.lc-notes li::before { content: "·"; position: absolute; left: 3px; color: var(--muted); font-weight: 800; }
+.lc-pm.lc-notes li::before { content: ""; position: absolute; left: 4px; top: calc(0.5lh - 2px); width: 4px; height: 4px; background: var(--muted); }   /* a small square, no dot glyph */
 /* the usual range (components/listingParts.tsx RangeBar): a plain band, the asking price a marker on it. Outside the
    band the marker turns to a ring joined by a dashed line, the same for below and above. A rough estimate's band is
    hollow (dashed outline), like the hollow grade squares. */

@@ -14,6 +14,7 @@ import LineChart from '../charts/LineChart'
 import Sparkline from '../charts/Sparkline'
 import { NAVal, revealOnPhone, Segmented, WatchButton, SortHead, SortHeadTip } from '../components/bits'
 import { firstByName, useWatchlist } from '../lib/areaPick'
+import { findArea } from '../lib/areaName'
 import { periods, spanNote } from '../lib/period'
 import { InfoTip } from '../components/InfoTip'
 import { areaStandings, BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, buyerMore, buyerTimes, change5Range, changeClear, CHEAP_NOTE, FLAT_LINE, growthSure, growth1Sure, gradedYield, gradeHollow, hollowWhy, incidentChange, incidentMuted, incidentsWord, percentiles, PROPERTY_DEF, propertyHead, SPREAD_FLOOR_SD, whyThin, noIncidentData, NO_OPEN_DATA, yieldNotes } from '../lib/grades'
@@ -48,7 +49,7 @@ const LEGEND_ENDS: Partial<Record<Metric, [string, string]>> = {
   property: ['Fewer', 'more property incidents'],
 }
 
-/** The area to open, from the hash query: #/<city>/areas?area=<area key, URL-encoded> (an area name also works). */
+/** The area to open, from the hash query: #/<city>/areas?area=<area key, URL-encoded> (an area name also works, the old dotted one too: lib/areaName.ts findArea). */
 const areaParam = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('area')
 
 /** Keep ?area= in the hash in step with the open area, without a new history entry or a route change. */
@@ -135,7 +136,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
     })
   }, [areas, sort, query])
 
-  const linked = picked == null ? null : areas.find((a) => a.key === picked) ?? areas.find((a) => a.name.toLowerCase() === picked.toLowerCase()) ?? null
+  const linked = findArea(areas, picked)
   // opened from a link on a narrow screen: the detail sits below the map, so bring it into view once
   useEffect(() => {
     if (!linked || !fromLink.current || !tableOn) return   // once the table is in, so the page is its full length
