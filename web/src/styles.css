@@ -12,7 +12,7 @@
   --type-1: #2a78d6; --type-2: #e0602b; --type-3: #14946b; --type-4: #c08400;
   /* sequential (the teal ramp): light = low, dark = high */
   --seq-1: #CFE3E0; --seq-2: #9CC4C4; --seq-3: #69A2A6; --seq-4: #3A7B84; --seq-5: #0F4C5C;
-  --div-1: #1c5cab; --div-2: #86b6ef; --div-3: #c9ceca; --div-4: #f1a9a8; --div-5: #c93a39;
+  --div-1: #1c5cab; --div-2: #86b6ef; --div-3: #d3cdc5; --div-4: #f1a9a8; --div-5: #c93a39;
   --heat-1: #fde0c2; --heat-2: #f9b678; --heat-3: #f08a3c; --heat-4: #d2601a; --heat-5: #8f3b0a;
   --good: #4d8a3a; --good-ink: #3c6e2c; --warn: #d79a06; --warn-ink: #7a5200; --bad: #b83232;
   --odd: #7038c0;
@@ -36,7 +36,7 @@
   --type-1: #3987e5; --type-2: #d95926; --type-3: #199e70; --type-4: #c98500;
   /* sequential (the teal ramp reversed in lightness): dark = low, bright = high */
   --seq-1: #1d3d44; --seq-2: #2a5e66; --seq-3: #3f8188; --seq-4: #74aeb0; --seq-5: #CFE3E0;
-  --div-1: #5598e7; --div-2: #1c5cab; --div-3: #4a5056; --div-4: #9c3d3c; --div-5: #e66767;
+  --div-1: #5598e7; --div-2: #1c5cab; --div-3: #4f4943; --div-4: #9c3d3c; --div-5: #e66767;
   --heat-1: #4a2a12; --heat-2: #7a4318; --heat-3: #b5621f; --heat-4: #e8893a; --heat-5: #ffc98f;
   --good: #9cc77a; --good-ink: #b5d99a; --warn: #f2b33d; --warn-ink: #f5c060; --bad: #ef6b6b;
   --odd: #b48cf5;
@@ -55,17 +55,18 @@ h1, h2, h3 { margin: 0; text-wrap: balance; font-family: var(--font-head); font-
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius); }
 .muted { color: var(--muted); }
-.num { text-align: right; font-family: var(--mono); font-size: 0.94em; font-variant-numeric: tabular-nums; }
+.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* ---- shell ---- */
 .shell { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100vh; }
-.side { background: var(--surface); border-right: 1px solid var(--line); padding: 18px 12px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 0; height: 100vh; }
+/* the navigation on paper with a sheet edge; the page itself sits on water (body) */
+.side { background: var(--paper); border-right: 1px solid var(--sheet-edge); padding: 18px 12px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 0; height: 100vh; }
 .brand { display: flex; align-items: center; gap: 9px; font: 600 21px var(--font-head); color: var(--ink); padding: 0 10px 14px; }
 .brand svg { color: var(--brand); }
 .side-label { padding: 14px 10px 4px; color: var(--muted); font: 500 12.5px var(--font); }
 /* the selected page: a survey-flag bar on the left, ink text */
-.side a.item { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 9px; border-radius: var(--radius); border-left: 3px solid transparent; color: var(--text-2); font-weight: 500; }
-.side a.item:hover { background: var(--surface); color: var(--ink); }
+.side a.item { display: flex; align-items: center; gap: 10px; padding: 9px 12px 9px 9px; border-radius: var(--radius); border-left: 3px solid transparent; color: var(--text-2); font-weight: 500; }
+.side a.item:hover { background: color-mix(in srgb, var(--ink) 6%, var(--paper)); color: var(--ink); }
 .side a.item.on { background: var(--surface); border-left-color: var(--flag); color: var(--ink); font-weight: 600; }
 .side a.item svg { flex: none; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 10px 0; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); }
@@ -74,8 +75,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .theme-toggle > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; margin-top: 5px; }
 .dot.ok { background: var(--good); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
-.main { padding: 22px 28px 40px; min-width: 0; display: flex; flex-direction: column; gap: 16px; max-width: 1320px; width: 100%; }
+.main { padding: 26px 28px 40px; min-width: 0; display: flex; flex-direction: column; gap: 20px; max-width: 1320px; width: 100%; }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.page-head h1 { font-size: 28px; }
 .page-head p { margin: 4px 0 0; max-width: 70ch; }
 /* San Francisco: the estimated-price caution under the page head, and the "≈" on one home's price (lib/roll.ts) */
 .page-head .roll-note { font-size: 12.5px; }
@@ -95,7 +97,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---- controls ---- */
 .filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .segmented { display: inline-flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 2px; gap: 2px; }
-.segmented > * { border: 0; background: none; padding: 5px 12px; border-radius: 1px; font-weight: 500; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.segmented > * { border: 0; background: none; padding: 6px 14px; border-radius: 1px; font-weight: 500; font-size: 13px; color: var(--text-2); white-space: nowrap; }
 .segmented > .on { background: var(--ink); color: var(--surface); }
 .check { display: inline-flex; gap: 7px; align-items: center; font-weight: 600; font-size: 13px; color: var(--text-2); }
 .check input { accent-color: var(--brand); width: 15px; height: 15px; }
@@ -108,12 +110,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .field input:focus, .field select:focus { border-color: var(--brand); outline: none; }
 
 /* ---- cards and tiles: flat white sheets with a thin edge ---- */
-.card { background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 16px 18px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 18px 20px; min-width: 0; }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
 .card-head h3 { font: 600 17px/1.3 var(--font-head); color: var(--text); }
 .card-head p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
-.tile { background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 14px 18px; min-width: 0; }
+.tile { background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 18px 20px; min-width: 0; }
 .tile-label { color: var(--text-2); font: 500 13px var(--font); }
 .tile-value { font: 600 28px var(--font-head); margin: 5px 0 5px; }
 .tile.hero .tile-value { font-size: 32px; }
@@ -314,7 +316,7 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 /* notch phones (take effect once index.html's viewport meta has viewport-fit=cover; harmless without it) */
 @media (max-width: 900px) {
   .shell .side { padding-top: max(10px, env(safe-area-inset-top, 0px)); padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
-  .main { padding: 16px max(16px, env(safe-area-inset-right, 0px)) max(28px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+  .main { padding: 26px max(16px, env(safe-area-inset-right, 0px)) max(28px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
 }
 
 @media (pointer: coarse) {
@@ -365,13 +367,6 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
   .main .map { max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); }
 }
 
-/* ---- Plat map: more air; the navigation on paper with a sheet edge, the page on water ---- */
-.card, .tile { padding: 18px 20px; }
-.main { gap: 20px; padding-top: 26px; }
-.page-head h1 { font-size: 28px; }
-.side { background: var(--paper); border-right-color: var(--sheet-edge); }
-.side a.item { padding: 9px 12px 9px 9px; }
-.segmented > * { padding: 6px 14px; }
 .term-body, code { font-family: var(--code); }
 /* a one-line summary with a "Change" link (Find areas' goal, New listings' area ranks), and the small "?" that opens
    an explanation (components/InfoTip.tsx) */
