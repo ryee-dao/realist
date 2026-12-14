@@ -18,52 +18,69 @@
   .a-head h2 { font-size: 25px; }
 }
 
-/* ---- the profile: one stat bar per figure (components/StatBar.tsx); tap a row with more for the exact figures ---- */
+/* ---- the profile: one stat bar per figure (components/StatBar.tsx), one line each, so the whole comparison sits beside
+   the map in one screen; tap a row with more for the exact figures ---- */
 .a-profile h3 { font: 600 20px/1.25 var(--font-head); color: var(--ink); }
 .sb-legend {
-  display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--ink);
-  font: 400 14px var(--font-head); color: var(--text-2);
+  display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--ink);
+  font: 400 13px var(--font-head); color: var(--text-2);
 }
 .sb-legend > span { display: inline-flex; align-items: center; gap: 7px; }
 .sb-key { display: inline-flex; }
-.sb-key i { width: 14px; height: 11px; }
-.sb-key-one { width: 30px; height: 11px; background: var(--price-3); }
-.sb-key-one.rough { background: repeating-linear-gradient(135deg, var(--text-2) 0 3px, var(--sheet-edge) 3px 6px); }
-.sb-key-mid { width: 2px; height: 18px; background: var(--ink); }
-.a-group { padding: 14px 0 2px; font: 600 13px var(--font-head); color: var(--muted); }
+.sb-key i { width: 12px; height: 10px; }
+.sb-key-one { width: 26px; height: 10px; background: var(--price-3); }
+.sb-key-mid { width: 2px; height: 16px; background: var(--ink); }
+.a-group { padding: 8px 0 0; font: 600 13px var(--font-head); color: var(--muted); }
 .a-stat { border-bottom: 1px solid var(--line); }
 .a-stat-btn { display: block; width: 100%; padding: 0; background: none; border: 0; border-radius: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .a-stat-btn:hover, .a-stat-btn.on { background: var(--surface-2); }
 .a-stat-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
-.a-more { margin: 0; padding: 0 4px 12px; font-size: 13px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
-.a-profile .f-listings { margin: 12px 0 0; font-size: 13px; }
-.a-profile-foot { margin-top: 10px; }
+.a-more { margin: 0; padding: 0 4px 8px; font-size: 13px; line-height: 1.45; color: var(--text-2); white-space: pre-line; }
+.a-profile .f-listings { margin: 8px 0 0; font-size: 13px; }
+.a-profile-foot { margin-top: 6px; }
+.a-profile .f-tablebtn { display: inline-block; margin-top: 8px; }
 
-.sb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label fig" "bar bar"; gap: 6px 14px; padding: 12px 4px; }
+/* phones: label and figure on one line, the bar with its two ends under them */
+.sb-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label fig" "bar bar"; gap: 4px 12px; padding: 8px 4px; }
 .sb-label { grid-area: label; font-weight: 600; line-height: 1.25; color: var(--text); }
-.sb-track-wrap { grid-area: bar; min-width: 0; }
-.sb-fig { grid-area: fig; display: grid; justify-items: end; text-align: right; }
+.sb-track-wrap { grid-area: bar; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.sb-fig { grid-area: fig; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 6px; text-align: right; }
+/* wider: one line, label | lowest [bar] highest | figure and its note */
 @media (min-width: 640px) {
-  .sb-row { grid-template-columns: 150px minmax(0, 1fr) 140px; grid-template-areas: "label bar fig"; gap: 18px; align-items: start; padding: 14px 4px; }
-  .sb-track-wrap { padding-top: 4px; }
-  .sb-fig { justify-items: start; text-align: left; }
+  .sb-row { grid-template-columns: 136px minmax(0, 1fr) 210px; grid-template-areas: "label bar fig"; gap: 14px; align-items: center; padding: 6px 4px; min-height: 34px; box-sizing: border-box; }
+  .sb-label { font-size: 14.5px; }
+  .sb-fig { justify-content: flex-start; text-align: left; }
 }
-.sb-val { font: 600 22px/1.1 var(--font-head); color: var(--text); }
-.sb-val .na-val { font-size: 16px; }
-.sb-note { margin-top: 2px; font: 400 13.5px/1.25 var(--font-head); color: var(--muted); }
+.sb-val { font: 600 18px/1.2 var(--font-head); color: var(--text); white-space: nowrap; }
+.sb-val .na-val { font-size: 15px; }
+.sb-note { font: 400 13px/1.25 var(--font-head); color: var(--muted); }
+/* a figure that rests on few sales or incidents: "(small sample)", muted, beside it (the bar is drawn as usual) */
+.sb-caveat { font: 400 13px/1.25 var(--font-head); color: var(--muted); white-space: nowrap; }
 
-/* filled from the left to the area's position in --sb-fill; hatched where rough; a tick at the city's middle */
-.sb-track { position: relative; display: block; height: 16px; background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); }
+/* filled from the left to the area's position in --sb-fill; a tick at the city's middle; the city's lowest and highest
+   figures small at the two ends */
+.sb-track { position: relative; flex: 1 1 auto; min-width: 40px; display: block; height: 12px; background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); }
 .sb-fill { position: absolute; left: 0; top: 0; bottom: 0; box-sizing: border-box; background: var(--sb-fill); border: 1px solid color-mix(in srgb, var(--sb-fill) 60%, var(--ink)); }
-.sb-track.rough > .sb-fill { background: repeating-linear-gradient(135deg, var(--sb-fill) 0 4px, var(--surface) 4px 8px); }
 .sb-mid { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
-.sb-track::before { content: ""; position: absolute; inset: -6px 0; }   /* easier to land on than a 16px strip */
-.sb-ends { display: flex; justify-content: space-between; margin-top: 5px; font: 400 13px/1.2 var(--font-head); color: var(--muted); }
+.sb-track::before { content: ""; position: absolute; inset: -8px 0; }   /* easier to land on than a 12px strip */
+.sb-end { flex: none; min-width: 38px; font: 400 12px/1.2 var(--font-head); color: var(--muted); white-space: nowrap; }
+.sb-end.lo { text-align: right; }
 .sb-tip {
   display: none; position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 5; padding: 4px 8px; border-radius: var(--radius);
   background: var(--surface); border: 1px solid var(--ink); color: var(--text); font: 500 13px/1.35 var(--font-head); white-space: pre; pointer-events: none;
 }
 .sb-track:hover > .sb-tip, .a-stat-btn:focus-visible .sb-tip { display: block; }   /* keyboard: the row's focus shows it */
+
+/* ---- the area picker in the heading (components/AreaPicker.tsx): the city picker's menu, with a search box ---- */
+.a-head h2 .city-btn { font: inherit; color: inherit; }
+.a-head h2 .city-btn.invite { color: var(--text-2); }
+.area-menu { width: min(340px, calc(100vw - 32px)); gap: 6px; font: 400 15px var(--font); }
+.area-menu input { width: 100%; box-sizing: border-box; }
+.area-menu-list { display: grid; gap: 2px; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+.area-menu-list button { all: unset; box-sizing: border-box; cursor: pointer; padding: 8px 12px 8px 9px; border-radius: var(--radius); border-left: 3px solid transparent; font: 500 15px var(--font); color: var(--text); }
+.area-menu-list button:hover, .area-menu-list button:focus-visible { background: var(--surface-2); }
+.area-menu-list button.on { background: var(--surface-2); border-left-color: var(--flag); color: var(--ink); font-weight: 600; }
+.area-menu-none { padding: 8px 12px; font-size: 14px; }
 
 /* ---- comparison rows (listing panel's Area tab): label | value | MiniBar against the city ---- */
 .a-rows { display: grid; margin: 0 0 6px; border-top: 1px solid var(--line); }

@@ -20,7 +20,8 @@ assert.equal(barColour(5, 'down'), 'var(--inc-5)')   // high and lower is better
 assert.equal(barColour(1, 'down'), 'var(--inc-1)')
 assert.equal(barColour(3, 'up'), 'var(--inc-3)')
 
-// text alternative: position in plain words, the legend's favourable wording where a direction is better, then why rough
+// text alternative: position in plain words, the legend's favourable wording where a direction is better, then the
+// caveat shown beside the figure ("small sample") and why
 assert.equal(barLabel({ pctl: null, better: 'up' }), null)
 assert.equal(barLabel({ pctl: 65, better: null, pool: "Norfolk's districts" }), "Higher than 65% of Norfolk's districts.")
 assert.ok(!/favourable|middle/.test(barLabel({ pctl: 90, better: null })))
@@ -29,6 +30,11 @@ assert.equal(barLabel({ pctl: 85, better: 'up' }), "Higher than 85% of the city'
 assert.equal(barLabel({ pctl: 50, better: 'up' }), "Higher than 50% of the city's areas, near the middle.")
 assert.equal(barLabel({ pctl: 10, better: 'down', roughWhy: 'Rough grade: small area, only 4 incidents' }),
   "Higher than 10% of the city's areas, more favourable. Rough grade: small area, only 4 incidents.")
+assert.equal(barLabel({ pctl: 10, better: 'down', caveat: 'small sample', roughWhy: 'Rough grade: small area, only 4 incidents' }),
+  "Higher than 10% of the city's areas, more favourable. Small sample. Rough grade: small area, only 4 incidents.")
+assert.equal(barLabel({ pctl: 70, better: null, caveat: 'small sample' }), "Higher than 70% of the city's areas. Small sample.")
+assert.equal(barLabel({ pctl: 52, better: 'up', caveat: 'rough', roughWhy: 'Rough grade: one year is too short to be sure' }),
+  "Higher than 52% of the city's areas, near the middle. Rough grade: one year is too short to be sure.")
 assert.equal(barLabel({ pctl: 99.6, better: null }), "Higher than 99% of the city's areas.")   // never "100%"
 for (const p of [5, 50, 95]) for (const b of ['up', 'down', null]) assert.ok(!/\b(safe|unsafe|good|bad)\b/i.test(barLabel({ pctl: p, better: b })))
 

@@ -51,7 +51,7 @@ const fmtMetric = (m: Metric, v: number | null | undefined) => (m === 'price' ? 
 const pct0 = (v: number | null | undefined) => (v != null && Math.abs(v) < 0.5 ? '0%' : pct(v, 0))
 /** The year-on-year change, or "no clear change" when it is no further from the city's than an ordinary year's swing. */
 const changeText = (a: { crimeTrend?: string | null; crimeChange?: number | null }) => incidentChange(a) ?? 'N/A'
-// a rate on a small area (lib/grades.ts violentGraded / propertyGraded): its bar is drawn hatched
+// a rate on a small area (lib/grades.ts violentGraded / propertyGraded): "(small sample)" beside it
 const few = (a: Area) => a.violentRate != null && !violentGraded(a)
 const fewProperty = (a: Area) => a.propertyRate != null && !propertyGraded(a)
 /** 0-4 class for the change map: significant falls and rises either side of a "no clear change" middle. */
@@ -107,7 +107,7 @@ function usePositions(areas: Area[]) {
   })) as Record<Pos, { pctl: Map<string, number>; lo: number; hi: number }>, [areas])
 }
 
-/** A rate's bar: hatched on a small area with few incidents (its reason on hover), N/A with its reason where none. */
+/** A rate's bar: "(small sample)" beside it on a small area with few incidents (its reason on hover), N/A with its reason where none. */
 function RateBar({ label, value, cityValue, count, few, why, pos, areaKey, pool }: {
   label: ReactNode; value: number | null | undefined; cityValue: number | null | undefined; count: number | null | undefined
   few: boolean; why: string | null; pos: { pctl: Map<string, number>; lo: number; hi: number }; areaKey: string; pool: string
@@ -154,7 +154,6 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
       </div>
       <div className="sb-legend crime-legend">
         <span><i className="sb-key-mid" aria-hidden="true" />Middle {city.areaNoun.toLowerCase()}</span>
-        {!noIncidentData(a) && <span><i className="sb-key-one rough" aria-hidden="true" />Rests on few incidents</span>}
         <span>Bars show where it sits among {pool}, lowest to highest.</span>
       </div>
     </aside>

@@ -2,6 +2,7 @@ import '../styles/finder.css'
 import '../styles/areas.css'
 import { Fragment, ReactNode, startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { StatBar } from '../components/StatBar'
+import AreaPicker from '../components/AreaPicker'
 import type { Direction } from '../lib/statBar'
 import { Area, Areas, City, Listings, useData } from '../lib/data'
 import { Theme, cssVar } from '../lib/hooks'
@@ -89,6 +90,10 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
   // The map is made before areas.json arrives (its tiles are what a visitor waits for); the circles follow the data.
   // The table sits below the map: it is drawn just after the map and detail are on screen, in an interruptible render.
   const [tableOn, setTableOn] = useState(false)
+  // the all-areas table is closed until asked for, as on Find areas; opening it brings it into view
+  const [tableOpen, setTableOpen] = useState(false)
+  const tableRef = useRef<HTMLElement>(null)
+  const toggleTable = () => { const o = !tableOpen; setTableOpen(o); if (o) requestAnimationFrame(() => tableRef.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })) }
   useEffect(() => {
     if (!data) return
     const t = setTimeout(() => startTransition(() => setTableOn(true)), 0)
@@ -140,21 +145,24 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
   const sel = linked ?? areas[0] ?? null   // open on the busiest area
   const onSort = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === 'name' ? 1 : -1 }))
   const noun = city.areaNoun.toLowerCase()
+  const tableBtn = <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${areas.length} ${noun}s in a table`}</button>
 
   return (
     <>
-      {data && sel && <AreaHead area={sel} city={city} onClose={() => setPicked(null)} />}
+      {data && <AreaHead area={sel} areas={areas} city={city} onPick={setPicked} onClose={() => setPicked(null)} />}
       <div className="a-main">
         <div className="a-profile-col">
-          {!data ? <div className="loading">Loading areas…</div> : sel ? <AreaProfile area={sel} data={data} city={city} P={P} /> : (
+          {!data ? <div className="loading">Loading areas…</div> : sel ? <AreaProfile area={sel} data={data} city={city} P={P}
+            tableBtn={tableBtn} /> : (
             <section className="card">
-              <header className="card-head"><div><h3>Pick an area</h3><p>Select a circle on the map or a row in the table to see its price trend, sales volume and how it compares with the city.</p></div></header>
+              <header className="card-head"><div><h3>Pick an area</h3><p>Pick one above or select a circle on the map to see its price trend, sales volume and how it compares with the city.</p></div></header>
               <dl className="kv">
                 <dt>Areas tracked</dt><dd>{areas.length}</dd>
                 <dt>Highest median</dt><dd>{top(areas, 1)}</dd>
                 <dt>Lowest median</dt><dd>{top(areas, -1)}</dd>
                 <dt>City median, {P.tag12}</dt><dd>{usd(city.kpi.median12)}</dd>
               </dl>
+              {tableBtn}
             </section>
           )}
         </div>
@@ -184,7 +192,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
         </aside>
       </div>
 
-      {data && <section className="card a-table-card">
+      {data && tableOpen && <section className="card a-table-card" ref={tableRef}>
         <header className="card-head">
           <div><h3>All areas</h3><p>{P.dated ? `Prices of ${P.tag12}` : 'Last 12 months'}</p></div>
           <label className="field"><span>Find an area</span><input id="area-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or ZIP" /></label>
@@ -244,6 +252,11 @@ function top(areas: Area[], dir: 1 | -1): string {
   return ranked.length ? `${ranked[0].name}, ${usd(ranked[0].median12)}` : '–'
 }
 
+/** A rough figure's reason that is a count of sales or incidents ("only 36 sales", "small area, only 4 incidents",
+ *  "few to go on"): said "(small sample)" beside the figure; other reasons (a short period, wide price spread, many very
+ *  cheap sales) are said "(rough)". The reason itself is in the bar's hover and text alternative. */
+const SMALL = /\b(only|few|small area)\b/i
+
 /** Rows that are plain figures (no better direction, bar in neutral blue); the rest sit in their own group below. */
 const PLAIN_ROWS = ['price', 'ppsf', 'rent', 'sold', 'buyers']
 
@@ -254,7 +267,7 @@ interface DetailRow {
   pctl?: number | null                                             // position among the city's areas, lowest to highest
   ends?: [string, string]                                          // the lowest and highest figures in the city
   better?: Direction                                               // which way is better; null: neither
-  rough?: string                                                   // why the bar is rough (hatched)
+  rough?: string                                                   // why the figure is rough: "(small sample)" or "(rough)" beside it
   tip?: [string, string | null]                                    // [this area, city], shown when the bar is hovered
 }
 
@@ -284,18 +297,18 @@ function usePositions(areas: Area[]) {
   }, [areas])
 }
 
-/** The open area's name, where it is, and its watch and close buttons. */
-function AreaHead({ area, city, onClose }: { area: Area; city: City; onClose: () => void }) {
+/** The open area's name as a picker of the city's areas, where it is, and its watch and close buttons. */
+function AreaHead({ area, areas, city, onPick, onClose }: { area: Area | null; areas: Area[]; city: City; onPick: (key: string) => void; onClose: () => void }) {
   const [watchlist, toggleWatch] = useWatchlist(city.id)
-  const zips = zipsBeside(area.name, area.zips)
+  const zips = area ? zipsBeside(area.name, area.zips) : []
   return (
     <header className="a-head a-detail">
       <div>
-        <h2><i className="a-flag" aria-hidden="true" />{area.name}</h2>
-        <p>{[area.group, zips.length > 0 && `ZIP ${zips.join(', ')}`, `${area.topTypeShare}% ${area.topType.toLowerCase()} homes`].filter(Boolean).join(', ')}</p>
-        {area.nameParts?.length ? <p className="a-parts">Where its homes are: {area.nameParts.map(([n, v]) => `${n} ${v}%`).join(', ')}</p> : null}
+        <h2>{area && <i className="a-flag" aria-hidden="true" />}<AreaPicker areas={areas} current={area} noun={city.areaNoun.toLowerCase()} onPick={onPick} /></h2>
+        {area && <p>{[area.group, zips.length > 0 && `ZIP ${zips.join(', ')}`, `${area.topTypeShare}% ${area.topType.toLowerCase()} homes`].filter(Boolean).join(', ')}</p>}
+        {area?.nameParts?.length ? <p className="a-parts">Where its homes are: {area.nameParts.map(([n, v]) => `${n} ${v}%`).join(', ')}</p> : null}
       </div>
-      <div className="a-head-actions"><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /><button className="ghost small" onClick={onClose}>Close</button></div>
+      {area && <div className="a-head-actions"><WatchButton on={watchlist.includes(area.key)} onClick={() => toggleWatch(area.key)} /><button className="ghost small" onClick={onClose}>Close</button></div>}
     </header>
   )
 }
@@ -315,7 +328,7 @@ function AreaTrend({ area, data, city }: { area: Area; data: AreasData; city: Ci
 }
 
 /** The open area's figures as stat bars: each bar is the area's position among the city's areas. */
-function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; city: City; P: ReturnType<typeof periods> }) {
+function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: AreasData; city: City; P: ReturnType<typeof periods>; tableBtn: ReactNode }) {
   const [open, setOpen] = useState<string | null>(null)
   const pos = usePositions(data.areas)
   const cx = city.context
@@ -403,6 +416,7 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
   const renderRow = (r: DetailRow) => {
     const tip = [r.rough, r.tip && `Area ${r.tip[0]}${r.tip[1] != null ? `, city ${r.tip[1]}` : ''}`].filter(Boolean).join('\n') || undefined
     const inner = <StatBar label={r.label} value={r.value} note={r.note} pctl={r.pctl ?? null} better={r.better ?? null} rough={!!r.rough} roughWhy={r.rough} tip={tip} ends={r.ends}
+      caveat={r.rough && !SMALL.test(r.rough) ? 'rough' : 'small sample'}
       pool={`${city.name}'s ${city.areaNoun.toLowerCase()}s`} />
     if (!r.more) return <div key={r.id} className="a-stat" role="listitem">{inner}</div>
     const on = open === r.id
@@ -422,7 +436,6 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
         <span>More favourable<span className="sb-key" aria-hidden="true">{[1, 2, 3, 4, 5].map((s) => <i key={s} style={{ background: `var(--inc-${s})` }} />)}</span>Less favourable</span>
         <span><i className="sb-key-one" aria-hidden="true" />Neither better nor worse</span>
         <span><i className="sb-key-mid" aria-hidden="true" />Middle {city.areaNoun.toLowerCase()}</span>
-        <span><i className="sb-key-one rough" aria-hidden="true" />Rests on few sales or incidents</span>
       </div>
       <div className="a-stats" role="list">
         {list.map((r, i) => {
@@ -433,6 +446,7 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
       </div>
       {area.listings && <ListingLine l={area.listings} />}
       <p className="footnote a-profile-foot">Bars show position among {city.name}'s {city.areaNoun.toLowerCase()}s, lowest to highest. Colour shows whether that position is favourable.</p>
+      {tableBtn}
     </section>
   )
 }

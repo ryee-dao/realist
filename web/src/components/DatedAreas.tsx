@@ -34,6 +34,7 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: 'name', dir: 1 })
   const [picked, setPicked] = useState<string | null>(null)
   const [query, setQuery] = useState('')
+  const [tableOpen, setTableOpen] = useState(false)   // the table is one tap away, as on Find areas
   const ramp = useRamp(theme)
   const P = periods(city, data?.through ?? city.through)
   const areas = data?.areas ?? []
@@ -120,10 +121,11 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
 
       <section className="card f-rank">
         <header className="card-head">
-          <div><h3>{areas.length} {city.areaNoun.toLowerCase()}s</h3>{sel && <p>{sel.name}, <a href={`#/${city.id}/areas?area=${encodeURIComponent(sel.key)}`}>Detailed view</a></p>}</div>
-          <label className="field"><span>Find</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name" /></label>
+          <div>{tableOpen && <h3>{areas.length} {city.areaNoun.toLowerCase()}s</h3>}{sel && <p>{sel.name}, <a href={`#/${city.id}/areas?area=${encodeURIComponent(sel.key)}`}>Detailed view</a></p>}</div>
+          {tableOpen && <label className="field"><span>Find</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name" /></label>}
         </header>
-        <div className="table-scroll f-table">
+        <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={() => setTableOpen(!tableOpen)}>{tableOpen ? 'Hide the table' : `See all ${areas.length} ${city.areaNoun.toLowerCase()}s in a table`}</button>
+        {tableOpen && <div className="table-scroll f-table">
           <table className="data compact da-table">
             <thead>
               <tr className="da-groups">
@@ -161,7 +163,7 @@ export default function DatedAreas({ city, theme }: { city: City; theme: Theme }
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
       </section>
     </div>
   )

@@ -23,12 +23,15 @@ const LEANING = ['more favourable', 'more favourable', 'near the middle', 'less 
 
 /**
  * A bar's text alternative, describing the figure (never the area): its position in plain words ("Higher than 65% of
- * Norfolk's districts"), the legend's wording where a direction is better, then why it is rough. Null without a position.
+ * Norfolk's districts"), the legend's wording where a direction is better, then the caveat shown beside the figure
+ * ("Small sample.") and why. Null without a position.
  */
-export function barLabel({ pctl, better, pool = "the city's areas", roughWhy }: { pctl: number | null; better: Direction; pool?: string; roughWhy?: string }): string | null {
+export function barLabel({ pctl, better, pool = "the city's areas", caveat, roughWhy }: { pctl: number | null; better: Direction; pool?: string; caveat?: string; roughWhy?: string }): string | null {
   const step = barStep(pctl)
   if (step == null) return null
   const lean = better == null ? '' : `, ${LEANING[(better === 'up' ? 6 - step : step) - 1]}`
+  // the caveat in words, unless the reason already starts with it ("Rough grade: ..." after "rough")
+  const said = caveat && !roughWhy?.toLowerCase().startsWith(caveat.toLowerCase()) ? ` ${caveat[0].toUpperCase()}${caveat.slice(1)}.` : ''
   const why = roughWhy ? ` ${roughWhy.replace(/\.?$/, '.')}` : ''
-  return `Higher than ${Math.min(99, Math.round(pctl!))}% of ${pool}${lean}.${why}`
+  return `Higher than ${Math.min(99, Math.round(pctl!))}% of ${pool}${lean}.${said}${why}`
 }

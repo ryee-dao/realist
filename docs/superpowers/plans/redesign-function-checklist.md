@@ -81,9 +81,9 @@ Source: `App.tsx`, `components/CityPicker.tsx`, `lib/hooks.ts`, `public/theme.js
 A city whose newest prices are older than 18 months (San Francisco) shows the dated comparison in section 3 instead (Screener.tsx:72, lib/period.ts:28).
 
 ### Goal line and tuning panel
-- [x] Goal line "Areas ranked for <goal>", plus " up to $<budget>" when a max price is set (Screener.tsx:218)
-- [x] "?" popover "How ranking works" (Screener.tsx:219, 52-56)
-- [x] "Change / Done" button opens and closes the tuning panel (`aria-expanded`) (Screener.tsx:221)
+- [x] Goal line "Areas ranked for <goal>", plus " up to $<budget>" when a max price is set (Screener.tsx:218) (Round 2a: now "Ranked for <goal>" in its own small sheet above the list sheet, the goal name in the heading face; "?" sits after the name and "Change" at the right)
+- [x] "?" popover "How ranking works" (Screener.tsx:219, 52-56) (Round 2a: the goal sheet's "?"; its text now also says what period the median price covers and that a star follows an area's homes for sale)
+- [x] "Change / Done" button opens and closes the tuning panel (`aria-expanded`) (Screener.tsx:221) (Round 2a: opens the goal, limits and sliders inside the goal sheet, Screener.tsx f-goalsheet)
 - [x] "<n> hidden by must-haves" with a hover list of the hidden areas and why (first 40, then "and N more") (Screener.tsx:222, 176)
 - [x] Goal buttons: Rental income, Buy and hold, Homebuyer, Balanced, plus "Custom" while weights match none; choosing a goal clears all must-haves (Screener.tsx:226, lib/goal.ts:33-36, components/GoalWeights.tsx:8-11)
 - [x] Slider labels show the long factor name on wide screens and the short name on narrow ones (GoalWeights.tsx:22)
@@ -101,12 +101,12 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] Row "Your areas" with a removable chip per starred area and a link "Their listings" to `#/<city>/listings?areas=...&watch=1` (RankList.tsx:61-67, Screener.tsx:249, lib/areaPick.ts:22-25)
 - [x] Hidden when nothing is starred (RankList.tsx:62)
 - [x] Star buttons everywhere an area is listed: add or remove, `aria-pressed`, titles "Save: follow its listings" and "Saved: its listings are in New listings" (Screener.tsx:182-186)
-- [x] Hint "Star an area to follow its homes for sale." (RankList.tsx:40, Screener.tsx:259)
+- [x] Hint "Star an area to follow its homes for sale." (RankList.tsx:40, Screener.tsx:259) (Round 2a: removed from under the list heading and from the fifths view; the sentence is in the goal sheet's "?" popover)
 
 ### Ranked list ("Best matches for your goal")
 - [x] Short scrolling box of every ranked area, best first: rank number, name, the goal's main figure in words, and the median sale price (Screener.tsx:206-210, RankList.tsx:37-58)
-- [x] Median window note "Median sale prices over the 12 months to <month>" and hover title on the price (RankList.tsx:40, 49)
-- [x] "<n> areas" count (RankList.tsx:38)
+- [x] Median window note "Median sale prices over the 12 months to <month>" and hover title on the price (RankList.tsx:40, 49) (Round 2a: the note under the heading is removed; "Median prices cover the 12 months to <month>" is in the goal sheet's "?" popover; the hover title on each price stays)
+- [x] "<n> areas" count (RankList.tsx:38) (Round 2a: removed beside the heading; the count stays in the "See all N areas in a table" button and the list's aria label)
 - [x] Keyboard: ArrowUp, ArrowDown, Home, End move the selection; the list is focusable with an aria label (RankList.tsx:27-36, 42)
 - [x] Selection scrolls into view inside the box only; the page does not move; fade at the foot clears at the end (RankList.tsx:26, 41-43)
 - [x] Tap or click a row selects it and on a phone scrolls to the detail card (Screener.tsx:212, RankList.tsx:45) (Task 10: verified at 390: tap on a ranked row scrolls to the detail card)
@@ -161,7 +161,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] "Map colour" segmented control: Violent, Property, Rent, For sale, Price <year>, 1-yr span, 5-yr span (only measures the city has) (DatedAreas.tsx:53-58, 107) (Task 10: verified: Violent, Property, Rent, For sale, Price 2024, 2023–24, 2019–24)
 - [x] Map with 5-step legend ("up to X", "X – Y") and quintile colouring; tooltip lists the incident, rent and price figures (DatedAreas.tsx:72-85, 109-118)
 - [x] Click an area selects it; click on a table row selects and scrolls to the map on a phone (DatedAreas.tsx:110, 149) (Task 10: verified: table row click selects (selected line "Mission, Detailed view"))
-- [x] "Find" search box over name and ZIPs (DatedAreas.tsx:124) (Task 10: verified: "Mission" leaves 3 rows)
+- [x] "Find" search box over name and ZIPs (DatedAreas.tsx:124) (Task 10: verified: "Mission" leaves 3 rows) (Round 2a: the table, its search box and its "N <noun>s" heading are closed by default behind "See all N <noun>s in a table" / "Hide the table", as on Find areas; the selected area line with "Detailed view" stays visible)
 - [x] Selected area line with "Detailed view" link to `#/<city>/areas?area=<key>` (DatedAreas.tsx:123) (Task 10: verified: link #/san-francisco/areas?area=Mission%7C; now "<name>, Detailed view" (comma, no middle dot))
 - [x] Table with groups "Now" and the price year; sortable columns Name, Violent / 1k (with note popover where the city gives one), Property, Rent now, Buyer competition (popover), For sale now, Median, growth spans, Gross yield (DatedAreas.tsx:128-146)
 - [x] Incident cells carry grade squares, hollow where thin; "No open incident data" and N/A reasons; "≈" before tax-roll prices; yield hover shows the rent year (DatedAreas.tsx:90-97, 150-159, 172-180)
@@ -303,11 +303,11 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 ### Detail card
 - [x] Opens on `?area=<key>` in the hash (an area name also works); selecting an area rewrites `?area=` without a new history entry; changing the hash re-reads it; an opening link on a phone scrolls to the card once (Areas.tsx:48-71, 130-136)
 - [x] Opens on the busiest area when none chosen (Areas.tsx:138)
-- [x] "Pick an area" summary (areas tracked, highest median, lowest median, city median) after Close (Areas.tsx:167-177, 236-239)
-- [x] Heading "<area> · <group>", ZIP codes, "N% <type> homes", "Where its homes are: ..." split for combined areas (Areas.tsx:371-373) (Task 4: name is the page heading with the flag mark; group, ZIPs and home type on the line under it, joined by commas)
+- [x] "Pick an area" summary (areas tracked, highest median, lowest median, city median) after Close (Areas.tsx:167-177, 236-239) (Round 2a: its text now says "Pick one above or select a circle on the map"; it also carries the table button. Close still returns to the busiest area, so this summary shows only when the city has no areas)
+- [x] Heading "<area> · <group>", ZIP codes, "N% <type> homes", "Where its homes are: ..." split for combined areas (Areas.tsx:371-373) (Task 4: name is the page heading with the flag mark; group, ZIPs and home type on the line under it, joined by commas) (Round 2a: the name is a picker like the city picker: button with the open area's name, a search box and the city's areas A to Z; typing filters, arrows move, Enter picks, Escape closes; "Pick a <noun>" with no area open; components/AreaPicker.tsx)
 - [x] "☆ Watch / ★ Watching" button (shared watchlist) and "Close" button (Areas.tsx:374, components/bits.tsx:100)
 - [x] Row group "Prices and sales": Median price, Growth 1 and 5 years, Price / sq ft, Homes sold, Rent / mo, Gross yield (net and gross), Buyer competition (popover); group "Compared with the city": violent, property, incidents 1 yr (Areas.tsx:291-349, 377-381) (Task 4: second group now headed "Growth, yield and incidents" under "How it compares with <city>'s <noun>s")
-- [x] Each row: label, value and a comparison bar against the city (hover shows "Area X · City Y", colour shows better or worse than the city); N/A with reason popover where thin; "No open incident data" where the town publishes none (Areas.tsx:351-366, components/MiniBar.tsx) (Task 4: StatBar, position among the city's areas in fifths, green to red or neutral blue; hover now "Area X, city Y", with the rough reason first where hatched; the bar has a text alternative)
+- [x] Each row: label, value and a comparison bar against the city (hover shows "Area X · City Y", colour shows better or worse than the city); N/A with reason popover where thin; "No open incident data" where the town publishes none (Areas.tsx:351-366, components/MiniBar.tsx) (Task 4: StatBar, position among the city's areas in fifths, green to red or neutral blue; hover now "Area X, city Y", with the rough reason first where hatched; the bar has a text alternative) (Round 2a: one line per measure: label, the city's lowest figure, bar with the middle tick, highest figure, then the value with its note beside it; no hatch: "(small sample)" (count-based reasons) or "(rough)" (other reasons) muted beside the value and said in the bar's text alternative; the hatched key is gone)
 - [x] Rows with more detail are buttons that open an extra text line (exact figures, ranges, "Could be ... with this few sales", "Homes that sold twice: N%", rent lines, yield before and after costs, buyer detail) (Areas.tsx:246, 359-363)
 - [x] Rows not shown: Homes sold for San Francisco, Price / sq ft where no floor area is on record (Alameda County), Gross yield where switched off (Areas.tsx:327)
 - [x] Listings line "Listings, <month>: N for sale · N newly listed · N% with a price cut" (Areas.tsx:383, 393-401) (Task 4: commas instead of middle dots)
@@ -315,7 +315,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] Footnote "Quarterly median" with span note and a link "Recent sales" to `#/<city>/sales` (Areas.tsx:387) (Task 4: "Quarterly median, <span note>." then the link)
 
 ### Table "All areas"
-- [x] Search box "Find an area" over name, group and ZIPs; "No area matches ..." (Areas.tsx:184, 218)
+- [x] Search box "Find an area" over name, group and ZIPs; "No area matches ..." (Areas.tsx:184, 218) (Round 2a: the whole table is closed by default behind "See all N <noun>s in a table" / "Hide the table" at the foot of the comparison card, as on Find areas; opening scrolls to it; nothing stored)
 - [x] Sortable columns: name, Median price, growth 1 and 5 years, $/sq ft, Homes sold, Rent / mo, Gross yield, Violent / 1k (popover note where the city gives one), Property (definition popover); Trend sparkline; default sort Homes sold high to low (San Francisco: median) (Areas.tsx:86, 188-200)
 - [x] First click on a column sorts high to low (name: low to high); second reverses (Areas.tsx:139)
 - [x] Row click selects the area and scrolls to the card on a phone; selected row marked (Areas.tsx:204)
@@ -332,7 +332,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [x] Section map coloured in five classes; click selects an area; hover label with violent and property rates and counts, change, and median price; "No open incident data" where none (Compare.tsx:166-196, 91-98) (Task 10: verified: hover label with violent and property rates, counts, change and median; a map click selects the area (Oxford Circle to Hunting Park, same as the old site))
 - [x] Legend with end words, class ranges, hollow swatch "No figure" / "No figure or no open data", the change note (Compare.tsx:32-42, 191-194)
 - [x] Area panel: area picker menu (sorted by name, with group), name, residents and ZIPs, meters for Violent / 1k, Property incidents / 1k, Incidents 1 yr, Median sale price, each with a city tick; Buyer competition line with popover (Compare.tsx:122-163) (Task 5: drawn as stat bars, position among the city's areas with lowest and highest under each; the tick is the city middle and the city figure is the note under each value, "city 7.3"; a short key below)
-- [x] Meters drawn muted for small areas with few incidents; N/A with reason popover (Compare.tsx:52-54, 100-120) (Task 5: hatched, as Neighborhoods, with "Small area, only N incidents" on hover)
+- [x] Meters drawn muted for small areas with few incidents; N/A with reason popover (Compare.tsx:52-54, 100-120) (Task 5: hatched, as Neighborhoods, with "Small area, only N incidents" on hover) (Round 2a: no hatch: "(small sample)" muted under the city figure and in the bar's text alternative; the "Rests on few incidents" key entry is removed. Crime has no all-areas table, so nothing to collapse)
 - [x] Opens on the most populous area that has a rate (Compare.tsx:208-214)
 - [x] Footnote naming the police source(s) with links (new tab), "last 12 months", and the violent and property definitions (Compare.tsx:245-249)
 
