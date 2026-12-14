@@ -68,6 +68,8 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
+/** Wide enough for the sheets to sit over the map (styles/finder.css, .f-stage): the map then fits the city between them. */
+const OVERLAY = () => window.matchMedia?.('(min-width: 1260px)').matches ?? false
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
 export default function ScreenerPage({ city, theme }: { city: City; theme: Theme }) {
@@ -85,9 +87,8 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: 'rank', dir: 1 })
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
+  const tableRef = useRef<HTMLElement>(null)
   const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
-
-
   const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
   const [tuning, setTuning] = useState(false)   // the goal, sliders and limits open on "Change"
   // the watchlist: starred areas, kept in this browser, carried to New listings (lib/areaPick.ts)
@@ -135,14 +136,14 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
     const list = data?.areas ?? []
     const byKey = new Map(scored.map((s) => [s.area.key, s]))
     const hiddenKeys = new Set(hidden.map((h) => h.area.key))
-    const muted = cssVar('--text-2')
+    const muted = cssVar('--paper')   // left out: blank paper, as an unsurveyed lot
     return {
       fillOf: (ai: number): SectionFill | null => {
         const a = list[ai]
         if (!a) return null
         const s = byKey.get(a.key)
         // under FIFTH_MIN_POOL ranked areas no fifths are claimed: every ranked area takes the one strongest shade
-        return s ? { color: fifthStyle(byKey.size >= FIFTH_MIN_POOL ? s.fifth : 1, ramp).background, opacity: 0.85 } : { color: muted, opacity: 0.35 }
+        return s ? { color: fifthStyle(byKey.size >= FIFTH_MIN_POOL ? s.fifth : 1, ramp).background, opacity: 0.95 } : { color: muted, opacity: 0.9 }
       },
       tipOf: (ai: number) => {
         const a = list[ai]
@@ -207,113 +208,136 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const detailOf = (a: Area, f: Factor) => f === 'yield' && a.rent != null ? [...rentLines(a, city.context), yieldRange(a)].filter(Boolean).join(' · ')
     : f === 'growth5' && change5Range(a) ? `Range ${change5Range(a)}` : f === 'growth1' && range1(a) ? `Range ${range1(a)}` : null
 
-  // the goal's main figure in words, for the ranked list ("14.4% rental yield")
+  // the goal's main figure for the ranked list ("14.4%"), named once under it ("Rental yield"); incident rates read as
+  // what they are, per 1,000 residents (their factor labels, "Fewer violent incidents", would misread)
   const top = [...active].filter((f) => f.id !== 'price').sort((a, b) => ew[b.id] - ew[a.id])[0]
-  // incident rates read as what they are, per 1,000 residents (their factor labels, "Fewer violent incidents", would
-  // read "2.6 fewer violent incidents")
-  const figure = (a: Area) => { const v = top && value(a, top.id); return v ? `${v} ${FIGURE_WORDS[top.id] ?? top.label.toLowerCase()}` : null }
+  const figure = (a: Area) => (top ? value(a, top.id) : null)
+  const figureLabel = top ? cap(FIGURE_WORDS[top.id] ?? top.label.toLowerCase()) : null
   // a tap on a row or chip: select it, and on a phone bring its card into view (the map and keyboard select only)
   const openArea = (key: string) => { setPicked(key); revealOnPhone(detailRef.current) }
+  const goalWords = goalLabel(goal.preset, presets).toLowerCase()
+  const fifthsShown = scored.length >= FIFTH_MIN_POOL
+  // the page's one sentence under the heading: what is ranked, and from what (the footer's sales count)
+  const noun = city.areaNoun.toLowerCase()
+  const from = [`${city.rows.toLocaleString('en-US')} ${city.name} home sales`, offered('yield') && 'rents', (offered('crime') || offered('property')) && 'police incident reports'].filter(Boolean) as string[]
+  const lede = `See where to buy, ${noun} by ${noun}: every one ranked for your goal from ${from.length > 1 ? `${from.slice(0, -1).join(', ')} and ${from[from.length - 1]}` : from[0]}.`
+  // the table opens under the map, out of sight on a wide screen: bring it into view
+  const toggleTable = () => { const open = !tableOpen; setTableOpen(open); if (open) requestAnimationFrame(() => tableRef.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })) }
 
   return (
     <div className="finder">
-      <section className={`card f-controls calm ${tuning ? 'open' : ''}`}>
-        <div className="lc-goal-line">
-          <span>Areas ranked for <b>{goalLabel(goal.preset, presets).toLowerCase()}</b>{budget && <> · up to ${Number(budget).toLocaleString('en-US')}</>}</span>
-          <InfoTip tip={howFor(P).join(' ')} label="How ranking works"><span className="q-mark" aria-hidden="true">?</span></InfoTip>
-          <span className="muted" aria-hidden="true">·</span>
-          <button className="lc-link" aria-expanded={tuning} onClick={() => setTuning(!tuning)}>{tuning ? 'Done' : 'Change'}</button>
-          {hidden.length > 0 && <span className="f-hidden muted" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
-        </div>
-        {tuning && <>
-        <div className="f-row">
-          <GoalPicker goal={{ ...goal, choose: (id) => { goal.choose(id); setMust([]) } }} presets={presets} />
-          <div className="f-inputs">
-            <label className="field f-inline"><span>Max price ($)</span>
-              <input id="scr-budget" inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d]/g, ''))} placeholder="No limit" /></label>
-            <label className="field f-inline"><span>Min sales / yr</span>
-              <select id="scr-min" value={minSales} onChange={(e) => setMinSales(+e.target.value)}>{[12, 30, 60, 120, 250].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-          </div>
-        </div>
-        <WeightSliders factors={shown} goal={goal} must={{ on: must, toggle: toggleMust }} />
-        <p className="f-goal">0 ignores a factor · must hides its bottom {WEAK_BELOW}%</p>
-        {partial && <div className="f-ranked">
-          <span className="f-ranked-label">Ranked:</span>
-          <Segmented label="Ranked" value={incPool ? 'inc' : 'all'} onChange={(v) => { setIncOnly(v === 'inc'); setPicked(null) }}
-            options={[{ id: 'all', label: `All ${data.areas.length} areas` }, { id: 'inc', label: `${data.areas.filter((a) => !noIncidentData(a)).length} with incident data` }]} />
-          {incidentNoneLine(city.context) && <p className="muted f-ranked-none">{incidentNoneLine(city.context)}</p>}
-          {city.context.violentRate == null && <p className="muted f-ranked-none">{VIOLENT_NONE}</p>}
-        </div>}
-        <div className="f-how">
-          <details><summary>How scoring works</summary><span className="f-how-body">{howFor(P).map((l) => <span key={l}>{l}</span>)}</span></details>
-        </div>
-        </>}
-      </section>
-
+      <p className="f-lede">{lede}</p>
       <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
-      {scored.length > 0 && !byFifth && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onFifths={() => setByFifth(true)}
-        medianWindow={`12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`}
-        figure={figure} mark={(a) => starButton(a, 'sv-star tv-star')} />}
-      {scored.length > 0 && byFifth && (
-        <section className="card f-fifthlist">
-          <header className="card-head">
-            <div><h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={FIFTH_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>{P.dated && <p>On {P.tag12} prices, the newest published</p>}
-              {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}</div>
-            <button className="ghost small" onClick={() => setByFifth(false)}>Back to list</button>
-            <p className="tv-hint">Star an area to follow its homes for sale.</p>
-          </header>
-          <div className="f-fifths">
-            {/* under FIFTH_MIN_POOL ranked areas, one group in rank order: a fifth of so few would not read true */}
-            {(scored.length >= FIFTH_MIN_POOL ? FIFTHS : [null]).map((t) => {
-              const list = t == null ? scored : scored.filter((s) => s.fifth === t)
-              return (
-                <div className={`f-fifth-row ${t == null ? 'all' : ''}`} key={t ?? 'all'}>
-                  {t != null && <Fifths fifth={t} n={scored.length} />}
-                  <div className="f-chips">
-                    {list.length === 0 && <span className="muted">none</span>}
-                    {list.map((s) => (
-                      <span key={s.area.key} className={`sv-pair ${watched(s.area) ? 'saved' : ''} ${s.area.key === sel?.area.key ? 'sel' : ''}`}>
-                        <button className={`f-chip sv-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} aria-current={s.area.key === sel?.area.key ? 'true' : undefined}
-                          onClick={() => openArea(s.area.key)} title={`#${s.rank} · score ${s.score}`}>
-                          {s.area.name}
-                        </button>
-                        {starButton(s.area, 'sv-star')}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      )}
 
-      <div className="f-split">
-        <section className="card">
-          {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} height={window.innerWidth < 600 ? 300 : 420}
+      {/* the map fills the page on water; the goal and ranked list sit in a sheet over its left edge, the selected area's
+          sheet over its right (stacked under the map on narrower screens) */}
+      <div className="f-stage">
+        <div className="f-mapbox">
+          {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
+              look={{ plat: true, pad: OVERLAY() ? { left: 330, right: 370 } : undefined }}
               selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
               onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
-            : <div className="map loading" style={{ height: window.innerWidth < 600 ? 300 : 420 }}>Loading the map…</div>}
-          <div className="map-legend">
-            {scored.length >= FIFTH_MIN_POOL ? FIFTHS.map((t) => <span key={t}><i className="key-box" style={{ background: fifthStyle(t, ramp).background }} />{cap(FIFTH_WORDS[t])}</span>)
-              : <span><i className="key-box" style={{ background: fifthStyle(1, ramp).background }} />Ranked</span>}
-            <span><i className="key-box f-key-out" />Left out</span>
-            {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
+            : <div className="map f-map loading">Loading the map…</div>}
+        </div>
+
+        <section className="f-sheet f-side">
+          <div className={`f-controls ${tuning ? 'open' : ''}`}>
+            <div className="lc-goal-line">
+              <span>Ranked for <b>{goalWords}</b>{budget && <>, up to ${Number(budget).toLocaleString('en-US')}</>}</span>
+              <InfoTip tip={howFor(P).join(' ')} label="How ranking works"><span className="q-mark" aria-hidden="true">?</span></InfoTip>
+              <button className="lc-link" aria-expanded={tuning} onClick={() => setTuning(!tuning)}>{tuning ? 'Done' : 'Change'}</button>
+              {hidden.length > 0 && <span className="f-hidden muted" title={hiddenTip}>{hidden.length} hidden by must-haves</span>}
+            </div>
+            {tuning && <>
+              <GoalPicker goal={{ ...goal, choose: (id) => { goal.choose(id); setMust([]) } }} presets={presets} />
+              <div className="f-inputs">
+                <label className="field f-inline"><span>Max price ($)</span>
+                  <input id="scr-budget" inputMode="numeric" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^\d]/g, ''))} placeholder="No limit" /></label>
+                <label className="field f-inline"><span>Min sales / yr</span>
+                  <select id="scr-min" value={minSales} onChange={(e) => setMinSales(+e.target.value)}>{[12, 30, 60, 120, 250].map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
+              </div>
+              <WeightSliders factors={shown} goal={goal} must={{ on: must, toggle: toggleMust }} />
+              <p className="f-goal">0 ignores a factor, must hides its bottom {WEAK_BELOW}%</p>
+              {partial && <div className="f-ranked">
+                <span className="f-ranked-label">Ranked:</span>
+                <Segmented label="Ranked" value={incPool ? 'inc' : 'all'} onChange={(v) => { setIncOnly(v === 'inc'); setPicked(null) }}
+                  options={[{ id: 'all', label: `All ${data.areas.length} areas` }, { id: 'inc', label: `${data.areas.filter((a) => !noIncidentData(a)).length} with incident data` }]} />
+                {incidentNoneLine(city.context) && <p className="muted f-ranked-none">{incidentNoneLine(city.context)}</p>}
+                {city.context.violentRate == null && <p className="muted f-ranked-none">{VIOLENT_NONE}</p>}
+              </div>}
+              <div className="f-how">
+                <details><summary>How scoring works</summary><span className="f-how-body">{howFor(P).map((l) => <span key={l}>{l}</span>)}</span></details>
+              </div>
+            </>}
           </div>
+
+          {scored.length > 0 && !byFifth && <RankList rows={scored} selKey={sel?.area.key} select={setPicked} open={openArea} onFifths={fifthsShown ? () => setByFifth(true) : undefined}
+            medianWindow={`12 months to ${monthLabel((data.through ?? city.through).slice(0, 7))}`}
+            figure={figure} figureLabel={figureLabel} mark={(a) => starButton(a, 'sv-star tv-star')} />}
+          {scored.length > 0 && byFifth && (
+            <div className="f-fifthlist">
+              <header className="f-fifthlist-head">
+                <h3>Best matches first{amongTowns && <span className="f-among"> {amongTowns}</span>} <InfoTip tip={FIFTH_LINE} label="About ranks"><span className="q-mark" aria-hidden="true">?</span></InfoTip></h3>
+                <button className="ghost small" onClick={() => setByFifth(false)}>Back to list</button>
+                {P.dated && <p>On {P.tag12} prices, the newest published</p>}
+                {spanNote(city, data?.through) && <p>{spanNote(city, data?.through)}</p>}
+                <p>Star an area to follow its homes for sale.</p>
+              </header>
+              <div className="f-fifths">
+                {/* under FIFTH_MIN_POOL ranked areas, one group in rank order: a fifth of so few would not read true */}
+                {(fifthsShown ? FIFTHS : [null]).map((t) => {
+                  const list = t == null ? scored : scored.filter((s) => s.fifth === t)
+                  return (
+                    <div className={`f-fifth-row ${t == null ? 'all' : ''}`} key={t ?? 'all'}>
+                      {t != null && <Fifths fifth={t} n={scored.length} />}
+                      <div className="f-chips">
+                        {list.length === 0 && <span className="muted">none</span>}
+                        {list.map((s) => (
+                          <span key={s.area.key} className={`sv-pair ${watched(s.area) ? 'saved' : ''} ${s.area.key === sel?.area.key ? 'sel' : ''}`}>
+                            <button className={`f-chip sv-chip ${s.area.key === sel?.area.key ? 'on' : ''}`} aria-current={s.area.key === sel?.area.key ? 'true' : undefined}
+                              onClick={() => openArea(s.area.key)} title={`${s.rank} of ${scored.length}, score ${s.score}`}>
+                              {s.area.name}
+                            </button>
+                            {starButton(s.area, 'sv-star')}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+          {scored.length === 0 && <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p>}
+          {scored.length > 0 && <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>}
         </section>
 
-        <section className="card f-detail" ref={detailRef}>
+        <div className="f-sheet f-legend map-legend">
+          <b>Rank for {goalWords}</b>
+          {fifthsShown ? <>
+            <span className="f-ramp" role="img" aria-label="Five shades, bottom fifth lightest, top fifth darkest">{[...FIFTHS].reverse().map((t) => <i key={t} title={cap(FIFTH_WORDS[t])} style={{ background: fifthStyle(t, ramp).background }} />)}</span>
+            <span className="f-ramp-ends"><span>Bottom fifth</span><span>Top fifth</span></span>
+          </> : <span><i className="key-box" style={{ background: fifthStyle(1, ramp).background }} />Ranked</span>}
+          <span><i className="key-box f-key-out" />Left out</span>
+          <span><i className="key-box f-key-sel" />Selected area</span>
+          {watchlist.length > 0 && <span><i className="key-box f-key-watch" />Your areas</span>}
+        </div>
+
+        <section className="f-sheet f-detail" ref={detailRef}>
           {sel ? <>
             <header className="f-detail-head">
-              <span><Fifths fifth={sel.fifth} n={scored.length} tip={fifthTip(sel)} size="big" /></span>
               <div className="f-detail-title">
-                <h2>{sel.area.name}</h2>
+                <h2><i className="f-flag" aria-hidden="true" />{sel.area.name}</h2>
+                <div className="f-standing">
+                  <Fifths fifth={sel.fifth} n={scored.length} tip={fifthTip(sel)} />
+                  <span>{sel.rank} of {scored.length} for {goalWords}{amongTowns && <span className="f-among"> {amongTowns}</span>}</span>
+                </div>
                 <div className="muted f-sub">
                   {sel.area.group && <span>{sel.area.group}</span>}
                   {zipsBeside(sel.area.name, sel.area.zips).length > 0 && <span className="f-zips">{zipsBeside(sel.area.name, sel.area.zips).join(' ')}</span>}
                 </div>
               </div>
-              <div className="f-detail-score"><b>{sel.score}</b><span>#{sel.rank} of {scored.length}</span>{amongTowns && <span className="f-among">{amongTowns}</span>}</div>
+              <div className="f-detail-score"><b>{sel.score}</b><span>score</span></div>
             </header>
             {(sel.heavyWeak || sel.missing.length > 0) && (
               <div className="f-why">
@@ -324,32 +348,29 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
             <div className="f-facts">
               {shown.map((f) => {
                 const on = ew[f.id] > 0
-                const v = f.id === 'activity' && sel.area.listings?.active != null ? `${num(sel.area.sales12)} sold · ${num(sel.area.listings.active)} for sale` : value(sel.area, f.id)
+                const v = f.id === 'activity' && sel.area.listings?.active != null ? `${num(sel.area.sales12)} sold, ${num(sel.area.listings.active)} for sale` : value(sel.area, f.id)
                 return (
                   <div className={`f-fact ${on ? '' : 'off'}`} key={f.id}>
                     <span className="f-fact-label">{f.label}{!on && <em>not weighted</em>}</span>
                     <span className="f-fact-val">{v ?? (INC.includes(f.id) && noIncidentData(sel.area) ? <span className="muted">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
                     {v == null ? <span /> : gradeBox(sel, f.id, detailOf(sel.area, f.id))}
-                    {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 mo</span>}
-                    {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 mo</span>}
-                    {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)}/mo · before costs</span>}
+                    {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 months</span>}
+                    {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 months</span>}
+                    {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)} a month, before costs</span>}
                   </div>
                 )
               })}
             </div>
             {sel.area.listings && <ListingLine l={sel.area.listings} />}
             <div className="f-detail-actions">
-              <button className={`ghost small sv-save ${watched(sel.area) ? 'on' : ''}`} aria-pressed={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)}>{watched(sel.area) ? 'Saved ✓' : 'Save area'}</button>
-              <a className="ghost small f-more" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed View</a>
+              <a className="f-open" href={`#/${city.id}/areas?area=${encodeURIComponent(sel.area.key)}`}>Detailed view</a>
+              <button className={`ghost sv-save ${watched(sel.area) ? 'on' : ''}`} aria-pressed={watched(sel.area)} onClick={() => toggleWatch(sel.area.key)}>{watched(sel.area) ? 'Saved ✓' : 'Save area'}</button>
             </div>
           </> : <p className="muted">No area selected.</p>}
         </section>
       </div>
 
-      <div className="tv-ondemand">
-        <button className="ghost" aria-expanded={tableOpen} onClick={() => setTableOpen(!tableOpen)}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>
-      </div>
-      {tableOpen && <section className="card f-rank">
+      {tableOpen && <section className="card f-rank" ref={tableRef}>
         <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} of your areas` : `${scored.length} areas ranked`}</h3></div>
           {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Your areas ({watchlist.length})</button>}
         </header>
@@ -390,8 +411,6 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
           </div>
         )}
       </section>}
-
-
     </div>
   )
 }
@@ -404,5 +423,5 @@ function ListingLine({ l }: { l: Listings }) {
     l.priceCutShare != null && `${l.priceCutShare.toFixed(0)}% with a price cut`,
   ].filter(Boolean)
   if (!parts.length) return null
-  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(' · ')}</p>
+  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(', ')}</p>
 }

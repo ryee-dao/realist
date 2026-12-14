@@ -1,64 +1,66 @@
-/* Find areas: the one-line goal, the scrolling ranked list, "Your areas", the table on request, and the quiet star on
-   rows, chips and table rows (components/RankList.tsx, pages/Screener.tsx). */
+/* Find areas: the scrolling ranked list, "Your areas", and the quiet star on rows, chips and table rows
+   (components/RankList.tsx, pages/Screener.tsx). */
 /* your areas: one line of small chips */
 .tv-yours { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; }
 .tv-yours-k { font-weight: 600; flex: none; }
 .tv-yours-list { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px; }
 .tv-yours-list::-webkit-scrollbar { display: none; }
-.tv-ychip { flex: none; border: 0; border-radius: 999px; padding: 4px 10px; background: var(--brand-soft); color: var(--brand-ink); font: 500 13px var(--font); }
+.tv-ychip { flex: none; border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 3px 10px; background: var(--surface); color: var(--text); font: 500 13px var(--font); }
 .tv-ychip span { margin-left: 6px; }
 .tv-go { margin-left: auto; flex: none; color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }
 
-/* the ranked list: every area, about six rows tall, scrolling, with a fade while there is more below */
+/* the ranked list, inside the side sheet: rank, name, then the goal's figure over the median price; the selected row
+   on paper with the survey flag before its name */
+.tv-top { display: grid; min-width: 0; }
 .tv-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .tv-head h3 { font-size: 16px; font-weight: 600; }
 .tv-count { font-size: 13px; }
-.tv-head .ghost { margin-left: auto; align-self: center; }
-.tv-hint { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--muted); }
-.tv-scroll { position: relative; margin-top: 8px; }
+.tv-head .tv-switch { margin-left: auto; font-size: 13.5px; }
+.tv-hint { flex: 1 1 100%; margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+.tv-scroll { position: relative; margin: 8px -18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .tv-scroll::after { content: ""; position: absolute; left: 0; right: 10px; bottom: 0; height: 40px; pointer-events: none;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--surface) 0%, transparent), var(--surface)); transition: opacity 0.15s; }
 .tv-scroll.end::after { opacity: 0; }
-.tv-toplist { list-style: none; margin: 0; padding: 0 6px 0 0; max-height: 300px; overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; border-radius: 10px; }
-.tv-toplist:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.tv-row { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--line); }
+.tv-toplist { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.tv-toplist:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.tv-row { display: flex; align-items: center; border-top: 1px solid var(--line); }
 .tv-row:first-child { border-top: 0; }
-.tv-pick { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; min-height: 46px; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: baseline; gap: 2px 10px; padding: 11px 4px 11px 8px; border-radius: 10px; }
-.tv-pick:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.tv-pick:hover .tv-name { text-decoration: underline; }
-.tv-row.on { background: var(--brand-soft); border-radius: 10px; }
-.tv-row.on .tv-name { color: var(--brand-ink); }
-.tv-n { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.tv-name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
-.tv-fig { font-size: 13.5px; text-align: right; color: var(--text-2); }
-.tv-fig .mp-s { display: none; }
-.tv-ondemand { display: flex; justify-content: center; }
-.tv-ondemand .ghost { padding: 10px 20px; font-size: 14px; min-height: 42px; }
+.tv-pick { all: unset; position: relative; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; min-height: 52px; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center; gap: 2px 10px; padding: 8px 2px 8px 18px; }
+.tv-pick:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.tv-pick:hover .tv-name { text-decoration: underline; text-underline-offset: 2px; }
+.tv-row.on { background: var(--paper); }
+.tv-row.on .tv-name { font-weight: 600; }
+.tv-row.on .tv-name::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; background: var(--flag); vertical-align: 0.1em; }
+.tv-n { color: var(--muted); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.tv-name { font-weight: 500; font-size: 15px; overflow-wrap: anywhere; }
+.tv-fig { display: grid; justify-items: end; line-height: 1.25; }
+.tv-fig b { font: 600 15px var(--mono); color: var(--text); white-space: nowrap; }
+.tv-price { font: 500 12.5px var(--mono); color: var(--muted); }
+.tv-key { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); text-align: right; }
 
 /* ---- the star: a real button with a label ----
    Saved: filled, with its own room in the badge. Selected, hovered or keyboard-focused: shown inside the badge's right
    end without changing its size. */
 .sv-pair { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
-.sv-chip { border-radius: 999px; padding: 4px 11px; white-space: normal; text-align: left; position: relative; }
+.sv-chip { border-radius: var(--radius); padding: 4px 11px; white-space: normal; text-align: left; position: relative; }
 .sv-star { border: 0; background: none; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; padding: 0; }
 .sv-star:hover, .sv-star.on { color: var(--brand); }
 .sv-star:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 /* on a chip: absolutely placed over the chip's own right end */
-.sv-pair > .sv-star { position: absolute; top: 0; bottom: 0; width: 28px; display: grid; place-items: center; z-index: 2; border-radius: 0 999px 999px 0; }
+.sv-pair > .sv-star { position: absolute; top: 0; bottom: 0; width: 28px; display: grid; place-items: center; z-index: 2; }
 /* saved: real room for the filled star inside the badge */
 .sv-pair.saved .sv-chip { padding-right: 28px; }
 .sv-pair.saved > .sv-star { right: 0; }
 /* not saved: the badge never changes size. On hover, keyboard focus or selection the star shows inside the badge's
    own right end, over a short fade of the badge's colour, so nothing moves and nothing leaves the badge. */
 .sv-pair:not(.saved) > .sv-star { right: 1px; top: 1px; bottom: 1px; width: 30px; justify-items: end; padding-right: 7px; opacity: 0;
-  pointer-events: none; background: linear-gradient(to right, transparent, var(--surface-2) 45%); }
-.sv-pair.sel:not(.saved) > .sv-star { background: linear-gradient(to right, transparent, var(--brand-soft) 45%); }
+  pointer-events: none; background: linear-gradient(to right, transparent, var(--surface) 45%); }
 .sv-pair:not(.saved):is(.sel, :focus-within) > .sv-star { opacity: 1; pointer-events: auto; }
 @media (hover: hover) { .sv-pair:not(.saved):hover > .sv-star { opacity: 1; pointer-events: auto; } }
 /* in the ranked list: the row keeps a slot at its right end */
-.tv-row .sv-star { flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 17px; display: grid; place-items: center; }
+.tv-row .sv-star { flex: none; width: 34px; height: 40px; margin-right: 4px; font-size: 16px; display: grid; place-items: center; }
 .tv-row .sv-star:not(.on) { opacity: 0; pointer-events: none; }
 .tv-row:is(.on, :focus-within) .sv-star { opacity: 1; pointer-events: auto; }
 @media (hover: hover) { .tv-row:hover .sv-star { opacity: 1; pointer-events: auto; } }
@@ -69,13 +71,10 @@ table.data tr:is(:hover, .sel, :focus-within) .f-star { opacity: 1; }
 .sv-save.on { background: var(--brand-soft); color: var(--brand-ink); border-color: transparent; }
 
 @media (max-width: 600px) {
-  .tv-pick { grid-template-columns: 24px minmax(0, 1fr); }
-  .tv-fig { grid-column: 2; text-align: left; }
+  .tv-scroll { margin-inline: -14px; }
+  .tv-pick { padding-left: 14px; }
   .tv-toplist { max-height: 352px; }
   .tv-yours .tv-go { font-size: 13px; }
-  .tv-count { display: none; }
-  .tv-fig .mp-l { display: none; }
-  .tv-fig .mp-s { display: inline; }
 }
 @media (pointer: coarse) {
   .sv-chip { min-height: 40px; padding-block: 8px; }

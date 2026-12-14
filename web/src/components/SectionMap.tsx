@@ -14,19 +14,23 @@ export interface SectionFill { color: string; opacity?: number }
  * `fillOf` and `tipOf` take an index into areas.json; return null from `fillOf` to leave an area unfilled.
  * Memoise both (they are effect dependencies) and include the theme in their inputs so colours follow it.
  */
-export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected, onSelect, marked, className = '', height }: {
+export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected, onSelect, marked, className = '', height, look }: {
   city: City; theme: Theme; grid: Grid
   fillOf: (areaIndex: number) => SectionFill | null
   tipOf: (areaIndex: number) => string   // HTML; escape any text with escapeHtml
   selected: number | null; onSelect: (areaIndex: number) => void
   marked?: number[]   // areas outlined in a dashed line (the watchlist)
   className?: string; height?: number
+  /** The plat look (Find areas): thin paper-coloured lines between areas, the selected area in the survey flag, and
+   *  the city fitted into the room the sheets beside it leave (`pad`: pixels kept clear at the left and right). */
+  look?: { plat: true; pad?: { left: number; right: number } }
 }) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
   const fill = useRef<L.LayerGroup | null>(null)
   const outline = useRef<L.LayerGroup | null>(null)
   const marks = useRef<L.LayerGroup | null>(null)
+  const lines = useRef<L.LayerGroup | null>(null)
   const renderer = useRef<L.Canvas | null>(null)
   const select = useRef(onSelect)
   select.current = onSelect
@@ -44,13 +48,15 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     touchFriendly(m)
     renderer.current = L.canvas({ padding: 0.5 })
     fill.current = L.layerGroup().addTo(m)
+    lines.current = L.layerGroup().addTo(m)
     marks.current = L.layerGroup().addTo(m)
     outline.current = L.layerGroup().addTo(m)
     map.current = m
     const g = grid.columns
     const pts: L.LatLngTuple[] = []
     for (let i = 0; i < g.lat.length; i++) if (g.area[i] >= 0) pts.push([g.lat[i], g.lon[i]])
-    if (pts.length) m.fitBounds(L.latLngBounds(pts), { padding: [8, 8] })
+    const pad = look?.pad
+    if (pts.length) m.fitBounds(L.latLngBounds(pts), pad ? { paddingTopLeft: [pad.left, 16], paddingBottomRight: [pad.right, 16] } : { padding: [8, 8] })
     return () => {
       // a recolour queued for the next frame must not draw on the removed canvas (React's dev double mount does this)
       const queued = (renderer.current as unknown as { _redrawRequest?: number } | null)?._redrawRequest
@@ -92,14 +98,25 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     }
   }, [grid, fillOf, theme])
 
+  // The plat look: every area's edge in a thin paper-coloured line, like lot lines on a survey plat.
+  const plat = look?.plat === true
+  useEffect(() => {
+    const group = lines.current!
+    group.clearLayers()
+    if (!plat) return
+    const all = [...new Set(grid.columns.area.filter((ai) => ai >= 0))]
+    const segs = edges(grid, all)
+    if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: cssVar('--paper'), weight: 1, interactive: false }).addTo(group)
+  }, [grid, theme, plat])
+
   // Outline the selected area: draw only the cell edges that border another area.
   useEffect(() => {
     const group = outline.current!
     group.clearLayers()
     if (selected == null) return
     const segs = edges(grid, [selected])
-    if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: cssVar('--text'), weight: 2.5, interactive: false }).addTo(group)
-  }, [grid, selected, theme])
+    if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: cssVar(plat ? '--flag' : '--text'), weight: 2.5, interactive: false }).addTo(group)
+  }, [grid, selected, theme, plat])
 
   const markKey = (marked ?? []).join(',')
   useEffect(() => {
