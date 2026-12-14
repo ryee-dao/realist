@@ -27,6 +27,27 @@ class Pick(unittest.TestCase):
         self.assertEqual(H.pick(self.pending(), 8, seed=3), H.pick(self.pending(), 8, seed=3))
         self.assertEqual(len(H.pick(self.pending()[:3], 26, seed=3)), 3)
 
+    def test_quotas_come_first(self):
+        rows = self.pending() + [(home(f"h{i}"), [{"text": "HOA $250 a month", "kind": "terms"}], ()) for i in range(3)]
+        rows += [(home("g0"), [{"text": "Pets allowed", "kind": "terms"}], ())]
+        keys = H.pick(rows, 8, seed=1, quotas=((H.has_hoa, 2), (H.hits_gap, 5)))
+        self.assertEqual(len(keys), 8)
+        self.assertTrue(all(k[0] == "h" for k in keys[:2]))   # the HOA quota first, capped
+        self.assertEqual(keys[2], "g0")                        # then the gap patterns
+        self.assertEqual(len(set(keys)), 8)
+
+
+class Predicates(unittest.TestCase):
+    def test_hoa_and_gap_patterns(self):
+        f = lambda t: [{"text": t, "kind": "terms"}]
+        for t in ("HOA $250 a month", "Special assessment ends 2027", "Maintenance $1,450 a month", "Common charges $900"):
+            self.assertTrue(H.has_hoa(f(t)), t)
+        self.assertFalse(H.has_hoa(f("Low maintenance yard")))
+        for t in ("Bowed basement wall", "Requires full renovation", "Fire sprinklers", "Must be sold together",
+                  "Pets allowed", "Furniture for sale", "Water included", "Restaurant unit: tenant pays $6,000"):
+            self.assertTrue(H.hits_gap(f(t)), t)
+        self.assertFalse(H.hits_gap(f("New roof")))
+
 
 class Rows(unittest.TestCase):
     def setUp(self):

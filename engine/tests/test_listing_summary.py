@@ -663,7 +663,144 @@ class HeadlineReviewRows(unittest.TestCase):
             self.assertEqual(self.pending(fact_list(text, "Three units"), covered=[term]), [], text)
 
     def test_version_bumped_for_the_stricter_rules(self):
-        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v4")
+        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v5")
+
+
+class HeadlineV5Rows(unittest.TestCase):
+    """The v5 change: the owner's HOA note and the gaps parked after the second stress test, one scenario per test."""
+    HOUSE = {"_city": "chicago", "_places": [], "type": "Single Family"}
+    CONDO = {"_city": "chicago", "_places": [], "type": "Condo"}
+    COOP = {"_city": "nyc", "_places": [], "type": "Co-op"}
+    MULTI = {"_city": "san-francisco", "_places": [], "type": "Multi Family"}
+
+    def check(self, h, facts, home=None):
+        return ls.check_headline_detail(h, facts, home or self.HOUSE, ls.headline_must(facts))
+
+    def assertWhy(self, h, facts, why, home=None):
+        got = self.check(h, facts, home)
+        self.assertEqual((got[0], got[1]), (None, why), h)
+
+    def assertPasses(self, h, facts, home=None):
+        self.assertEqual(self.check(h, facts, home), (h, None, []), h)
+
+    # structural words the patterns missed
+    def test_more_structural_words_are_must_terms(self):
+        for text in ("Bowed basement wall", "Bowing rear wall", "Leaning rear wall", "Shifting foundation",
+                     "Collapsed ceiling", "Joists need sistering"):
+            facts = fact_list(text, "Three units")
+            self.assertIn("structural", ls.headline_must(facts), text)
+            self.assertWhy("Three units", facts, "must-not-miss term absent")
+
+    def test_new_structural_word_beside_done_work_skips_the_listing(self):
+        self.assertTrue(ls._structural_unclear(fact_list("Collapsed ceiling repaired")))
+        self.assertTrue(ls._structural_unclear(fact_list("Bowed wall reinforced")))
+
+    # repairs and fire wording
+    def test_requires_full_renovation_is_repairs_needed(self):
+        for text in ("Existing building requires full renovation", "Requires renovation", "Home requires major repairs"):
+            self.assertIn("repairs_needed", ls.headline_must(fact_list(text)), text)
+
+    def test_fire_sprinklers_are_not_fire(self):
+        for text in ("Fire sprinklers throughout", "Fire sprinkler system", "Fire escapes on both sides",
+                     "Fire alarms in every unit"):
+            self.assertNotIn("fire_water", ls.headline_must(fact_list(text)), text)
+        self.assertIn("fire_water", ls.headline_must(fact_list("Fire damage, sprinklers set off")))
+
+    # a fact about one unit, tenant or part is not the whole property
+    def test_a_unit_fact_cut_from_its_subject_is_rejected(self):
+        facts = fact_list("Restaurant unit 4401: tenant pays $6,000 a month",
+                          "Unit 4405: 3 bedrooms, tenant pays $2,000 a month", kind="terms")
+        self.assertWhy("Tenant pays $6,000 a month", facts, "a part read as the whole", self.MULTI)
+
+    def test_a_retail_building_cut_from_its_subject_is_rejected(self):
+        facts = fact_list("237 retail building leased triple-net through May 2029", "Two units")
+        self.assertWhy("Building leased triple-net through May 2029", facts, "a part read as the whole", self.MULTI)
+
+    def test_a_feature_of_one_unit_is_not_the_buildings(self):
+        self.assertWhy("New roof, two units", fact_list("New roof on rear unit", "Two units"),
+                       "a part read as the whole", self.MULTI)
+
+    def test_a_condo_or_co_op_unit_is_the_property(self):
+        self.assertPasses("Renovated 2020", fact_list("Unit renovated 2020"), self.CONDO)
+        self.assertPasses("Renovated 2020", fact_list("Apartment renovated 2020"), self.COOP)
+
+    def test_the_part_kept_passes(self):
+        self.assertPasses("Two units, new roof, rear unit", fact_list("New roof, rear unit", "Two units"), self.MULTI)
+        self.assertWhy("Multi-unit building, new roof", fact_list("New roof on rear unit"), "a part read as the whole",
+                       self.MULTI)
+
+    # a second problem or sale term is never hidden
+    def test_occupancy_survives_a_condition_term(self):
+        facts = fact_list("Fire damage", "Tenant occupied", "Two units")
+        self.assertWhy("Fire damage, two units", facts, "second term absent")
+        self.assertPasses("Fire damage, tenant occupied", facts)
+
+    def test_occupancy_survives_a_sale_term(self):
+        facts = fact_list("Sold as-is", "Tenant in place", "Two units")
+        self.assertWhy("Sold as-is, two units", facts, "second term absent")
+        self.assertPasses("Sold as-is, tenant in place", facts)
+
+    def test_must_be_sold_together_is_a_term_that_survives(self):
+        facts = fact_list("Livable but needs cosmetic updating", "Must be sold together with the adjacent home")
+        self.assertIn("sold_together", ls.headline_must(facts))
+        self.assertWhy("Livable but needs cosmetic updating", facts, "second term absent")
+        self.assertIn("sold_together", ls.headline_must(fact_list("Two buildings sold together on two parcels")))
+
+    def test_an_unpermitted_addition_survives_needs_repairs(self):
+        facts = fact_list("Needs repairs", "Unpermitted rear addition", "Two units")
+        self.assertWhy("Needs repairs, two units", facts, "second term absent")
+        self.assertPasses("Needs repairs, unpermitted rear addition", facts)
+
+    # trivial leads
+    def test_pets_and_furniture_never_lead(self):
+        self.assertWhy("Pets allowed up to 75 lbs", fact_list("Pets allowed up to 75 lbs", "Two bedrooms"),
+                       "a trivial lead", self.COOP)
+        facts = fact_list("Furniture and art available to buy", "Indoor parking")
+        self.assertWhy("Furniture and art available to buy", facts, "a trivial lead", self.CONDO)
+        self.assertPasses("Indoor parking", facts, self.CONDO)
+
+    def test_inclusions_never_stand_as_the_headline(self):
+        facts = fact_list("Kitchen updated", "Heat and water included in HOA fee")
+        for h in ("Water included in HOA fee", "Condo, water included in HOA fee"):
+            self.assertWhy(h, facts, "a trivial lead", self.CONDO)
+
+    def test_a_trivial_fact_may_follow(self):
+        self.assertPasses("Indoor parking, pets allowed", fact_list("Indoor parking", "Pets allowed"), self.CONDO)
+
+    # HOA: a small part of the headline
+    def test_hoa_alone_is_rejected_when_more_is_known(self):
+        facts = fact_list("Garage", "HOA $250 a month")
+        self.assertWhy("HOA $250 a month", facts, "HOA alone", self.CONDO)
+        self.assertWhy("Condo, HOA $250 a month", facts, "HOA alone", self.CONDO)
+        self.assertPasses("Garage, HOA $250 a month", facts, self.CONDO)
+
+    def test_hoa_as_the_only_fact_goes_with_the_home_word(self):
+        facts = fact_list("HOA $250 a month")
+        self.assertWhy("HOA $250 a month", facts, "HOA alone", self.CONDO)
+        self.assertPasses("Condo, HOA $250 a month", facts, self.CONDO)
+
+    def test_co_op_keeps_its_own_word(self):
+        facts = fact_list("Maintenance $1,450 a month")
+        self.assertWhy("Maintenance $1,450 a month", facts, "HOA alone", self.COOP)
+        self.assertPasses("Co-op, maintenance $1,450 a month", facts, self.COOP)
+        self.assertEqual(self.check("Co-op, HOA $1,450 a month", facts, self.COOP)[1], "added words")
+
+    def test_hoa_as_a_modifier_beside_a_problem(self):
+        self.assertPasses("HOA house, needs a new roof", fact_list("Needs a new roof", "HOA $250 a month"))
+
+    def test_hoa_never_crowds_out_a_problem(self):
+        facts = fact_list("Fire damage", "HOA $250 a month", "Garage")
+        self.assertWhy("Garage, HOA $250 a month", facts, "must-not-miss term absent", self.CONDO)
+
+    def test_an_assessment_or_common_charges_is_an_hoa_fact(self):
+        for text in ("Special assessment $351 a month", "Common charges $900 a month", "Association fee $300"):
+            self.assertWhy(text, fact_list(text, "Garage"), "HOA alone", self.CONDO)
+
+    def test_the_prompt_carries_the_v5_rules(self):
+        for words in ("HOA", "pets", "furniture", "unit", "sold together", "unpermitted"):
+            self.assertIn(words, ls.HEADLINE_INSTRUCTIONS, words)
+        for why in ("a part read as the whole", "second term absent", "a trivial lead", "HOA alone"):
+            self.assertIn(why, ls.HEADLINE_PROBLEMS, why)
 
 
 class HeadlineMust(unittest.TestCase):

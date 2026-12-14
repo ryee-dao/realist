@@ -3,12 +3,13 @@
 then write a review sheet a person reads row by row. No model calls: the headlines themselves come from a run of the
 headline pass on a copy of the summary store.
 
-    python3 tools/headline_stress.py sample --cache-dir COPY --keys KEYS.json [--per-city 26]
+    python3 tools/headline_stress.py sample --cache-dir COPY --keys KEYS.json [--per-city 26] [--hoa N] [--gaps N]
     (run the headline pass on COPY for the keys in KEYS.json, saving the run's report items to ITEMS.json)
     python3 tools/headline_stress.py sheet --cache-dir COPY --keys KEYS.json [--items ITEMS.json] --out SHEET.md
 
 ``sample`` takes, per listing city, the listings the headline pass would ask (``headline_pending``: current facts,
-within HEADLINE_DAYS of the list date), problem homes first (any HEADLINE_MUST term, condition terms first) up to
+within HEADLINE_DAYS of the list date): first up to ``--hoa`` with an HOA, fee or assessment fact (``has_hoa``) and up
+to ``--gaps`` that hit a pattern the v5 rules changed (``hits_gap``), then problem homes (any HEADLINE_MUST term, condition terms first) up to
 half the sample, the rest at random (fixed seed), and prints how many current listings the pass holds back unasked
 (a must-not-miss term the safety net missed, or one no sent fact states): those always show the plain headline.
 ``sheet`` writes, for each sampled listing, its headline (or why it has none), the terms it had to say, its checked
@@ -32,10 +33,14 @@ of trivial lead (what the HOA fee or assessment includes, pets, furniture, a sel
 fact cut so that it loses its subject ("Tenant pays $6,000 a month" for a restaurant unit), "fire sprinklers" taken
 as fire, "requires full renovation" not counted as a problem, "must be sold together with the adjacent home" not a
 term, and a must rule that is met by the milder of two condition problems. SHOW_HEADLINE stays off.
+
+Run 3 (fact-headline-v5: the owner's HOA note and the gaps above) oversamples HOA facts and those patterns
+(``--hoa``, ``--gaps``); its sheet goes to an independent judge.
 """
 import argparse
 import json
 import random
+import re
 import sys
 from collections import Counter
 from datetime import date
@@ -50,6 +55,30 @@ from engine import listing_summary as ls  # noqa: E402
 CITIES = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
 PER_CITY = 26
 SEED = 11
+# Wordings the v5 rules changed (structural words, "requires renovation", sprinklers, sold together, trivial leads,
+# a unit's or a store's own terms): listings with one are oversampled so the judge sees the new rules at work.
+GAP = re.compile(r"\b(?:bow(?:ed|ing)|lean(?:s|ing)|shift(?:ed|ing)|collaps\w*|sister(?:ed|ing)|"
+                 r"requir\w* (?:\w+ ){0,2}(?:renovation|repairs?|rehab\w*)|sprinklers?|sold together|pets?|furniture|"
+                 r"furnish\w*|includ\w*|restaurant|retail|storefront|commercial)\b", re.I)
+
+
+def _texts(facts):
+    return [str(f.get("text") or "") for f in facts or [] if isinstance(f, dict)]
+
+
+def has_hoa(facts):
+    """True when a fact states an HOA, association fee, assessment, common charges or a co-op's maintenance."""
+    return any(ls._HOA.search(ls._norm(t)) for t in _texts(facts))
+
+
+def hits_gap(facts):
+    """True when a fact has a wording the v5 rules changed (GAP), or a second term sits beside a condition term
+    (occupancy, or an unpermitted part beside another condition)."""
+    if any(GAP.search(t) for t in _texts(facts)):
+        return True
+    must = set(ls.headline_must(facts))
+    cond = must & ls.HEADLINE_CONDITION
+    return bool(cond and (must & {"occupancy", "tenant_occupied"} or ("unpermitted" in cond and len(cond) > 1)))
 
 
 def load(output, cache_dir, city):
@@ -76,14 +105,20 @@ def held_back(homes, results, today):
     return out
 
 
-def pick(pending, n, seed):
-    """Keys of ``n`` listings from ``pending`` ([(home, facts, must)]): problem homes first, those with a condition
-    term before the rest, up to half of ``n``, then the others at random. Deterministic for a seed."""
+def pick(pending, n, seed, quotas=()):
+    """Keys of ``n`` listings from ``pending`` ([(home, facts, must)]): first, for each (test of the facts, count) in
+    ``quotas``, up to that many at random that pass it; then problem homes, those with a condition term before the
+    rest, up to half of ``n``; then the others at random. Deterministic for a seed."""
     rng = random.Random(seed)
-    problem = [x for x in pending if x[2]]
+    chosen = []
+    for test, count in quotas:
+        hits = [x for x in pending if x not in chosen and test(x[1])]
+        rng.shuffle(hits)
+        chosen += hits[:max(0, min(count, n - len(chosen)))]
+    problem = [x for x in pending if x[2] and x not in chosen]
     rng.shuffle(problem)
     problem.sort(key=lambda x: not (set(x[2]) & ls.HEADLINE_CONDITION))   # stable: condition terms first
-    chosen = problem[:min(len(problem), n // 2)]
+    chosen += problem[:max(0, min(len(problem), n // 2 - len(chosen)))]
     rest = [x for x in pending if x not in chosen]
     rng.shuffle(rest)
     chosen += rest[:n - len(chosen)]
@@ -159,6 +194,8 @@ def main(argv=None):
         s.add_argument("--today", type=date.fromisoformat, default=date.today())
     sub.choices["sample"].add_argument("--per-city", type=int, default=PER_CITY)
     sub.choices["sample"].add_argument("--seed", type=int, default=SEED)
+    sub.choices["sample"].add_argument("--hoa", type=int, default=0, help="per city, listings with an HOA fact first")
+    sub.choices["sample"].add_argument("--gaps", type=int, default=0, help="per city, then listings hitting GAP")
     sub.choices["sheet"].add_argument("--items", type=Path, help="the run's report items, by key (why and raw)")
     sub.choices["sheet"].add_argument("--out", type=Path, required=True)
     sub.choices["sheet"].add_argument("--version", help="the HEADLINE_VERSION the run wrote (default: today's)")
@@ -168,9 +205,11 @@ def main(argv=None):
         for city in CITIES:
             homes, results = load(a.output, a.cache_dir, city)
             pending = ls.headline_pending(homes, results, a.today)
-            keys[city] = pick(pending, a.per_city, a.seed + CITIES.index(city))
+            keys[city] = pick(pending, a.per_city, a.seed + CITIES.index(city), ((has_hoa, a.hoa), (hits_gap, a.gaps)))
+            got = [x for x in pending if ls.listing_key(x[0]) in set(keys[city])]
             print(f"{city}: {len(pending)} would be asked, {sum(1 for x in pending if x[2])} with a problem or sale "
-                  f"term; sampled {len(keys[city])}; held back unasked: {dict(held_back(homes, results, a.today))}")
+                  f"term; sampled {len(keys[city])} ({sum(has_hoa(x[1]) for x in got)} HOA, "
+                  f"{sum(hits_gap(x[1]) for x in got)} gap); held back unasked: {dict(held_back(homes, results, a.today))}")
         a.keys.write_text(json.dumps(keys, indent=1))
         return 0
     keys = json.loads(a.keys.read_text())

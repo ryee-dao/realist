@@ -163,6 +163,11 @@ record's floor area is always printed on the line, so a smaller gap is still vis
 - Must-not-miss terms come first: when the listing's safety-net terms include as-is, cash only, auction, tenants,
   damage and the like, the headline must carry one of them, or it is dropped. A headline must never make a
   problem home sound clean.
+- Since v5 (owner's HOA note): an HOA, association fee, assessment, common charges or co-op maintenance is a short
+  part of a headline, in the fact's own word, never all of it while another fact is worth saying, and alone only with
+  the home word. Never a lead: pets, furniture, what a fee includes. Occupancy, an unpermitted part and "sold together"
+  are said beside the most serious term, or the listing gets no written headline; so does a phrase cut from the unit,
+  tenant or store a fact is about.
 - Budget: its own per-run cap, sized so the backlog (about 620 listings with facts today) clears within a week of
   daily runs; batched like the main call. Builder sets the number from measured cost.
 - Launch order: the redesign ships with plain headlines on every row. Written headlines are held behind a switch
