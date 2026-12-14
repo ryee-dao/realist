@@ -5,8 +5,9 @@ import { City, Grid } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { touchFriendly } from './MapView'
 
-/** How one area's cells are filled. `color` must be a resolved colour (canvas cannot read CSS variables). */
-export interface SectionFill { color: string; opacity?: number }
+/** How one area's cells are filled. `color` must be a resolved colour (canvas cannot read CSS variables). `edge`: in
+ *  the plat look, the colour of the area's own lot lines (default the paper colour). */
+export interface SectionFill { color: string; opacity?: number; edge?: string }
 
 /**
  * Neighbourhoods drawn as filled sections: each grid cell (grid.json) is a small square coloured by its area,
@@ -22,7 +23,8 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
   marked?: number[]   // areas outlined in a dashed line (the watchlist)
   className?: string; height?: number
   /** The plat look (Find areas): thin paper-coloured lines between areas, the selected area in the survey flag, and
-   *  the city fitted into the room the sheets beside it leave (`pad`: pixels kept clear at the left and right). */
+   *  the city fitted into the room the sheets beside it leave (`pad`: pixels kept clear at the left and right; the city
+   *  is fitted again when it changes, as when the layout crosses a breakpoint). */
   look?: { plat: true; pad?: { left: number; right: number } }
 }) {
   const el = useRef<HTMLDivElement>(null)
@@ -52,11 +54,6 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     marks.current = L.layerGroup().addTo(m)
     outline.current = L.layerGroup().addTo(m)
     map.current = m
-    const g = grid.columns
-    const pts: L.LatLngTuple[] = []
-    for (let i = 0; i < g.lat.length; i++) if (g.area[i] >= 0) pts.push([g.lat[i], g.lon[i]])
-    const pad = look?.pad
-    if (pts.length) m.fitBounds(L.latLngBounds(pts), pad ? { paddingTopLeft: [pad.left, 16], paddingBottomRight: [pad.right, 16] } : { padding: [8, 8] })
     return () => {
       // a recolour queued for the next frame must not draw on the removed canvas (React's dev double mount does this)
       const queued = (renderer.current as unknown as { _redrawRequest?: number } | null)?._redrawRequest
@@ -65,6 +62,18 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Fit the city to the map, clear of any sheets over it; again whenever that room changes.
+  const padL = look?.pad?.left, padR = look?.pad?.right
+  useEffect(() => {
+    const m = map.current!
+    const g = grid.columns
+    const pts: L.LatLngTuple[] = []
+    for (let i = 0; i < g.lat.length; i++) if (g.area[i] >= 0) pts.push([g.lat[i], g.lon[i]])
+    if (!pts.length) return
+    m.invalidateSize()
+    m.fitBounds(L.latLngBounds(pts), padL != null && padR != null ? { paddingTopLeft: [padL, 16], paddingBottomRight: [padR, 16], animate: false } : { padding: [8, 8], animate: false })
+  }, [grid, padL, padR])
 
   // The cells are built once per grid; a change of weights or theme only recolours them (one canvas redraw),
   // rather than tearing down and rebuilding some 1,500 layers on every slider step.
@@ -98,16 +107,32 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     }
   }, [grid, fillOf, theme])
 
-  // The plat look: every area's edge in a thin paper-coloured line, like lot lines on a survey plat.
+  // The plat look: every area's edge in a thin line, like lot lines on a survey plat: paper-coloured, or the area's own
+  // `edge` colour (drawn last, so it shows where it meets a paper line). Redrawn only when the areas' edge colours change.
   const plat = look?.plat === true
+  const drawnEdges = useRef('')
   useEffect(() => {
     const group = lines.current!
+    const byColor = new Map<string, number[]>()
+    if (plat) {
+      const paper = cssVar('--paper')
+      for (const ai of new Set(grid.columns.area)) {
+        if (ai < 0) continue
+        const c = fillOf(ai)?.edge ?? paper
+        byColor.set(c, [...(byColor.get(c) ?? []), ai])
+      }
+    }
+    const key = JSON.stringify([...byColor])
+    if (key === drawnEdges.current) return
+    drawnEdges.current = key
     group.clearLayers()
-    if (!plat) return
-    const all = [...new Set(grid.columns.area.filter((ai) => ai >= 0))]
-    const segs = edges(grid, all)
-    if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: cssVar('--paper'), weight: 1, interactive: false }).addTo(group)
-  }, [grid, theme, plat])
+    const paper = cssVar('--paper')
+    const order = [...byColor.keys()].sort((a, b) => (a === paper ? -1 : b === paper ? 1 : 0))
+    for (const c of order) {
+      const segs = edges(grid, byColor.get(c)!)
+      if (segs.length) L.polyline(segs, { renderer: renderer.current!, color: c, weight: 1, interactive: false }).addTo(group)
+    }
+  }, [grid, fillOf, theme, plat])
 
   // Outline the selected area: draw only the cell edges that border another area.
   useEffect(() => {

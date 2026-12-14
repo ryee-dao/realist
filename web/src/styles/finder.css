@@ -20,7 +20,7 @@
    The map fills the page on water; areas are shaded by fifth on the teal ramp with paper-coloured lines between them
    (components/SectionMap.tsx `look`). On wide screens the goal and ranked list sit in a flat sheet over the map's left
    edge and the selected area's sheet over its right; narrower, the sheets stack under the map. */
-.finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; container-type: inline-size; }
 .f-lede { margin: -10px 0 0; max-width: 62ch; font-size: 17px; line-height: 1.45; color: var(--text-2); }
 
 .f-stage { --map-h: 460px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -34,17 +34,25 @@
 .f-side { grid-row: 3; grid-column: 1; }
 .f-detail { grid-row: 3; grid-column: 2; }
 
-@media (min-width: 1260px) {
+/* the sheets go over the map only where the page's content is wide enough to leave the city room between them (the
+   map's fit padding is measured from the sheets: pages/Screener.tsx sheetPad) */
+@container (min-width: 1100px) {
   .f-stage { --map-h: clamp(640px, calc(100vh - 150px), 860px); grid-template-columns: 300px minmax(0, 1fr) 340px; grid-template-rows: var(--map-h) auto; gap: 0; }
   .f-mapbox { grid-row: 1; grid-column: 1 / -1; }
-  .f-side { grid-row: 1 / span 2; grid-column: 1; margin: 16px 0 0 16px; }
+  /* the left sheet stays inside the map's height and scrolls on its own, so the map stays in view while sliders move;
+     the list (or the fifths) takes the room the goal leaves */
+  .f-stage > .f-side { grid-row: 1; grid-column: 1; margin: 16px 0 0 16px; max-height: calc(var(--map-h) - 32px); overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; }
+  .f-side > * { flex: none; }
+  .f-side > .tv-top, .f-side > .f-fifthlist { flex: 1 1 auto; min-height: 240px; display: flex; flex-direction: column; }
+  .f-side .tv-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .f-side .tv-toplist { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .f-side .f-fifths { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
   .f-detail { grid-row: 1 / span 2; grid-column: 3; margin: 16px 16px 0 0; }
   .f-legend { grid-row: 1; grid-column: 2; align-self: end; margin: 0 0 16px 16px; }
   /* Leaflet's zoom buttons and credit move clear of the sheets */
   .f-stage .leaflet-left { left: 332px; }
   .f-stage .leaflet-right { right: 372px; }
-  .f-side .tv-toplist { max-height: calc(var(--map-h) - 290px); }
-  .f-side .f-fifths { max-height: calc(var(--map-h) - 250px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 }
 @media (max-width: 760px) {
   .f-stage { grid-template-columns: minmax(0, 1fr); }
@@ -78,7 +86,7 @@
 .f-inline input, .f-inline select { width: 100%; padding-block: 5px; }
 .f-side .weights.f-weights, .f-side .weights.f-weights.n7 { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 22px; }
 .f-goal { margin: 0; font-size: 12.5px; color: var(--muted); }
-.f-tablebtn, .tv-switch { justify-self: start; border: 0; background: none; padding: 0; color: var(--brand-ink); font: 500 14px var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.f-tablebtn, .tv-switch { justify-self: start; align-self: flex-start; border: 0; background: none; padding: 0; color: var(--brand-ink); font: 500 14px var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* every area by fifth, inside the side sheet */
 .f-fifthlist { display: grid; gap: 10px; }
@@ -95,7 +103,7 @@
 /* here a chip is an area: flat, square, and the selected one flagged */
 .f-fifthlist .f-chip { border-color: var(--line-strong); background: var(--surface); border-radius: var(--radius); font-size: 12.5px; }
 .f-fifthlist .f-chip:hover { border-color: var(--ink); }
-.f-fifthlist .f-chip.on { border-color: var(--flag); background: var(--surface); box-shadow: inset 3px 0 0 var(--flag); color: var(--text); }
+.f-fifthlist .f-chip.on { border-color: var(--flag); border-left-width: 3px; padding-left: 5px; background: var(--surface); color: var(--text); }
 
 /* the selected area's sheet */
 .f-detail { display: grid; gap: 12px; align-content: start; scroll-margin: 16px; }

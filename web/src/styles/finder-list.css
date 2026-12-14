@@ -51,7 +51,8 @@
 /* on a chip: absolutely placed over the chip's own right end */
 .sv-pair > .sv-star { position: absolute; top: 0; bottom: 0; width: 28px; display: grid; place-items: center; z-index: 2; }
 /* saved: real room for the filled star inside the badge */
-.sv-pair.saved .sv-chip { padding-right: 28px; }
+/* saved, or selected (its star shows): room for the star inside the badge, so it never covers the name */
+.sv-pair:is(.saved, .sel) .sv-chip { padding-right: 28px; }
 .sv-pair.saved > .sv-star { right: 0; }
 /* not saved: the badge never changes size. On hover, keyboard focus or selection the star shows inside the badge's
    own right end, over a short fade of the badge's colour, so nothing moves and nothing leaves the badge. */
@@ -79,7 +80,7 @@ table.data tr:is(:hover, .sel, :focus-within) .f-star { opacity: 1; }
 @media (pointer: coarse) {
   .sv-chip { min-height: 40px; padding-block: 8px; }
   .sv-pair.saved > .sv-star { width: 34px; }
-  .sv-pair.saved .sv-chip { padding-right: 34px; }
+  .sv-pair:is(.saved, .sel) .sv-chip { padding-right: 34px; }
   .tv-ychip, .city-btn, .lc-goal-line .lc-link { min-height: 40px; }
 
 }

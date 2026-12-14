@@ -3,8 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
-import { rentLines, yieldRange } from '../lib/rent'
-import { change5Range, incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Fifth, FIFTH_MIN_POOL, FIFTH_WORDS, FIFTHS, fifthStyle, useRamp, WEAK_BELOW } from '../lib/grades'
+import { incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Fifth, FIFTH_MIN_POOL, FIFTH_WORDS, FIFTHS, fifthStyle, useRamp, WEAK_BELOW } from '../lib/grades'
 import { goalFifthTip, goalLabel, effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
 import { useGoal } from '../lib/useGoal'
 import { GoalPicker, WeightSliders } from '../components/GoalWeights'
@@ -24,9 +23,6 @@ const VIOLENT_NONE = 'No violent incident figures: the published files don’t m
 
 // one method for every area: the change in the median sale price
 const g5 = (a: Area) => a.change5y
-const sgn = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(0)}%`
-/** "−8% to +12%": where a 1-year change likely lies; null without a range. */
-const range1 = (a: Area) => (a.medianYoYLow != null && a.medianYoYHigh != null ? `${sgn(a.medianYoYLow)} to ${sgn(a.medianYoYHigh)}` : null)
 
 /** Short display value for a factor. */
 function value(a: Area, f: Factor): string | null {
@@ -68,8 +64,15 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-/** Wide enough for the sheets to sit over the map (styles/finder.css, .f-stage): the map then fits the city between them. */
-const OVERLAY = () => window.matchMedia?.('(min-width: 1260px)').matches ?? false
+/** Where the sheets sit over the map (styles/finder.css, the .finder container query), the room they cover at the map's
+ *  left and right, measured, so the city is fitted between them; null where they stack under the map. */
+function sheetPad(stage: HTMLElement | null): { left: number; right: number } | null {
+  const map = stage?.querySelector('.f-mapbox')?.getBoundingClientRect()
+  const side = stage?.querySelector('.f-side')?.getBoundingClientRect()
+  const detail = stage?.querySelector('.f-detail')?.getBoundingClientRect()
+  if (!map || !side || !detail || side.top >= map.bottom) return null
+  return { left: Math.round(side.right - map.left) + 16, right: Math.round(map.right - detail.left) + 16 }
+}
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
 export default function ScreenerPage({ city, theme }: { city: City; theme: Theme }) {
@@ -88,6 +91,18 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
   const tableRef = useRef<HTMLElement>(null)
+  // the sheets' room over the map, re-measured when the stage changes size (a resize or a turn across the breakpoint)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const [pad, setPad] = useState<{ left: number; right: number } | null>(null)
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const measure = () => setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right ? old : p })
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
   const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
   const [tuning, setTuning] = useState(false)   // the goal, sliders and limits open on "Change"
@@ -136,14 +151,15 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
     const list = data?.areas ?? []
     const byKey = new Map(scored.map((s) => [s.area.key, s]))
     const hiddenKeys = new Set(hidden.map((h) => h.area.key))
-    const muted = cssVar('--paper')   // left out: blank paper, as an unsurveyed lot
+    const muted = cssVar('--paper')   // left out: blank paper, as an unsurveyed lot, with lot lines that show on paper
+    const outEdge = cssVar('--line')
     return {
       fillOf: (ai: number): SectionFill | null => {
         const a = list[ai]
         if (!a) return null
         const s = byKey.get(a.key)
         // under FIFTH_MIN_POOL ranked areas no fifths are claimed: every ranked area takes the one strongest shade
-        return s ? { color: fifthStyle(byKey.size >= FIFTH_MIN_POOL ? s.fifth : 1, ramp).background, opacity: 0.95 } : { color: muted, opacity: 0.9 }
+        return s ? { color: fifthStyle(byKey.size >= FIFTH_MIN_POOL ? s.fifth : 1, ramp).background, opacity: 0.95 } : { color: muted, opacity: 0.9, edge: outEdge }
       },
       tipOf: (ai: number) => {
         const a = list[ai]
@@ -190,10 +206,8 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   }
   // a fifth's popover: where the area sits, the pool and the goal
   const fifthTip = (s: Scored) => goalFifthTip(s.fifth, scored.length, goalLabel(goal.preset, presets), city.name)
-  // the grade square's instant popover: what a letter is ranked on, or why N/A (with the count); `more` adds the cell's
-  // own detail (a range, rent lines)
-  const gradeBox = (s: Scored, f: Factor, more?: string | null) => {
-    void more   // hover is one line; the detail panel has the rest
+  // the grade square's instant popover, one line: what a letter is ranked on, or why N/A (with the count)
+  const gradeBox = (s: Scored, f: Factor) => {
     const g = gradeOf(s.pctl[f])
     if (g == null) return <span className="f-nodata">{f === 'yield' && s.area.yield != null ? 'not graded' : THIN[f] ? '' : 'no data'}</span>
     const label = FACTORS_HERE.find((x) => x.id === f)!.label
@@ -201,12 +215,9 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
     const hollow = id != null && gradeHollow(s.area, id)      // few sales, or a small area with few incidents (lib/grades.ts gradeHollow)
     const head = hollow ? hollowTip(s.area, id!, g, f === 'growth1' && flat1)
       : id ? gradeTip(g, id, city.name) : `Better than ${s.pctl[f]}% of ranked areas for ${label.toLowerCase()}`
-    const tip = head   // one line on hover; the detail panel has the rest
     const sq = <span className={`g-sq ${g === 'E' ? 'e' : ''} ${hollow ? 'hollow' : ''}`} style={hollow ? hollowStyle(g, ramp) : gradeStyle(g, ramp)}>{g}</span>
-    return <span className="g-slot"><InfoTip tip={tip} label={head}>{sq}</InfoTip></span>
+    return <span className="g-slot"><InfoTip tip={head} label={head}>{sq}</InfoTip></span>
   }
-  const detailOf = (a: Area, f: Factor) => f === 'yield' && a.rent != null ? [...rentLines(a, city.context), yieldRange(a)].filter(Boolean).join(' · ')
-    : f === 'growth5' && change5Range(a) ? `Range ${change5Range(a)}` : f === 'growth1' && range1(a) ? `Range ${range1(a)}` : null
 
   // the goal's main figure for the ranked list ("14.4%"), named once under it ("Rental yield"); incident rates read as
   // what they are, per 1,000 residents (their factor labels, "Fewer violent incidents", would misread)
@@ -231,10 +242,10 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
 
       {/* the map fills the page on water; the goal and ranked list sit in a sheet over its left edge, the selected area's
           sheet over its right (stacked under the map on narrower screens) */}
-      <div className="f-stage">
+      <div className="f-stage" ref={stageRef}>
         <div className="f-mapbox">
           {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
-              look={{ plat: true, pad: OVERLAY() ? { left: 330, right: 370 } : undefined }}
+              look={{ plat: true, pad: pad ?? undefined }}
               selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
               onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
             : <div className="map f-map loading">Loading the map…</div>}
@@ -353,7 +364,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
                   <div className={`f-fact ${on ? '' : 'off'}`} key={f.id}>
                     <span className="f-fact-label">{f.label}{!on && <em>not weighted</em>}</span>
                     <span className="f-fact-val">{v ?? (INC.includes(f.id) && noIncidentData(sel.area) ? <span className="muted">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(sel.area, THIN[f.id]!)} /> : <span className="muted">no data</span>)}</span>
-                    {v == null ? <span /> : gradeBox(sel, f.id, detailOf(sel.area, f.id))}
+                    {v == null ? <span /> : gradeBox(sel, f.id)}
                     {v != null && f.id === 'crime' && <span className="f-fact-note">{incidentsWord(sel.area.violentCount, num)} in 12 months</span>}
                     {v != null && f.id === 'property' && <span className="f-fact-note">{incidentsWord(sel.area.propertyCount, num)} in 12 months</span>}
                     {v != null && f.id === 'yield' && <span className="f-fact-note">Rent {usd(sel.area.rent)} a month, before costs</span>}
@@ -388,18 +399,18 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
               </tr></thead>
               <tbody>
                 {listed.map((s) => {
-                  const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(' · ')
+                  const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(', ')
                   return (
                     <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => openArea(s.area.key)}>
                       <td className="f-star-c">{starButton(s.area)}</td>
                       <td className="rank">{s.rank}</td>
-                      <td className="f-name" title={`${s.area.name}${sub ? ` · ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
+                      <td className="f-name" title={`${s.area.name}${sub ? `, ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
                       <td><span className="f-ts"><Fifths fifth={s.fifth} n={scored.length} tip={fifthTip(s)} words={false} /><b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
                       {active.map((f) => {
                         const v = value(s.area, f.id)
                         return (
                           <td key={f.id} className="num">
-                            {v == null ? (INC.includes(f.id) && noIncidentData(s.area) ? <span className="f-nodata">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id, f.id === 'growth5' || f.id === 'growth1' ? detailOf(s.area, f.id) : null)}</span>}
+                            {v == null ? (INC.includes(f.id) && noIncidentData(s.area) ? <span className="f-nodata">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id)}</span>}
                           </td>
                         )
                       })}
