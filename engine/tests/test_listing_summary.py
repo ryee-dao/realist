@@ -555,13 +555,13 @@ class HeadlineStressRows(unittest.TestCase):
     def test_m7_needs_substantial_renovation_is_a_condition(self):
         self.assertIn("repairs_needed", ls.headline_must(fact_list("Needs substantial renovation and improvement")))
 
-    def test_m7_a_completed_structural_repair_is_not_a_must_term(self):
-        self.assertNotIn("structural", ls.headline_must(fact_list("Structural beam newly installed; brick repointing done")))
+    def test_m7_a_structural_fact_with_done_work_is_unclear(self):
+        self.assertTrue(ls._structural_unclear(fact_list("Structural beam newly installed; brick repointing done")))
 
-    def test_m7_the_update_cannot_lead_on_a_home_that_needs_renovation(self):
+    def test_m7_the_listing_that_needs_renovation_is_skipped(self):
         facts = [{"text": "Needs substantial renovation and improvement", "kind": "issue"},
                  {"text": "Structural beam newly installed", "kind": "update"}]
-        self.assertEqual(self.check("Structural beam newly installed", facts)[1], "must-not-miss term absent")
+        self.assertEqual(HeadlineReviewRows.pending(HeadlineReviewRows(), facts), [])
 
     def test_m9_a_thousands_comma_does_not_split_a_phrase(self):
         facts = fact_list("Deeded parking space costs extra $30,000")
@@ -624,9 +624,20 @@ class HeadlineReviewRows(unittest.TestCase):
                "safetyNet": {"covered": list(covered), "missed": []}}
         return ls.headline_pending([home], {"A": rec})
 
-    def test_structural_beside_new_work_in_another_clause_still_counts(self):
-        for text in ("New roof, foundation cracks", "Sagging floors, new windows"):
-            self.assertIn("structural", ls.headline_must(fact_list(text)), text)
+    def test_structural_wording_with_done_work_in_the_same_fact_skips_the_listing(self):
+        for text in ("Foundation cracks next to new addition", "Foundation work completed but settling continues",
+                     "Foundation recently repaired, new cracks visible", "Structural beam newly installed",
+                     "Sagging floor joists newly reinforced", "Structural beam replaced 2022",
+                     "New roof, foundation cracks", "Sagging floors, new windows"):
+            self.assertEqual(self.pending(fact_list(text, "Three units")), [], text)
+
+    def test_sagging_floors_alone_are_structural(self):
+        facts = fact_list("Sagging floors", "Three units")
+        self.assertIn("structural", ls.headline_must(facts))
+        self.assertEqual(len(self.pending(facts)), 1)
+
+    def test_cracks_are_structural_in_a_headline(self):
+        self.assertIn("structural", ls.headline_must(fact_list("Cracked foundation wall")))
 
     def test_structural_work_that_needs_doing_counts(self):
         self.assertIn("structural", ls.headline_must(fact_list("Structural work needs to be done")))
@@ -652,7 +663,7 @@ class HeadlineReviewRows(unittest.TestCase):
             self.assertEqual(self.pending(fact_list(text, "Three units"), covered=[term]), [], text)
 
     def test_version_bumped_for_the_stricter_rules(self):
-        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v3")
+        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v4")
 
 
 class HeadlineMust(unittest.TestCase):
