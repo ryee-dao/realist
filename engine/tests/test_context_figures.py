@@ -154,6 +154,12 @@ class ListingCardGuardTests(unittest.TestCase):
         self.assertEqual((f["active"], f["newListings"]), (13, 5))
         self.assertAlmostEqual(f["newShare"], 0.4225)                             # not 5 / 13 = 38%
 
+    def test_newly_listed_share_only_over_zips_with_both_counts(self):
+        # B has homes for sale but no newly listed figure: its 100 for sale stay in the count shown, not in the share
+        f = analytics.listing_figures({"A": 8, "B": 2}, {"A": self.rec(100, new=30), "B": self.rec(100)})
+        self.assertEqual((f["active"], f["newListings"]), (200, 30))
+        self.assertAlmostEqual(f["newShare"], 0.3)                                # not 30 / 200 = 15%
+
     def test_no_newly_listed_share_under_10_homes_for_sale_or_above_all_of_them(self):
         self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(9, new=3)})["newShare"])
         self.assertAlmostEqual(analytics.listing_figures({"A": 1}, {"A": self.rec(10, new=3)})["newShare"], 0.3)

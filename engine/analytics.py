@@ -486,8 +486,9 @@ def listing_figures(zips, listings, zip_sales=None):
 
     The change in homes for sale and the price-cut share are left unrounded, so the page rounds each once. That change
     is left out when the ZIPs' own counts a year ago total under 20. `newShare` (0-1, unrounded) is newly listed over
-    for sale from the unrounded counts; none under 10 homes shown for sale or where newly listed exceeds them. The
-    price-cut share needs 50 homes for sale (unrounded), and its change 50 in both months.
+    for sale from the unrounded counts, both summed over only the ZIPs that have both; none under 10 homes shown for sale
+    or where newly listed exceeds them. The price-cut share needs 50 homes for sale (unrounded), and its change 50 in
+    both months.
     """
     total = sum(zips.values())
     if not total or not listings:
@@ -525,6 +526,10 @@ def listing_figures(zips, listings, zip_sales=None):
         out[name] = now * 100 if field == "cut" else round(now)    # the cut share unrounded: the page rounds it once
         out[f"{name}YoY"] = yoy
     act, new = raw.get("active"), raw.get("new")
+    if act is not None and new is not None:       # the share only over ZIPs with both counts (the counts shown keep their own)
+        both = {z: n for z, n in zips.items() if z in listings and _num(listings[z].get("active")) is not None
+                and _num(listings[z].get("new")) is not None}
+        act, new = level("active", both, "active", True), level("new", both, "new", True)
     out["newShare"] = (new / act if act is not None and new is not None and act > 0 and new <= act
                        and out["active"] >= NEW_SHARE_MIN_ACTIVE else None)
     if (act or 0) < CUT_MIN_LISTINGS:
