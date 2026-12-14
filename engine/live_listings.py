@@ -2548,4 +2548,6 @@ if __name__ == "__main__":
     if not args.backfill_only:   # a backfill-only run leaves the cards to the next harvest or Data pipeline
         from . import listing_cards   # rebuild the New listings page's cards from the merged files (never fails the run)
         listing_cards.refresh(args.output, chosen)
+        from . import lot_drawings   # the cards' lot drawings: new ones only, cached; never fails the run
+        lot_drawings.refresh(args.output, [c for c in chosen if c in lot_drawings.SOURCES])
     sys.exit(0 if all(results) else 1)

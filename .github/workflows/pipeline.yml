@@ -331,6 +331,9 @@ jobs:
             --cache-dir store/listing-analysis || echo "::warning::Could not build listing tags"
           # The New listings page's cards: merged listings + this run's area figures and price model (and tags if present)
           python -m engine.listing_cards --output web/public/data --listings harvested-listings --store store || echo "::warning::Could not build listing cards"
+          # Lot drawings for the cards (public parcel outlines, engine/lot_drawings.py): up to 60 new a city a run,
+          # cached in store/listing-lots (saved with the listing seed below) and never fetched twice
+          python -m engine.lot_drawings --output web/public/data --store store || echo "::warning::Could not build lot drawings"
           # These were only inputs to the two steps above; no page reads them, so they are not published.
           # Philadelphia's sales.json stays: the Photo tags workflow fetches it from the deployed site.
           for city in philadelphia nyc chicago san-francisco alameda norfolk; do
@@ -407,6 +410,9 @@ jobs:
           # the cards' last-sale cache (engine/last_sales.py): public recorded sale dates and prices per listed address,
           # kept so each run asks the city records only about addresses not answered yet
           for f in _lookups/*_last_sales.json; do if [ -e "$f" ]; then git add "$f"; fi; done
+          # the lot drawings' cache (engine/lot_drawings.py): finished drawings of public parcel outlines, so no
+          # listing's outlines are fetched twice
+          if [ -d listing-lots ]; then git add listing-lots; fi
           if [ "$WATCH_OK" = true ] && [ -d listing-watch ]; then git add listing-watch; fi
           if git diff --cached --quiet; then
             echo "Listing seed unchanged."

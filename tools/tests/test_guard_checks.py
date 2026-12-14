@@ -631,3 +631,15 @@ class CondoCards(unittest.TestCase):
         self.assertTrue(any("differs between" in f for f in g.check_condo_cards(self.doc(), other)))
         self.assertEqual(g.check_condo_cards(self.doc(), dict(other, estimateDate="2026-11-30")), [])   # another day
         self.assertEqual(g.check_condo_cards({"cards": []}, None)[0], "SKIP")
+
+
+class TestLotDrawings(unittest.TestCase):
+    CARDS = {"cards": [{"id": "1 A ST"}, {"id": "2 B ST"}]}
+
+    def test_drawings_of_current_cards_pass(self):
+        self.assertEqual(g.check_lot_drawings(self.CARDS, {"lots": {"1 A ST": {"home": "", "near": ""}}}, 1000), [])
+
+    def test_stray_drawing_or_large_file_fails(self):
+        self.assertTrue(any("no card" in f for f in g.check_lot_drawings(self.CARDS, {"lots": {"9 Z ST": {}}}, 1000)))
+        self.assertTrue(any("over" in f for f in g.check_lot_drawings(self.CARDS, {"lots": {}}, 1_600_000)))
+        self.assertEqual(g.check_lot_drawings(self.CARDS, {}, 10), ["missing: listing-lots.json lots"])

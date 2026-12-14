@@ -60,6 +60,8 @@ Checks
      the site fills a grade where the area's own or expected count reaches the floor (gradeShown: hollow only for a
      small area with few incidents) and draws it hollow below (gradeHollow, Areas and Find areas), and Find areas scores every area on
      its shrunk rate's percentile (no fixed 50).
+  7  Lot drawings (every city with <city>/listing-lots.json, engine/lot_drawings.py): every drawing's id is a card in
+     the same city's listing-cards.json, and the file is at most 1.5 MB. SKIPPED where no drawings were built.
 """
 import argparse
 import contextlib
@@ -101,6 +103,7 @@ NOISE_RATIO_LOW, NOISE_RATIO_HIGH = 0.85, 1.15   # stated growth noise against r
                                                  # review found 0.93-1.0; 20 quick splits move the ratio ~2-3%
 NOISE_SPLITS = 20                   # seeded half-sample splits behind 4g
 TIER_MIN_PARTS = 2                  # a tier from one figure is that figure's grade dressed up as a blend
+LOTS_MAX_BYTES = 1_500_000          # a city's lot drawings load after its list; past this they would slow the page
 MAX_EXAMPLES = 5                    # failures listed per line; the rest are counted
 
 CITIES_ORDER = ("philadelphia", "nyc", "chicago")
@@ -375,6 +378,19 @@ def check_condo_cards(cards_doc, model_section, notes=None):
                 fails.append(f"{g} ratio differs between model.json and listing-cards.json on {block['estimateDate']}")
     _note(notes, f"{len(cards)} priced condo cards checked; cards as of {block.get('estimateDate')}, model.json as of "
                  f"{(model_section or {}).get('estimateDate')}" + ("" if same_day else " (different days: each card's stated ratio checked)"))
+    return fails
+
+
+def check_lot_drawings(cards_doc, lots_doc, size, max_bytes=LOTS_MAX_BYTES, notes=None):
+    """Every lot drawing belongs to a card in the same city's cards file, and the file is no larger than max_bytes."""
+    ids = {c.get("id") for c in (cards_doc or {}).get("cards") or []}
+    lots = (lots_doc or {}).get("lots")
+    if not isinstance(lots, dict):
+        return ["missing: listing-lots.json lots"]
+    fails = [f"{k}: a drawing with no card" for k in lots if k not in ids]
+    if size > max_bytes:
+        fails.append(f"listing-lots.json is {size:,} bytes, over {max_bytes:,}")
+    _note(notes, f"{len(lots)} drawings for {len(ids)} cards, {size:,} bytes")
     return fails
 
 
@@ -1256,6 +1272,16 @@ def main(argv=None):
                 raise Missing(f"missing file {f.relative_to(ROOT)}")
         return check_property_floor_in_site(GRADES_TS.read_text(), SCREENER_TS.read_text(), notes=notes)
     run("6s property: hollow grade below the floor", c6s, results)
+
+    # 7. Lot drawings
+    for city in cities:
+        def c7(notes, city=city):
+            lots_path = data / city / "listing-lots.json"
+            if not lots_path.exists():
+                return ("SKIP", f"no lot drawings built for {city}")
+            return check_lot_drawings(jload(data / city / "listing-cards.json"), jload(lots_path),
+                                      lots_path.stat().st_size, notes=notes)
+        run(f"7  {city}: lot drawings", c7, results)
 
     width = max(len(n) for _, n, _ in results)
     for status, name, msg in results:

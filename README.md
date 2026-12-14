@@ -64,6 +64,7 @@ The pure statistics live in `engine/stats.py` (standard library only).
 | All | Median gross rent by tract, overall and by bedrooms; renter-occupied homes (American Community Survey 5-year) | U.S. Census Bureau |
 | Philadelphia, Chicago | Small Area Fair Market Rents by ZIP code and bedrooms (New York: metro-wide only) | U.S. Department of Housing and Urban Development |
 | All | For-sale listings by ZIP code: inventory, new listings, median list price, share with a price cut (asking-side, shown apart from recorded sales) | Zillow Research |
+| Philadelphia, New York City, Chicago, San Francisco, Alameda County | Parcel outlines within 150 m of each listed home, drawn small beside the listing (engine/lot_drawings.py) | City of Philadelphia Water Department, NYC Department of City Planning (MapPLUTO), Cook County, City and County of San Francisco, Alameda County |
 
 ## Run it yourself
 
