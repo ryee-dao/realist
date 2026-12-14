@@ -79,6 +79,16 @@ class Rows(unittest.TestCase):
         self.assertIn("  - Sold as-is (terms)", text)
         self.assertIn("  > Sold as-is. Needs work.", text)
 
+    def test_the_path_that_wrote_each_headline(self):
+        self.results["a"]["headlineFrom"] = "facts"
+        self.results["d"] = dict(self.results["a"], headlineFrom=None, headlineCarried="fact-headline-v5")
+        self.results["e"] = dict(self.results["a"], headlineFrom=None)
+        self.homes = self.homes + [dict(self.homes[0], key="d"), dict(self.homes[0], key="e")]
+        rows = H.rows_for("x", ["a", "d", "e", "b"], self.homes, self.results)
+        self.assertEqual([r["path"] for r in rows],
+                         ["combined call", "carried over from fact-headline-v5", "separate pass", "separate pass"])
+        self.assertIn("- Path: combined call", H.sheet(rows))
+
 
 class HeldBack(unittest.TestCase):
     def test_reasons_and_window(self):

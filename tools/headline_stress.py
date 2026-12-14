@@ -35,7 +35,11 @@ as fire, "requires full renovation" not counted as a problem, "must be sold toge
 term, and a must rule that is met by the milder of two condition problems. SHOW_HEADLINE stays off.
 
 Run 3 (fact-headline-v5: the owner's HOA note and the gaps above) oversamples HOA facts and those patterns
-(``--hoa``, ``--gaps``); its sheet goes to an independent judge.
+(``--hoa``, ``--gaps``); its sheet goes to an independent judge. Judged: 150 written, 141 right, 7 misleading, 2 wrong;
+10 withheld, all needless.
+
+Run 4 (fact-headline-v6: that judge's gaps) also says which path wrote each headline (``path``: the combined facts
+call, the separate pass, or carried over from v5 by code).
 """
 import argparse
 import json
@@ -141,7 +145,9 @@ def rows_for(city, keys, homes, results, items=None, version=None):
         item = items.get(k) or {}
         written = r.get("headline") if r.get("headlineVersion") == version else None
         out.append({
-            "city": city, "key": k, "home": ls.home_word(h), "headline": written,
+            "city": city, "key": k, "home": ls.headline_home_word(h, r.get("facts") or []), "headline": written,
+            "path": ("combined call" if r.get("headlineFrom") == "facts" else
+                     f"carried over from {r['headlineCarried']}" if r.get("headlineCarried") else "separate pass"),
             "why": None if written else (item.get("headlineWhy") or (
                 "rejected" if r.get("headlineVersion") == version else "not tried")),
             "raw": item.get("headlineRaw") or [], "must": list(must), "required": list(ls._required(must)),
@@ -174,6 +180,7 @@ def sheet(rows):
         lines += [f"## {i}. {row['city']} {row['key']}", "",
                   f"- Headline: {row['headline'] or '(none: ' + str(row['why']) + ')'}",
                   f"- Home word: {row['home']}",
+                  f"- Path: {row.get('path') or 'separate pass'}",
                   f"- Must say one of: {', '.join(row['required']) or '-'} (terms: {', '.join(row['must']) or '-'})",
                   f"- Safety net: covered {', '.join(row['covered']) or '-'}; missed {', '.join(row['missed']) or '-'}"]
         if row["raw"]:

@@ -23,7 +23,7 @@ still fails gets no summary (the card then shows none: never a stiff list of fac
 
 Headline pass (``headline``, HEADLINE_VERSION): after the backlog and the second pass, and after every place's, a
 current record with facts gets one small call that sees only its home word and checked facts (never the description)
-and writes one phrase of at most HEADLINE_WORDS words naming what kind of deal the home is ("Three units, sold
+and writes one phrase of at most HEADLINE_WORDS words and HEADLINE_CHARS characters naming what kind of deal the home is ("Three units, sold
 as-is"), at most HEADLINE_MAX listings a run, all places together. Code checks it (``check_headline_detail``): the
 second pass's word and number checks, the card summary's place, opinion, people and contact filters, and the
 must-not-miss rule (a home whose facts hold a problem or a restrictive sale term, HEADLINE_MUST, gets a headline that
@@ -47,6 +47,10 @@ headline pass (``combined_headline``: ``headline_ready``, then ``check_headline_
 in that same answer and against the stored facts, so one leaning on a rejected or trimmed fact fails). One that
 passes is stored (``headlineFrom: "facts"``) with no further call; one that fails or is missing leaves the listing to
 the separate pass (call, one re-ask, then the plain headline). HEADLINE_MAX caps the separate pass only.
+
+A HEADLINE_VERSION change (``carry_headlines``): a headline a CARRY_FROM version wrote is kept with no call when it
+passes every check of today's version, its HOA added when there is room, and restamped (``headlineCarried``); only
+those that fail, and listings an older version left without one, are asked again.
 
 How: BATCH listings per ``claude -p`` call (MODEL; ``--model`` to change it), through the photo tagger's locked-down
 CLI backend (engine/listing_analysis.py ClaudeCLI: the owner's plan, no API key; here with no tools at all, output held
@@ -1018,7 +1022,10 @@ def salvage_summary(raw, text, home, facts):
 
 
 def home_word(home):
-    """One plain word for the home type the card shows ("Residential - Single Family" -> "house")."""
+    """One plain word for the home type the card shows ("Residential - Single Family" -> "house"); the headline's own
+    word when ``headline_home`` set one."""
+    if (home or {}).get("_word"):
+        return home["_word"]
     t = str((home or {}).get("type") or "").lower()
     for rx, word in ((r"co-?op|cooperative", "co-op"), (r"condo", "condo"), (r"town ?house|row", "row house"),
                      (r"multi|duplex|triplex|fourplex|2-4|two-family|three-family|income", "multi-unit building"),
@@ -1134,12 +1141,13 @@ def rewrite_message(group, labels, problems=None):
     return json.dumps({"listings": rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def _two_tries(group, asker, field, sent, check, problem, retry_empty=False, **kind):
+def _two_tries(group, asker, field, sent, check, problem, retry_empty=False, reask_empty=None, **kind):
     """The second pass's and the headline pass's asking: one batched call for ``group``, then one re-ask with the
     reason (``problem``) for those whose answer failed ``check`` (an empty answer too with ``retry_empty``). ``sent``
     is what the asker gets for a group item, ``kind`` the asker's flag. Returns {index: {field: text or None, "why": reason or None, "raw": [answers]}}. A
     listing whose re-ask was never answered (the call budget ran out, or the call failed) is "unanswered", so it is
-    tried again next run rather than marked as tried."""
+    tried again next run rather than marked as tried. An empty answer is asked again only when ``reask_empty`` (a test
+    of the group item) says so."""
     out = {i: {field: None, "why": "unanswered", "raw": []} for i in range(len(group))}
     todo, problems = list(range(len(group))), {}
     for attempt in range(2):
@@ -1155,8 +1163,8 @@ def _two_tries(group, asker, field, sent, check, problem, retry_empty=False, **k
             out[i][field], out[i]["why"] = value, why
             if not value:
                 problems[i] = problem(why, words)
-        final = ("unanswered",) if retry_empty else ("empty", "unanswered")
-        todo = [i for i in todo if not out[i][field] and out[i]["why"] not in final]
+        todo = [i for i in todo if not out[i][field] and out[i]["why"] != "unanswered"
+                and (out[i]["why"] != "empty" or retry_empty or (reask_empty is not None and reask_empty(group[i])))]
         if not todo:
             break
     return out
@@ -1176,10 +1184,17 @@ def rewrite(group, asker, log=print):
 # writes a short phrase naming what kind of deal the home is ("Three units, sold as-is"), the lead of a listing row
 # that shows no photo. Code checks it (``check_headline_detail``); one that fails is dropped and the site shows its
 # plain headline built from fields.
-HEADLINE_VERSION = "fact-headline-v5"   # v2: deal-first lead, stress-test rule changes (task 11); v3: stricter must;
+HEADLINE_VERSION = "fact-headline-v6"   # v2: deal-first lead, stress-test rule changes (task 11); v3: stricter must;
                                         # v4: structural wording beside done work skips the listing
                                         # v5: HOA as a small part, no trivial or part-for-whole lead, second terms said
-HEADLINE_WORDS, HEADLINE_CHARS = 6, 48
+                                        # v6: the run-3 judge's gaps: a unit's home word, building facts, fees keep
+                                        # their limits, rents are occupancy, less needless withholding, HOA appended
+# 8 words since v6 (6 before): the run-3 judge's needless withholdings need 7 ("No access, may be occupied by
+# squatters") and 8 ("Sold as-is, can be delivered vacant or occupied"); 48 characters still fit them all.
+HEADLINE_WORDS, HEADLINE_CHARS = 8, 48
+# Older versions whose headline is kept without a call when it passes every check of today's version
+# (``carry_headlines``): only those that fail, and listings an older version left without one, are asked again.
+CARRY_FROM = frozenset({"fact-headline-v5"})
 # A headline composed from facts (HEADLINE_REQUIRED places) may run longer when nothing passes at the limits above, so
 # a must-state fact is said whole ("No interior access allowed at this time"); the model's limit stays as above.
 COMPOSED_WORDS, COMPOSED_CHARS = 10, 72
@@ -1216,15 +1231,19 @@ HEADLINE_NONE = ("no description",       # no description, or one too short to a
 HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
     "as_is", "cash_only", "financing_limited", "no_repairs_or_inspections", "estate_sale", "distressed_sale",
     "disclosed_damage", "tenant_occupied", "lien", "violation", "condemned", "unpermitted", "court")},
-    "structural": re.compile(MUST_TERMS["structural"].pattern + r"|\bcrack(?:s|ed|ing)?\b|\bbow(?:ed|ing)\b|"
+    # cracks, but not a cracked tile, pane or counter
+    "structural": re.compile(MUST_TERMS["structural"].pattern + r"|(?<!tile )(?<!tiles )\bcrack(?:s|ed|ing)?\b(?!\s+(?:in\s+"
+                             r"(?:the\s+)?)?(?:tiles?|glass|windows?|panes?|counter\w*|mirrors?|paint|caulk\w*|grout)\b)|\bbow(?:ed|ing)\b|"
                              r"\blean(?:s|ing)\b|\bshift(?:ed|ing)\b|\bcollaps\w*|\bsister(?:ed|ing)\b", re.I),
     "no_access": re.compile(MUST_TERMS["no_access"].pattern + r"|\bno (?:interior )?showings\b", re.I),
     "fire_water": re.compile(r"(?<!post-)(?<!post )\bfire\b(?![- ]?(?:place|pit|station|alarm|sprinkler|escape|wood|rated|"
                              r"resistant|proof|retardant|code|district|department|hydrant|wall|door|suppression)s?\b)|"
                              r"\bsmoke\b(?!\s*(?:detector|alarm)s?)|\bflood(?:ed|ing)?\b(?! with (?:natural |sun)?light)|"
                              r"\bwater (?:intrusion|infiltration|issues?|damage)\b|\bleak(?:s|ing|ed)?\b|\bmou?ld\b", re.I),
-    "gut_shell": re.compile(MUST_TERMS["gut_shell"].pattern + r"|\b(?:taken|stripped|gutted) (?:down |back )?to (?:the )?studs\b",
-                            re.I),
+    # not a past gut renovation ("Taken down to the studs, renovated 2004-2006"): an update, not today's condition
+    "gut_shell": re.compile(r"^(?!.*\b(?:renovated|remodell?ed|rebuilt|restored|redone|rehabbed|completed|finished)\b).*?(?:"
+                            + MUST_TERMS["gut_shell"].pattern + r"|\b(?:taken|stripped|gutted) (?:down |back )?to (?:the )?studs\b)",
+                            re.I | re.S),
     "repairs_needed": re.compile(MUST_TERMS["repairs_needed"].pattern + r"|\bneeds? (?:\w+ ){1,2}(?:renovation|rehab\w*|"
                                  r"repairs?|work|updating|remodel\w*)\b|\brequir(?:es?|ing|ed) (?:\w+ ){0,2}(?:renovation|rehab\w*|repairs?|work|"
                                  r"updating|remodel\w*)\b", re.I),
@@ -1233,11 +1252,14 @@ HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
     "occupancy": re.compile(r"\btenan(?:t|ts|cy|cies)\b(?!\s+(?:pays?|paying|responsible for|cover)\s+(?:(?:all|own|their|for|"
                             r"the|separate)\s+)*(?:gas|electric\w*|heat\w*|water|utilit\w+|cooking|hot|sewer|trash|cable|"
                             r"internet|oil)\b)|\bsquatters?\b|"
-                            r"(?<!solar )(?<!panels are )(?<!panel is )\bleas(?:e|es|ed|ing)\b(?!\s+(?:parking|solar|office|"
-                            r"options?|panels?|equipment|purchase|to own)\b)|\bcurrently (?:rented|occupied)\b|"
+                            r"(?<!solar )(?<!panels are )(?<!panel is )(?<!minimum )\bleas(?:e|es|ed|ing)\b(?!\s+(?:parking|solar|"
+                            r"office|options?|panels?|equipment|purchase|to own|terms?|minimums?|restrictions?|rules?|"
+                            r"caps?|allowed|permitted|period)\b)|\bcurrently (?:rented|occupied)\b|"
                             r"\bmonth[- ]to[- ]month\b|\boccupied by (?!(?:the )?(?:owners?|sellers?)\b)|"
                             r"(?<!owner )(?<!owner-)(?<!seller )(?<!seller-)\boccupied\b(?! by (?:the )?(?:owners?|sellers?)\b)",
                             re.I),
+    # rents this home's units are paid now ("Unit 1: rent $1,100"): occupancy by another name (not "can be rented")
+    "rented": re.compile(r"\brents?\s+(?:is\s+|are\s+|of\s+|at\s+)?\$\s?\d|(?<!be )\brented\b|\brent roll\b", re.I),
     # a home that must be sold together with another: a sale term the headline keeps
     "sold_together": re.compile(r"\bsold together\b|\bmust be sold with\b|\bsold (?:as )?(?:a )?package\b|"
                                 r"\bpackage (?:sale|deal)\b", re.I)}
@@ -1261,37 +1283,79 @@ HEADLINE_MILD = frozenset({"unrenovated"})
 # What a headline must say for a term: the fact patterns, except that a bare "no repairs" reads as a clean home.
 _HEADLINE_SAYS = {**HEADLINE_TERMS, "no_repairs_or_inspections": re.compile(
     r"\bseller will (?:not|make no) (?:make )?(?:any )?repairs?\b|\binspections? (?:are |is )?for informational purposes\b|"
-    r"\bno (?:seller )?(?:inspections|certifications)\b", re.I)}
+    r"\bno (?:seller )?(?:inspections|certifications)\b", re.I),
+    "rented": re.compile(r"\brent(?:s|ed)?\b|\btenan\w*|\bleased\b|\boccupied\b|\brental income\b", re.I)}
 # Terms a headline must also say whenever a fact states one, beside the most serious term (``_required``), so a second
 # problem never hides behind the first: occupancy, an unpermitted part, a home that must be sold with another. One
 # term of each group is enough; if they do not all fit, the listing gets no written headline.
-_ALWAYS_SAY = (("occupancy", "tenant_occupied"), ("unpermitted",), ("sold_together",))
+_ALWAYS_SAY = (("occupancy", "tenant_occupied", "rented"), ("unpermitted",), ("sold_together",))
 # Words naming one part of a property (a unit, a tenant, a store): a phrase cut from a fact that leaves its part off
 # reads as the whole property ("Tenant pays $6,000 a month" from "Restaurant unit 4401: tenant pays $6,000 a month").
 # For a condo or co-op the unit is the property, so its unit words are not a part.
 _PARTS = frozenset({"unit", "units", "apartment", "apartments", "apt", "tenant", "tenants", "retail", "restaurant",
                     "store", "stores", "storefront", "shop", "shops", "commercial", "office", "offices", "suite"})
 _UNIT_WORDS = frozenset({"unit", "units", "apartment", "apartments", "apt"})
-# A headline never leads with these: pets, furniture, what a fee includes.
-_TRIVIAL_LEAD = re.compile(r"\bpets?\b|\bdogs?\b|\bcats?\b|\bfurniture\b|\bfurnish\w*|\binclu(?:de|des|ded|ding|sive)\b")
+# A headline never leads with these: pets, furniture, what a fee includes ("Water included in HOA fee"; not "No parking
+# included"), and a seller-paid co-op transfer fee (``check_headline_detail``).
+_FEES = r"(?:hoa|fees?|dues|assessments?|maintenance|charges?|rent|utilit\w+|heat\w*|water|gas|electric\w*|internet|cable|" \
+        r"wifi|taxes|insurance|trash)"
+_TRIVIAL_LEAD = re.compile(r"\bpets?\b|\bdogs?\b|\bcats?\b|\bfurniture\b|\bfurnish\w*|\binclu\w*\b.*\b" + _FEES + r"\b|"
+                           r"\b" + _FEES + r"\b.*\binclu\w*")
+_SELLER_FEE = re.compile(r"\bflip tax\b|\btransfer (?:fee|tax)")
 # An HOA, association fee, assessment, common charges or a co-op's maintenance (on normalised words): a small part of
 # a headline, never all of it while the listing has another fact worth saying, and alone only with the home word.
 _HOA = re.compile(r"\bhoa\b|\bassociation\b|\bassessments?\b|\bcommon charges?\b|\bcondo fees?\b|\bdues\b|"
                   r"\bmaintenance (?:fees? |charges? |of |is )?\d")
+# The facts that say there is an HOA ("…, has an HOA" may be added for them; never for a co-op's maintenance).
+_HOA_WORD = re.compile(r"\bhoa\b|\bassociation\b|\bcommon charges?\b|\bcondo fees?\b|\bdues\b")
+_NO = {"no", "not", "never", "without", "non"}
+
+
+def _is_hoa(text, rx=_HOA):
+    """True when ``text`` states an HOA, fee or assessment (``rx``), not its absence ("No association fees")."""
+    norm = _norm(text)
+    return bool(rx.search(norm)) and not set(norm.split()) & _NO
+
+
+# A unit in a building (an address's unit marker, "#B", "Unit 4", but not "#2Fam"; condo or co-op facts): its
+# headline never calls it a house or row house (``headline_home_word``).
+_UNIT_MARK = re.compile(r"#\s*(?!\d*\s*fam\b)[a-z0-9]|\b(?:unit|apt|suite|ste)\b\.?\s*#?\s*[a-z0-9]", re.I)
+_FACT_COOP = re.compile(r"\bco-?ops?\b|\bcooperative\b", re.I)
+_FACT_CONDO = re.compile(r"\bcondo(?:minium)?s?\b", re.I)
+# A building of several units named as a whole ("Eight-unit building", "converted to condominiums"): never what is
+# for sale when the listing is one unit. A bare count ("Four apartments") counts only beside an address's unit marker:
+# a listing typed condo with no unit number may be the whole building.
+_COUNT = r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|multi)\s+(?:units?|apartments?|" \
+         r"residences?|condos?|condominiums?|family)\b"
+_BUILDING = re.compile(_COUNT + r"(?:\s+\w+){0,3}?\s+(?:building|complex|property)\b|\bconverted to condo\w*")
+_BUILDING_COUNT = re.compile(_COUNT)
+# A fee, rent or price keeps what limits it in its own clause: its period, its end date.
+_FEE_WORDS = frozenset({"hoa", "fee", "fees", "dues", "assessment", "assessments", "maintenance", "charge", "charges",
+                        "tax", "taxes", "rent", "rents", "price", "cost", "costs", "payment", "payments", "insurance",
+                        "premium", "abatement", "credit"})
+_PERIODS = frozenset({"through", "thru", "until", "till", "ends", "ending", "expires", "expiring", "monthly", "annually",
+                      "annual", "yearly", "quarterly", "month", "months", "year", "years", "week", "weekly", "per",
+                      "temporary", "special", "january", "february", "march", "april", "may", "june", "july", "august",
+                      "september", "october", "november", "december"})
+# The price of something sold separately ("Separate accessory studio available for $850,000"): never headline
+# material, as it reads as the listing's own price.
+_OTHER_PRICE = re.compile(r"\$\s?\d")
+_OTHER_THING = re.compile(r"\b(?:separate(?:ly)?|accessory|additional|adjacent|optional|neighbou?ring|next[- ]door)\b|"
+                          r"\bavailable (?:for|at)\b", re.I)
 _MISSED_SKIP = frozenset(HEADLINE_MUST) | {"occupied"}   # a safety-net miss of one of these: no headline at all
 HEADLINE_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["listings"],
     "properties": {"listings": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": ["id", "headline"],
         "properties": {"id": {"type": "string"}, "headline": {"type": "string"}}}}}}
-HEADLINE_RULES = """Write one phrase of at most 6 words naming what kind of deal the home is. Lead with the fact that most changes what a buyer pays or gets: its condition (damage, needs work, gutted), then sale terms (as-is, cash only, estate, auction, short sale, sold together), then occupancy (tenants, vacant), then units and costs (rents), then what was redone, then parking and other features. When any of those exists, never lead with an appliance or amenity. Never lead with pets, furniture or what a fee includes. An HOA, association fee, assessment, common charges or a co-op's maintenance is worth a short part of the headline, as a modifier or after a comma ("HOA house, needs a new roof", "Garage, HOA $250 a month"), in its fact's own word: it never replaces a problem or sale term, never stands alone, and when it is the only fact it goes with the home word ("Condo, HOA $250 a month"). Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
+HEADLINE_RULES = """Write one phrase of at most 8 words and 48 characters naming what kind of deal the home is. Lead with the fact that most changes what a buyer pays or gets: its condition (damage, needs work, gutted), then sale terms (as-is, cash only, estate, auction, short sale, sold together), then occupancy (tenants, leases, rents paid now, vacant), then units and costs, then what was redone, then parking and other features. When any of those exists, never lead with an appliance or amenity. Never lead with pets, furniture, what a fee includes or a transfer fee the seller pays. When the facts say tenants, leases or the rents units are paid now, the headline says that too: a feature such as a separate entrance never leads without it. An HOA, association fee, assessment, common charges or a co-op's maintenance is worth a short part of the headline, after a comma ("Garage, HOA $250 a month", "Kitchen updated, has an HOA"), in its fact's own words: it never replaces a problem or sale term, never stands alone, and when it is the only fact it goes with the home word ("Condo, HOA $250 a month"). Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "No access, may be occupied by squatters", "Renovated row house, garage parking".
 
 Rules:
 - Copy each fact's words together and in their order, shortened only by leaving words off its start or end. Join two facts with a comma, "and" or "with". Never move a word or a number from one fact to another, and never mix two facts' words into one phrase.
-- You may add the home word. Add no other word: no adjective, adverb, synonym, reason or time word of your own.
-- When "must" has facts about tenants or occupancy, an unpermitted part, or a home that must be sold together with another, say each of those too; if they do not all fit, return the headline \"\".
-- A fact about one unit, tenant, store or other part of the building keeps the words that say which part ("Restaurant unit"), or is left out: never let it read as the whole property.
-- Never drop a "not", "no" or "never" a fact has, never drop or add a limit (up to, about, partly, only, all, new) or who pays (paid by seller), and never strengthen or soften a fact.
+- You may add the home word. Add no other word: no adjective, adverb, synonym, reason or time word of your own. When the home word is condo, co-op or unit, the home is one unit in a building: never call it a house, and never use a fact about the whole building ("Eight-unit building", "Two-unit building converted to condominiums") as if it were what is for sale.
+- When "must" has facts about tenants, occupancy or rents, an unpermitted part, or a home that must be sold together with another, say each of those too. With 8 words they usually fit: return the headline \"\" only when they truly do not.
+- A fact about one unit, tenant, store or other part of the building keeps the words that say which part ("Second unit occupied", "Restaurant unit"), or is left out: never let it read as the whole property.
+- Never drop a "not", "no" or "never" a fact has, never drop or add a limit (up to, about, partly, only, may, all, new) or who pays (paid by seller), and never strengthen or soften a fact. A fee, assessment, rent or price keeps its period and its end date ("Assessment $167 through October 2027", "HOA $250 a month") or is left out, and the price of something sold separately is never used.
 - Neutral: no verdict, advice, opinion or selling words, nothing about the area or about people, never a street, neighbourhood or city name.
 - If no headline can be written from the facts this way, return the headline \"\"."""
 HEADLINE_INSTRUCTIONS = """You write a short headline for each home for sale on a public housing-research site, naming what kind of deal the home is, from its already-checked facts only. Return only the JSON object the response schema requires.
@@ -1317,14 +1381,15 @@ Headline. Each listing in the message also has "home": what the home is, in plai
 
 HEADLINE_PROBLEMS = {
     "a sentence": "It was a sentence or ended in punctuation. Write one short phrase with nothing at the end.",
-    "too long": "Too long: at most 6 words and 48 characters.",
+    "too long": f"Too long: at most {HEADLINE_WORDS} words and {HEADLINE_CHARS} characters.",
     "claim not in facts": "It made a claim (as-is, tenant, vacant, legal, permit, estate and the like) no fact makes. "
                           "Leave it out.",
     "added words": "It used words that are not together in one fact, or moved words or numbers from one fact to another. "
                    "Copy each fact's own words together and in order.",
     "a fact negated": "It dropped a fact's \"not\", \"no\" or \"never\", which turns the fact around. Keep the fact whole.",
-    "a fact trimmed": "It left off a fact's limit (up to, partly, only, zoned, allowed, could and the like), which makes "
-                      "the fact say more. Keep the limit or leave the fact out.",
+    "a fact trimmed": "It left off a fact's limit (up to, partly, only, zoned, allowed, could, may, a fee's period or end "
+                      "date and the like), which makes the fact say more. Keep the limit words with the phrase, in the "
+                      "fact's order (it may still fit), or leave the fact out.",
     "reads as clean": "\"No repairs\" on its own reads as a home that needs none. Say \"seller will make no repairs\" or "
                       "leave it out.",
     "must-not-miss term absent": "It left out the problem or sale term. Say the most serious of the \"must\" facts in "
@@ -1332,12 +1397,19 @@ HEADLINE_PROBLEMS = {
     "second term absent": "It left out a \"must\" fact about tenants or occupancy, an unpermitted part, or a sale "
                           "together with another home. Say it too in its own words, or return \"\" if it does not fit.",
     "a part read as the whole": "It cut a fact about one unit, tenant, store or other part so that it reads as the "
-                                "whole property. Keep the words that say which part, or leave the fact out.",
-    "a trivial lead": "It led with pets, furniture or what a fee includes. Lead with a fact about the deal or the home.",
+                                "whole property, or named the whole building when the home is one unit in it. Keep "
+                                "the words that say which part, or leave the fact out.",
+    "a trivial lead": "It led with pets, furniture, what a fee includes or a transfer fee the seller pays. Lead with a "
+                      "fact about the deal or the home.",
     "HOA alone": "It said only the HOA, fee or assessment. Make it a short part beside another fact, or put it with "
                  "the home word when it is the only fact.",
-    "empty": "It gave no headline. Write one from the facts as the rules say; return \"\" only if none can be written.",
+    "empty": f"It gave no headline. Write one from the facts as the rules say (at most {HEADLINE_WORDS} words and "
+             f"{HEADLINE_CHARS} characters, each fact shortened only at its start or end); return \"\" only if none "
+             "can be written.",
 }
+# Reasons whose words are facts to say (not words to avoid).
+_SAY_THESE = {"must-not-miss term absent": "Say one of these facts: ", "second term absent": "Also say: ",
+              "HOA alone": "Lead with one of these facts instead: ", "empty": "The facts to say: "}
 
 _HEADLINE_ARTICLES = {"a", "an", "the"}
 _HEADLINE_JOINS = {"and", "with", "also", "plus"}     # join two facts' phrases; never inside a phrase
@@ -1352,7 +1424,7 @@ _NEGATIONS = {"not", "no", "never", "non", "without", "except", "isn't", "aren't
 _LIMITS = {"up", "about", "partly", "partially", "only", "some", "zoned", "allowed", "allows", "approved", "possible",
            "potential", "could", "can", "plans", "proposed", "pending", "formerly", "former", "previously", "once", "if",
            "unless", "converted", "convert", "conversion", "option", "room", "space", "permitted", "eligible", "illegal",
-           "would", "might", "paid", "pays", "seller", "sellers", "buyer", "buyers", "credit"}
+           "would", "might", "may", "paid", "pays", "seller", "sellers", "buyer", "buyers", "credit"}
 
 
 def _headline_tokens(text):
@@ -1365,26 +1437,56 @@ def _home_words(home):
 
 
 def _parts(home):
-    """The words that name one part of ``home`` (_PARTS): for a condo or co-op, not its unit words."""
-    single = home_word(home) in ("condo", "co-op") or re.search(r"condo|co-?op|apartment|cooperative",
-                                                                 str((home or {}).get("type") or ""), re.I)
+    """The words that name one part of ``home`` (_PARTS): for a condo, co-op or unit, not its unit words."""
+    single = home_word(home) in ("condo", "co-op", "unit") or re.search(r"condo|co-?op|apartment|cooperative",
+                                                                         str((home or {}).get("type") or ""), re.I)
     return _PARTS - _UNIT_WORDS if single else _PARTS
+
+
+def headline_home_word(home, facts=()):
+    """The headline's home word: ``home_word``, except that a home it would call a house or row house is called
+    "co-op" or "condo" when a fact says so (not "No condo fees"), "unit" when its address has a unit marker ("#B",
+    "Unit 4"; not "#2Fam"): a unit in a building is never a house. A house whose facts name units with no unit marker
+    may be the whole building ("Three units"), so it keeps its word."""
+    word = home_word(home)
+    if word not in ("house", "row house"):
+        return word
+    texts = [str(f.get("text") or "") for f in facts or [] if isinstance(f, dict)]
+    texts = [t for t in texts if not set(_norm(t).split()) & _NO]
+    if any(_FACT_COOP.search(t) for t in texts):
+        return "co-op"
+    if any(_FACT_CONDO.search(t) for t in texts):
+        return "condo"
+    if _UNIT_MARK.search(str((home or {}).get("address") or (home or {}).get("key") or "")):
+        return "unit"
+    return word
+
+
+def headline_home(home, facts=()):
+    """``home`` as the headline sees it: with its headline home word (``headline_home_word``) as its word and type when
+    that differs, so a unit's headline may not add "house" or its type's "townhouse"."""
+    word = headline_home_word(home, facts)
+    return home if word == home_word(home) else dict(home or {}, type=word, _word=word)
 
 
 def _headline_runs(s, home):
     """The headline's phrases: split on commas and joining words, and around the home word and the home type's own
-    words (which a headline may add)."""
-    home_words = _home_words(home)
+    words (which a headline may add). A part word of the home word ("unit" of "multi-unit building") splits only as
+    part of the whole home word, so "Unit occupied" stays one phrase to check."""
+    home_words = _home_words(home) - _PARTS
+    whole = _headline_tokens(home_word(home))
     runs = []
     for part in re.split(r"(?<!\d),|,(?!\d{3})|[;:]", s):
-        cur = []
-        for t in _headline_tokens(part):
-            if t in _HEADLINE_JOINS or t in home_words:
+        cur, toks, i = [], _headline_tokens(part), 0
+        while i < len(toks):
+            step = len(whole) if whole and toks[i:i + len(whole)] == whole else 1
+            if step > 1 or toks[i] in _HEADLINE_JOINS or toks[i] in home_words or toks[i:i + 1] == whole:
                 if cur:
                     runs.append(cur)
                 cur = []
             else:
-                cur.append(t)
+                cur.append(toks[i])
+            i += step
         if cur:
             runs.append(cur)
     return runs
@@ -1392,35 +1494,68 @@ def _headline_runs(s, home):
 
 def _unsupported_runs(s, used, home):
     """(phrases no single fact holds, phrases cut from a fact that negates them, phrases cut from a fact that limits
-    them, phrases cut from the part of the property a fact is about): each phrase of the headline must sit, word for word (by root) and in order, inside one fact, so a word or
-    number never moves from one fact to another; a phrase of numbers alone is never enough; and the fact words it
-    leaves off, before or after, hold no negation (_NEGATIONS: the fact turned around) and no limit (_LIMITS: the
-    fact made stronger) and no part word (``_parts``: one unit read as the whole) the headline does not say outside
-    its home word. One clean place in a fact is enough."""
-    facts = [_headline_tokens(f["text"]) for f in used]
+    them, phrases cut from the part of the property a fact is about): each phrase of the headline must sit, word for
+    word (by root) and in order, inside one fact, so a word or number never moves from one fact to another; a phrase of
+    numbers alone is never enough; and the fact words it leaves off hold
+    - no negation (_NEGATIONS: the fact turned around) in the phrase's own clause (between semicolons),
+    - no limit (_LIMITS: the fact made stronger) anywhere in the fact,
+    - for a fee, rent or price, nothing of its period or end date (_PERIODS, a year) in its own clause,
+    - no part word (``_parts``: one unit read as the whole) the headline does not say outside its home word, and not
+      the word just before a phrase that starts with one ("Unit occupied" from "Second unit occupied").
+    One clean place in a fact is enough. For a condo, co-op or unit, a building of several units named as a whole
+    (_BUILDING) is a part read as the whole wherever it comes from. "Has an HOA" is supported by an HOA fact
+    (_HOA_WORD), never for a co-op."""
+    facts = []
+    for f in used:
+        toks, where = [], []
+        for c, clause in enumerate(str(f["text"]).split(";")):
+            t = _headline_tokens(clause)
+            toks += t
+            where += [c] * len(t)
+        facts.append((toks, where))
     kept = set(_headline_tokens(s))
     plain = " " + " ".join(_headline_tokens(s)) + " "
     for w in sorted({_norm(home_word(home)), _norm(str((home or {}).get("type") or ""))} - {""}, key=len, reverse=True):
         plain = plain.replace(" " + w + " ", " ")
     said, parts = set(plain.split()), _parts(home)
+    single = not parts & _UNIT_WORDS
+    has_hoa = home_word(home) != "co-op" and any(_is_hoa(f["text"], _HOA_WORD) for f in used)
     added, negated, limited, part = [], [], [], []
     for run in _headline_runs(s, home):
-        roots, phrase = [_root(t) for t in run], " ".join(run)
+        roots, phrase, n = [_root(t) for t in run], " ".join(run), len(run)
+        if run == ["has", "hoa"] and has_hoa:
+            continue
         if all(t.isdigit() or t in _NUMBER_WORDS or t in _TENS for t in run):
             added.append(phrase)
             continue
+        if single and (_BUILDING.search(phrase) or (_BUILDING_COUNT.search(phrase) and _UNIT_MARK.search(
+                str((home or {}).get("address") or (home or {}).get("key") or "")))):
+            part.append(phrase)
+            continue
+        money = any(t.isdigit() for t in run) and bool(set(run) & _FEE_WORDS)
         found = []
-        for toks in facts:
+        for toks, where in facts:
             froots = [_root(t) for t in toks]
-            found += [{t for j, t in enumerate(toks) if not k <= j < k + len(run)
-                       and (t not in ("room", "space") or toks[j + 1:j + 2] == ["for"])}
-                      for k in range(len(toks) - len(run) + 1) if froots[k:k + len(run)] == roots]
+            for k in range(len(toks) - n + 1):
+                if froots[k:k + n] != roots:
+                    continue
+                inside, clause = range(k, k + n), {where[j] for j in range(k, k + n)}
+                # "room for", not "rec room"; "may be", not "May 2026"
+                left = {t for j, t in enumerate(toks) if j not in inside
+                        and (t not in ("room", "space") or toks[j + 1:j + 2] == ["for"])
+                        and not (t == "may" and toks[j + 1:j + 2] and toks[j + 1].isdigit())}
+                same = {t for j, t in enumerate(toks) if j not in inside and where[j] in clause} - kept
+                lead = toks[k - 1] if k and run[0] in parts and where[k - 1] in clause else None
+                found.append((same & _NEGATIONS,
+                              (left - kept) & _LIMITS or (money and {t for t in same if t in _PERIODS
+                                                                     or re.fullmatch(r"(?:19|20)\d\d", t)}),
+                              (left - said) & parts or (lead is not None and lead not in kept)))
         if not found:
             added.append(phrase)
-        elif all((left - kept) & (_NEGATIONS | _LIMITS) or (left - said) & parts for left in found):
-            if any((left - kept) & _NEGATIONS for left in found):
+        elif all(any(loc) for loc in found):
+            if any(loc[0] for loc in found):
                 negated.append(phrase)
-            elif any((left - kept) & _LIMITS for left in found):
+            elif any(loc[1] for loc in found):
                 limited.append(phrase)
             else:
                 part.append(phrase)
@@ -1440,8 +1575,10 @@ def _structural_unclear(facts):
 
 
 def _headline_facts(facts, home=None):
-    """The facts a headline may use: ``rewrite_facts`` without the ones not about the deal (_NOT_DEAL)."""
-    deal = [f for f in facts or [] if isinstance(f, dict) and not _NOT_DEAL.search(str(f.get("text") or ""))]
+    """The facts a headline may use: ``rewrite_facts`` without the ones not about the deal (_NOT_DEAL) and the price of
+    something sold separately (_OTHER_PRICE with _OTHER_THING)."""
+    deal = [f for f in facts or [] if isinstance(f, dict) and not _NOT_DEAL.search(str(f.get("text") or ""))
+            and not (_OTHER_PRICE.search(str(f.get("text") or "")) and _OTHER_THING.search(str(f.get("text") or "")))]
     return rewrite_facts(deal, home)
 
 
@@ -1470,7 +1607,10 @@ def check_headline_detail(headline, facts, home, must=(), words=HEADLINE_WORDS, 
     advice, contact) and no jargon. Each phrase between commas and joining words sits word for word inside one fact
     (or is the home word or the home's own type), leaving off none of the fact's negations or limits
     (``_unsupported_runs``). No bare "no repairs". When ``must`` names terms, it says one of the most serious
-    (``_required``: a condition term for a home with one)."""
+    (``_required``: a condition term for a home with one). The home word is the headline's own (``headline_home``).
+    The reasons that name what to say instead return those facts as their words (must-not-miss, second term, HOA
+    alone)."""
+    home = headline_home(home, facts)
     used = _headline_facts(facts, home)
     s = re.sub(r"\s+", " ", str(headline or "")).strip()
     if not s or not used:
@@ -1507,18 +1647,39 @@ def check_headline_detail(headline, facts, home, must=(), words=HEADLINE_WORDS, 
         return None, "reads as clean", ["no repairs"]
     required = _required(must)
     if required and not any(_states(n, s, _HEADLINE_SAYS) for n in required):
-        return None, "must-not-miss term absent", []
+        return None, "must-not-miss term absent", [f["text"] for f in used if any(_states(n, f["text"]) for n in required)]
     for group in _ALWAYS_SAY:
         if set(group) & set(must) and not any(_states(n, s, _HEADLINE_SAYS) for n in group):
-            return None, "second term absent", []
+            return None, "second term absent", [f["text"] for f in used if any(_states(n, f["text"]) for n in group)]
     runs = [" ".join(r) for r in _headline_runs(s, home)]
-    if runs and _TRIVIAL_LEAD.search(runs[0]):
+    if runs and (_TRIVIAL_LEAD.search(runs[0]) or (_SELLER_FEE.search(runs[0]) and re.search(r"\bsellers?\b", _norm(s)))):
         return None, "a trivial lead", [runs[0]]
-    if runs and all(_HOA.search(r) for r in runs):
-        others = [f for f in used if not _HOA.search(_norm(f["text"])) and not _TRIVIAL_LEAD.search(_norm(f["text"]))]
+    if runs and all(_is_hoa(r) for r in runs):
+        others = [f for f in used if not _is_hoa(f["text"]) and not _TRIVIAL_LEAD.search(_norm(f["text"]))]
         if others or not set(_headline_tokens(s)) & _home_words(home):
-            return None, "HOA alone", []
+            return None, "HOA alone", [f["text"] for f in others]
     return s, None, []
+
+
+def with_hoa(headline, facts, home, must=()):
+    """``headline`` with the listing's HOA said after it when there is room (the owner's "…, has an HOA", or the fee
+    fact whole with its amount), never ahead of anything: the fee fact itself when it holds a number, else "has an
+    HOA" for an HOA, association, common-charges or dues fact (not a co-op's maintenance, not "No HOA"); the first
+    that keeps the headline passing every check (``check_headline_detail``, limits included). Unchanged when the
+    headline already says an HOA or fee, or nothing fits."""
+    if not headline or _HOA.search(_norm(headline)) or re.search(r"\bhoa\b", _norm(headline)):
+        return headline
+    h = headline_home(home, facts)
+    used = _headline_facts(facts, h)
+    cands = sorted((f["text"] for f in used if _is_hoa(f["text"]) and re.search(r"\d", f["text"])
+                    and not _TRIVIAL_LEAD.search(_norm(f["text"]))), key=len)
+    if home_word(h) != "co-op" and any(_is_hoa(f["text"], _HOA_WORD) for f in used):
+        cands.append("has an HOA")
+    for c in cands:
+        new = f"{headline}, {c if re.match(r'[A-Z]{2}', c) else c[0].lower() + c[1:]}"
+        if check_headline_detail(new, facts, home, must)[0] == new:
+            return new
+    return headline
 
 
 def headline_problem(why, words):
@@ -1526,12 +1687,18 @@ def headline_problem(why, words):
     if why not in HEADLINE_PROBLEMS:
         return rewrite_problem(why, words)
     words = [w for w in words or [] if w]
+    if why in _SAY_THESE:
+        return HEADLINE_PROBLEMS[why] + (" " + _SAY_THESE[why] + "; ".join(f'"{w}"' for w in dict.fromkeys(words)) + "."
+                                         if words else "")
     return HEADLINE_PROBLEMS[why] + (" Do not use: " + ", ".join(f'"{w}"' for w in dict.fromkeys(words)) + "." if words else "")
 
 
 def _must_facts(facts, home, must):
-    """The facts sent that state one of the ``must`` terms (the words the headline must say)."""
-    return [f["text"] for f in _headline_facts(facts, home) if any(_states(n, f["text"]) for n in must)]
+    """The facts sent that state one of the ``must`` terms (the words the headline must say), those of the most serious
+    terms (``_required``) first."""
+    first = _required(must)
+    out = [f["text"] for f in _headline_facts(facts, home) if any(_states(n, f["text"]) for n in must)]
+    return sorted(out, key=lambda t: not any(_states(n, t) for n in first))
 
 
 def _sayable(facts, home, must):
@@ -1546,6 +1713,7 @@ def headline_message(group, labels, problems=None):
     and the facts it must name. ``group`` is [(home, facts, must)]."""
     rows = []
     for label, (home, facts, must) in zip(labels, group):
+        home = headline_home(home, facts)
         row = {"id": label, "home": home_word(home), "facts": [f["text"] for f in _headline_facts(facts, home)]}
         words = _must_facts(facts, home, must)
         if words:
@@ -1559,12 +1727,17 @@ def headline_message(group, labels, problems=None):
 def headline(group, asker, log=print, retry_empty=False):
     """Headlines for ``group`` ([(home, facts, must)]) from their checked facts only. One batched call, then one re-ask
     with the reason for those that failed (``_two_tries``; an empty answer too with ``retry_empty``, as in
-    HEADLINE_REQUIRED places); a listing that fails both gets none (the plain headline shows, or in a
+    HEADLINE_REQUIRED places, or when the listing has must terms); a passing one gets its HOA after it when there is
+    room (``with_hoa``); a listing that fails both gets none (the plain headline shows, or in a
     HEADLINE_REQUIRED place one composed from its facts). Returns {index: {"headline": text or None, "why": reason or
     None, "raw": [answers]}} (raw answers for review only, never stored)."""
-    return _two_tries(group, asker, "headline", lambda g: g,
-                      lambda raw, g: check_headline_detail(raw, g[1], g[0], g[2]), headline_problem,
-                      retry_empty=retry_empty, headline=True)
+    def check(raw, g):
+        got = check_headline_detail(raw, g[1], g[0], g[2])
+        if got[0]:
+            return with_hoa(got[0], g[1], g[0], g[2]), None, []
+        return got if got[1] != "empty" else (None, "empty", _must_facts(g[1], g[0], g[2]))
+    return _two_tries(group, asker, "headline", lambda g: g, check, headline_problem, retry_empty=retry_empty,
+                      reask_empty=lambda g: bool(g[2]), headline=True)
 
 
 _MARK = re.compile(r"\s*[,;]\s+")             # a comma or semicolon between words (never "$1,150")
@@ -1622,8 +1795,8 @@ def _compose(ordered, low, facts, home, must, words, chars):
             got = passes(start)
             if got:
                 return got
-    word = home_word(home)
-    for other in (t for t in ordered if _HOA.search(_norm(t))):
+    word = home_word(headline_home(home, facts))     # the headline's own word: a unit is never a house
+    for other in (t for t in ordered if _is_hoa(t)):
         got = passes(word[0].upper() + word[1:] + ", " + _second(other))
         if got:
             return got
@@ -1644,7 +1817,7 @@ def compose_headline(facts, home, must=()):
     negations, limits, the must-not-miss terms); the first that passes is returned."""
     used = _headline_facts(facts, home)
     required = _required(must)
-    low = lambda t: bool(_TRIVIAL_LEAD.search(_norm(t)) or _HOA.search(_norm(t)))
+    low = lambda t: bool(_TRIVIAL_LEAD.search(_norm(t)) or _is_hoa(t))
     # a fact's semicolon becomes a comma (a headline ends no clause with one); its words stay as they are
     ordered = [re.sub(r"\s*;\s*", ", ", f["text"]) for i, f in sorted(enumerate(used), key=lambda x: (
         low(x[1]["text"]), not any(_states(n, x[1]["text"]) for n in required),
@@ -2091,7 +2264,7 @@ def recheck(homes, results, now=None, apply=True):
             r["promptVersion"], r["checkedAt"] = PROMPT_VERSION, stamp
             if len(kept) != len(r.get("facts") or []):
                 r["facts"] = kept
-                for k in ("headline", "headlineVersion", "headlineBy", "headlineNone"):
+                for k in ("headline", "headlineVersion", "headlineBy", "headlineNone", "headlineFrom", "headlineCarried"):
                     r.pop(k, None)               # written from facts some of which are gone: written again
     return counts, _newest_first(queue)
 
@@ -2196,9 +2369,35 @@ def combined_headline(home, record, answers, today=None):
         own = check_headline_detail(raw, kept, home, must)
         stored = check_headline_detail(raw, record["facts"], home, must)
         if own[0] and stored[0]:
-            return stored[0], None
+            return with_hoa(stored[0], record["facts"], home, must), None
         why = why or own[1] or stored[1]
     return None, why or "empty"
+
+
+def carry_headlines(homes, results, today=None):
+    """A HEADLINE_VERSION change, with no call: a current record (same description and PROMPT_VERSION) whose headline a
+    CARRY_FROM version wrote is kept when it passes every check of today's version (``headline_ready``, then
+    ``check_headline_detail``), its HOA added when there is room (``with_hoa``), and restamped (``headlineVersion``
+    today's, ``headlineCarried`` the version that wrote it). One that fails is left for the headline pass to ask again,
+    as is a listing an older version left without a headline. Returns {"carried", "failed"}."""
+    counts = {"carried": 0, "failed": 0}
+    for h in homes:
+        r = _current(results, h)
+        if not (r and r.get("promptVersion") == PROMPT_VERSION and r.get("headlineVersion") in CARRY_FROM
+                and isinstance(r.get("headline"), str) and r["headline"]):
+            continue
+        must = headline_ready(h, r, today)
+        # one composed from facts (``"headlineBy": "facts"``) is checked at its own limits and keeps its mark
+        composed = r.get("headlineBy") == "facts"
+        limits = (COMPOSED_WORDS, COMPOSED_CHARS) if composed else (HEADLINE_WORDS, HEADLINE_CHARS)
+        ok = check_headline_detail(r["headline"], r["facts"], h, must, *limits)[0] if must is not None else None
+        if not ok:
+            counts["failed"] += 1
+            continue
+        counts["carried"] += 1
+        r.update(headline=ok if composed else with_hoa(ok, r["facts"], h, must), headlineCarried=r["headlineVersion"],
+                 headlineVersion=HEADLINE_VERSION)
+    return counts
 
 
 def headline_pending(homes, results, today=None):
@@ -2406,6 +2605,10 @@ class CityRun:
         self.headline_tried, self.rewrite_only, self.now = set(), rewrite_only, now
         self.headline_open = True   # ``schedule`` opens it only once no place has anything else waiting
         self.headline_on = HEADLINE_PASS if headlines is None else headlines   # off: a dry run still counts it
+        # a HEADLINE_VERSION change: older headlines that pass today's checks are kept by code, with no call
+        carried = carry_headlines(homes, results) if self.headline_on and not rewrite_only else {"carried": 0, "failed": 0}
+        report["headlineCarried"], report["headlineCarryFailed"] = carried["carried"], carried["failed"]
+        self.changed |= carried["carried"] > 0
         # this place is in the run's headline places (``--headline-places``); a HEADLINE_REQUIRED place composes
         self.headline_place, self.required = headline_place, city in HEADLINE_REQUIRED
         # a HEADLINE_REQUIRED place: a listing whose description names a problem its facts do not state has its facts
@@ -2621,7 +2824,8 @@ class CityRun:
                 continue          # not marked: asked again next run
             rec = results[listing_key(home)]
             rec["headlineVersion"] = HEADLINE_VERSION
-            rec.pop("headlineFrom", None)
+            for k in ("headlineFrom", "headlineCarried", "headlineBy", "headlineNone"):
+                rec.pop(k, None)          # an older path's marks: this pass decides now
             if entry["headline"]:
                 rec["headline"] = entry["headline"]
                 report["headlined"] += 1

@@ -663,7 +663,7 @@ class HeadlineReviewRows(unittest.TestCase):
             self.assertEqual(self.pending(fact_list(text, "Three units"), covered=[term]), [], text)
 
     def test_version_bumped_for_the_stricter_rules(self):
-        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v5")
+        self.assertEqual(ls.HEADLINE_VERSION, "fact-headline-v6")
 
 
 class HeadlineV5Rows(unittest.TestCase):
@@ -801,6 +801,334 @@ class HeadlineV5Rows(unittest.TestCase):
             self.assertIn(words, ls.HEADLINE_INSTRUCTIONS, words)
         for why in ("a part read as the whole", "second term absent", "a trivial lead", "HOA alone"):
             self.assertIn(why, ls.HEADLINE_PROBLEMS, why)
+
+
+class HeadlineV6Rows(unittest.TestCase):
+    """The v6 change: the gaps an independent judge found in the v5 sample (task 11, run 3: 150 written, 141 right,
+    7 misleading, 2 wrong; 10 withheld, all needless). Each test is a real row of that sample, by its row number."""
+    CONDO = {"_city": "chicago", "_places": [], "type": "Condo"}
+    COOP = {"_city": "nyc", "_places": [], "type": "Co-op"}
+    MULTI = {"_city": "nyc", "_places": [], "type": "Multi Family"}
+    LOT = {"_city": "philadelphia", "_places": [], "type": "Land"}
+
+    def check(self, h, facts, home):
+        return ls.check_headline_detail(h, facts, home, ls.headline_must(facts))
+
+    def assertWhy(self, h, facts, home, why):
+        got = self.check(h, facts, home)
+        self.assertEqual((got[0], got[1]), (None, why), h)
+
+    def assertPasses(self, h, facts, home):
+        self.assertEqual(self.check(h, facts, home), (h, None, []), h)
+
+    # 1. the home word of a unit in a building (rows 3, 106, 2)
+    def test_row_3_a_lettered_unit_is_not_a_row_house(self):
+        home = {"_city": "philadelphia", "_places": [], "type": "Townhouse",
+                "address": "840 N 15th St #B Philadelphia, PA 19130"}
+        facts = fact_list("Association fee covers trash, electricity, water, insurance", kind="terms")
+        self.assertEqual(ls.headline_home_word(home, facts), "unit")
+        self.assertIsNone(self.check("Row house with association fee", facts, home)[0])
+        self.assertEqual(json.loads(ls.headline_message([(home, facts, ())], ["ABCD"]))["listings"][0]["home"], "unit")
+
+    def test_row_106_a_numbered_unit_is_not_a_house(self):
+        home = {"_city": "san-francisco", "_places": [], "type": "Residential",
+                "address": "130 Grand View Ave #2, San Francisco, CA 94114"}
+        facts = fact_list("Garage parking included")
+        self.assertEqual(self.check("House with garage parking", facts, home)[1], "added words")
+        self.assertPasses("Unit with garage parking", facts, home)
+
+    def test_row_2_condo_facts_make_it_a_condo(self):
+        home = {"_city": "philadelphia", "_places": [], "type": "Townhouse",
+                "address": "2001 00 Hamilton St #1516 Philadelphia, PA 19130"}
+        facts = [{"text": "Studio unit on 15th floor, recently updated", "kind": "update"},
+                 {"text": "Condo fees include hot water, insurance, security, trash", "kind": "terms"},
+                 {"text": "Condo fees also cover exterior and lawn upkeep", "kind": "terms"},
+                 {"text": "Pets allowed in building", "kind": "terms"}]
+        self.assertEqual(ls.headline_home_word(home, facts), "condo")
+        self.assertPasses("Condo, 15th floor, recently updated", facts, home)
+
+    def test_a_whole_house_and_a_two_family_marker_keep_their_words(self):
+        self.assertEqual(ls.headline_home_word({"type": "Townhouse", "address": "1641 Conlyn St"},
+                                               fact_list("Finished basement")), "row house")
+        self.assertEqual(ls.headline_home_word({"type": None, "address": "157-59 19th Ave #2Fam, Whitestone, NY"},
+                                               fact_list("Two homes")), "home")
+        self.assertEqual(ls.headline_home_word({"type": "Single Family", "address": "9 Test St"},
+                                               fact_list("Co-op shares include parking")), "co-op")
+        self.assertEqual(ls.headline_home_word({"type": "Single Family", "address": "9 Test St"},
+                                               fact_list("No condo fees")), "house")
+
+    # 2. a building-level fact read as what is for sale (rows 85, 97, 122, 133)
+    def test_row_85_an_eight_unit_building_is_not_the_condo(self):
+        facts = [{"text": "Whole-home technology system transfers with sale", "kind": "terms"},
+                 {"text": "Eight-unit building", "kind": "terms"},
+                 {"text": "One deeded space in attached heated garage included", "kind": "feature"},
+                 {"text": "Floor area more than 3,400 sq ft", "kind": "feature"}]
+        self.assertWhy("Eight-unit building, attached heated garage", facts, self.CONDO, "a part read as the whole")
+
+    def test_row_97_a_six_unit_loft_building(self):
+        facts = fact_list("HOA dues $673.90 a month", "Six-unit live/work loft building", kind="terms")
+        self.assertWhy("Six-unit live/work loft building", facts, self.CONDO, "a part read as the whole")
+
+    def test_row_122_a_building_converted_to_condominiums(self):
+        facts = fact_list("Two-unit building converted to condominiums in 2012", "Spans four levels")
+        self.assertWhy("Two-unit building converted to condominiums", facts, self.CONDO, "a part read as the whole")
+
+    def test_row_44_the_building_named_as_such_still_passes(self):
+        self.assertPasses("Condo, building has on-site parking",
+                          fact_list("Pets allowed in building", "Building has on-site parking"), self.CONDO)
+
+    def test_row_41_a_whole_building_typed_condo_with_no_unit_number_keeps_its_count(self):
+        facts = [{"text": "Four apartments: three 3-bedroom, one 2-bedroom", "kind": "terms"},
+                 {"text": "Commercial frontage on 2nd Avenue", "kind": "location"}]
+        home = dict(self.CONDO, type="Condominium", address="300 E 6th St New York, NY 10003")
+        self.assertPasses("Four apartments, commercial frontage", facts, home)
+        self.assertWhy("Four apartments, commercial frontage", facts, dict(home, address="300 E 6th St #4"),
+                       "a part read as the whole")
+
+    def test_row_72_may_as_a_month_is_not_a_limit(self):
+        facts = fact_list("New heating and cooling system, May 2026", "Two parking spaces included")
+        self.assertPasses("New heating and cooling system", facts, self.CONDO)
+
+    def test_row_133_one_unit_occupied_is_not_the_property(self):
+        facts = [{"text": "One unit completely remodeled", "kind": "update"},
+                 {"text": "Second unit occupied, providing rental income", "kind": "terms"},
+                 {"text": "Other unit vacant when listed", "kind": "terms"},
+                 {"text": "No HOA fees", "kind": "terms"}, {"text": "Two-car garage", "kind": "feature"}]
+        self.assertWhy("Unit occupied, providing rental income", facts, self.MULTI, "a part read as the whole")
+        self.assertPasses("Second unit occupied, providing rental income", facts, self.MULTI)
+
+    # 3. a number cut from its limit (rows 37, 42)
+    def test_row_37_an_assessment_keeps_its_end_date(self):
+        facts = [{"text": "Kitchen and bathroom updated", "kind": "update"},
+                 {"text": "Assessment $167.34 through October 2027", "kind": "terms"}]
+        self.assertWhy("Kitchen and bathroom updated, assessment $167.34", facts, self.COOP, "a fact trimmed")
+
+    def test_a_fee_keeps_its_period(self):
+        facts = fact_list("Garage", "HOA $250 a month")
+        self.assertWhy("Garage, HOA $250", facts, self.CONDO, "a fact trimmed")
+        self.assertPasses("Garage, HOA $250 a month", facts, self.CONDO)
+
+    def test_row_36_another_clause_of_a_fee_fact_is_not_its_limit(self):
+        facts = [{"text": "Maintenance $1,945.08 monthly; total charges $2,350.64", "kind": "terms"},
+                 {"text": "Subletting allowed after one year, with board approval", "kind": "terms"}]
+        self.assertEqual(self.check("Co-op, maintenance $1,945.08 monthly", facts, self.COOP)[1], "HOA alone")
+
+    def test_row_42_a_separate_things_price_is_not_headline_material(self):
+        home = dict(self.CONDO, type="Condominium")
+        facts = [{"text": "Separate accessory studio available for $850,000", "kind": "terms"},
+                 {"text": "Private ground-floor staff room with full bath included", "kind": "feature"},
+                 {"text": "Terraces and balconies total 1,210 square feet", "kind": "feature"}]
+        self.assertIsNone(self.check("Separate accessory studio available for $850,000", facts, home)[0])
+        sent = json.loads(ls.headline_message([(home, facts, ())], ["ABCD"]))["listings"][0]["facts"]
+        self.assertNotIn("Separate accessory studio available for $850,000", sent)
+        self.assertPasses("Deeded parking space costs extra $30,000",
+                          fact_list("Deeded parking space costs extra $30,000"), self.CONDO)     # row 78, right
+
+    # 4. a minor lead hiding tenants (row 27)
+    def test_row_27_rents_paid_now_are_occupancy(self):
+        facts = [{"text": "Unit 1: 1 bedroom, 1 bath, rent $1,100", "kind": "terms"},
+                 {"text": "Unit 2: 1 bedroom, 1 bath, rent $1,000", "kind": "terms"},
+                 {"text": "Each unit has a separate entrance", "kind": "feature"}]
+        self.assertIn("rented", ls.headline_must(facts))
+        self.assertIsNone(self.check("Each unit has a separate entrance", facts, self.MULTI)[0])
+        self.assertNotIn("rented", ls.headline_must(fact_list("Parking available for rent", "Rentals are allowed")))
+
+    def test_row_13_a_tenant_with_rent_still_passes(self):
+        facts = [{"text": "Some photos are virtually staged", "kind": "issue"},
+                 {"text": "Tenant in place; rent includes utilities and cable", "kind": "terms"},
+                 {"text": "Internet service is separate from rent", "kind": "terms"}]
+        self.assertPasses("Tenant in place, rent includes utilities", facts, self.CONDO)
+
+    # 5. needless withholding (rows 16, 46, 55, 65, 79, 7, 109, 148, 36)
+    def test_the_limits_fit_the_terms_the_judge_asked_for(self):
+        self.assertEqual((ls.HEADLINE_WORDS, ls.HEADLINE_CHARS), (8, 48))
+
+    def test_row_16_no_access_and_squatters_fit(self):
+        facts = [{"text": "May be occupied by squatters", "kind": "issue"}, {"text": "Estate sale", "kind": "terms"},
+                 {"text": "No access to the property", "kind": "terms"}]
+        home = {"_city": "philadelphia", "_places": [], "type": "Townhouse"}
+        self.assertPasses("No access, may be occupied by squatters", facts, home)
+        self.assertWhy("No access, occupied by squatters", facts, home, "a fact trimmed")
+        msg = json.loads(ls.headline_message([(home, facts, ls.headline_must(facts))], ["ABCD"]))["listings"][0]
+        self.assertEqual(msg["must"][0], "No access to the property")      # the most serious first
+
+    def test_row_55_sold_as_is_can_be_delivered_vacant_or_occupied(self):
+        facts = fact_list("Sold as-is", "Can be delivered vacant or occupied", "Two-family, 19 feet wide", kind="terms")
+        self.assertPasses("Sold as-is, can be delivered vacant or occupied", facts, self.MULTI)
+
+    def test_row_46_another_clause_does_not_negate_occupancy(self):
+        facts = [{"text": "Sold as-is, including any violations", "kind": "issue"},
+                 {"text": "Cash offers only, with proof of funds", "kind": "terms"},
+                 {"text": "Tenant occupied; no one presently paying rent", "kind": "terms"},
+                 {"text": "Buyer responsible for evicting tenants", "kind": "terms"},
+                 {"text": "Foreclosure; sale requires short sale", "kind": "terms"}]
+        self.assertPasses("As-is with violations, tenant occupied", facts, self.MULTI)
+
+    def test_row_65_a_minimum_lease_rule_is_not_occupancy(self):
+        facts = [{"text": "Needs updates throughout", "kind": "issue"}, {"text": "Sold as-is", "kind": "terms"},
+                 {"text": "No rental cap; 12-month minimum lease", "kind": "terms"},
+                 {"text": "Pets allowed with no weight limit", "kind": "terms"},
+                 {"text": "Assessments include heat, gas, water, cable, internet", "kind": "terms"},
+                 {"text": "Parking available for rent", "kind": "feature"}]
+        self.assertNotIn("occupancy", ls.headline_must(facts))
+        self.assertPasses("Needs updates throughout, sold as-is", facts, self.CONDO)
+
+    def test_row_79_parking_included_is_not_a_fees_inclusions(self):
+        self.assertPasses("No parking included", fact_list("No parking included; parking available to rent"),
+                          self.CONDO)
+
+    def test_row_7_no_association_fees_is_not_an_hoa_fact(self):
+        facts = fact_list("No association fees or restrictive covenants", "Lot is 14x60")
+        self.assertPasses("No association fees or restrictive covenants", facts, self.LOT)
+
+    def test_row_109_a_past_gut_renovation_is_not_todays_condition(self):
+        facts = [{"text": "Taken down to the studs, renovated 2004-2006", "kind": "update"},
+                 {"text": "Extra-wide lot", "kind": "location"}]
+        self.assertEqual(ls.headline_must(facts), ())
+        self.assertIn("gut_shell", ls.headline_must(fact_list("Standalone house taken down to studs")))
+
+    def test_row_148_the_limit_kept_passes(self):
+        facts = fact_list("No rental restriction; HOA approved", kind="terms")
+        self.assertPasses("Condo, no rental restriction, HOA approved", facts, self.CONDO)
+
+    def test_row_36_the_hoa_alone_reask_names_the_other_facts(self):
+        facts = [{"text": "Maintenance $1,945.08 monthly; total charges $2,350.64", "kind": "terms"},
+                 {"text": "Part-time residence (pied-a-terre) allowed", "kind": "terms"},
+                 {"text": "Subletting allowed after one year, with board approval", "kind": "terms"}]
+        got = self.check("Co-op, maintenance $1,945.08 monthly", facts, self.COOP)
+        self.assertEqual(got[1], "HOA alone")
+        problem = ls.headline_problem(got[1], got[2])
+        self.assertIn("Subletting allowed after one year, with board approval", problem)
+        self.assertNotIn("Do not use", problem)
+
+    def test_an_empty_answer_with_must_facts_is_asked_again(self):
+        facts = fact_list("Sold as-is", "Can be delivered vacant or occupied", kind="terms")
+        must = ls.headline_must(facts)
+        asker = FakeHeadlineAsker(lambda home, f, problem: "Sold as-is, can be delivered vacant or occupied"
+                                  if problem else "")
+        got = ls.headline([(self.MULTI, facts, must)], asker)
+        self.assertEqual(got[0]["headline"], "Sold as-is, can be delivered vacant or occupied")
+        self.assertIn("Can be delivered vacant or occupied", asker.calls[1][1][0])
+
+    def test_an_empty_answer_without_must_facts_is_not_asked_again(self):
+        asker = FakeHeadlineAsker(lambda home, f, problem: "")
+        got = ls.headline([(self.CONDO, fact_list("Garage"), ())], asker)
+        self.assertEqual((got[0]["why"], len(asker.calls)), ("empty", 1))
+
+    # 6. the HOA said when there is room, never ahead of condition or sale terms
+    def test_has_an_hoa_is_appended_when_it_fits(self):
+        facts = fact_list("Kitchen updated", "Attached garage", "HOA dues include internet")
+        self.assertEqual(ls.with_hoa("Kitchen updated, attached garage", facts, self.CONDO, ()),
+                         "Kitchen updated, attached garage, has an HOA")
+        self.assertPasses("Kitchen updated, attached garage, has an HOA", facts, self.CONDO)
+
+    def test_the_amount_is_appended_when_it_fits(self):
+        facts = fact_list("Kitchen updated", "HOA $175 a month")
+        self.assertEqual(ls.with_hoa("Kitchen updated", facts, self.CONDO, ()), "Kitchen updated, HOA $175 a month")
+        facts = fact_list("Bathroom renovated", "Maintenance $1,450 a month")
+        self.assertEqual(ls.with_hoa("Bathroom renovated", facts, self.COOP, ()),
+                         "Bathroom renovated, maintenance $1,450 a month")
+
+    def test_after_a_problem_and_never_cut(self):
+        facts = fact_list("Sold as-is", "HOA $175 a month")
+        self.assertEqual(ls.with_hoa("Sold as-is", facts, self.CONDO, ls.headline_must(facts)),
+                         "Sold as-is, HOA $175 a month")
+        facts = fact_list("Kitchen and bathroom updated", "Assessment $167.34 through October 2027")
+        self.assertEqual(ls.with_hoa("Kitchen and bathroom updated", facts, self.COOP, ()),
+                         "Kitchen and bathroom updated")                       # too long whole, never cut
+
+    def test_no_hoa_no_room_or_already_said_leaves_it(self):
+        self.assertEqual(ls.with_hoa("Two-car garage", fact_list("Two-car garage", "No HOA"), self.CONDO, ()),
+                         "Two-car garage")
+        facts = fact_list("Remodeled kitchen", "Attached one-car garage", "HOA dues include internet")
+        self.assertEqual(ls.with_hoa("Remodeled kitchen, attached one-car garage", facts, self.CONDO, ()),
+                         "Remodeled kitchen, attached one-car garage")
+        facts = fact_list("Deeded parking", "HOA $400 a month")
+        self.assertEqual(ls.with_hoa("Deeded parking, HOA $400 a month", facts, self.CONDO, ()),
+                         "Deeded parking, HOA $400 a month")
+
+    def test_has_an_hoa_needs_an_hoa_fact(self):
+        self.assertEqual(self.check("Garage, has an HOA", fact_list("Garage"), self.CONDO)[1], "added words")
+        self.assertEqual(self.check("Bathroom renovated, has an HOA",
+                                    fact_list("Bathroom renovated", "Maintenance $1,450 a month"), self.COOP)[1],
+                         "added words")
+
+    # carried over
+    def test_cracked_tile_is_not_structural(self):
+        self.assertNotIn("structural", ls.headline_must(fact_list("Cracked tile in hall bathroom")))
+        self.assertIn("structural", ls.headline_must(fact_list("Cracked foundation wall")))
+
+    def test_a_seller_paid_flip_tax_never_leads(self):
+        facts = fact_list("Flip tax 2%, paid by seller", "Renovated 2019")
+        self.assertWhy("Flip tax 2%, paid by seller", facts, self.COOP, "a trivial lead")
+        self.assertPasses("Renovated 2019, flip tax 2%, paid by seller", facts, self.COOP)
+
+    def test_the_prompt_carries_the_v6_rules(self):
+        for words in ("8 words", "unit", "building", "through", "rent", "has an HOA"):
+            self.assertIn(words, ls.HEADLINE_INSTRUCTIONS, words)
+
+
+class HeadlineCarryOver(unittest.TestCase):
+    """A HEADLINE_VERSION change keeps an older headline that passes every check of today's version by code (no
+    call), restamped; only the rest is asked again."""
+    TEXT = "Sold as-is. Three units with a garage and a new roof in 2023, on a corner lot."
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.cache = Path(tmp.name), Path(tmp.name) / "store"
+        (self.root / "nyc").mkdir()
+        self.rows = [{"key": "1 TEST ST", "address": "1 Test St", "type": "Single Family"},
+                     {"key": "2 TEST ST", "address": "840 N 15th St #B", "type": "Townhouse"},
+                     {"key": "3 TEST ST", "address": "3 Test St", "type": "Single Family"},
+                     {"key": "4 TEST ST", "address": "4 Test St", "type": "Condo"}]
+        for i, r in enumerate(self.rows):
+            r.update(url=f"https://example.test/{i}", date="2026-12-05", description=self.TEXT)
+        (self.root / "nyc" / "listings.json").write_text(json.dumps({"rows": self.rows}))
+        base = {"hash": ls.text_hash(self.TEXT), "promptVersion": ls.PROMPT_VERSION, "date": "2026-12-05",
+                "safetyNet": {"covered": ["as_is"], "missed": []}}
+        self.store = {
+            "1 TEST ST": dict(base, facts=fact_list("Sold as-is", "Three units"), headline="Sold as-is, three units",
+                              headlineVersion="fact-headline-v5"),
+            "2 TEST ST": dict(base, safetyNet={"covered": [], "missed": []},
+                              facts=fact_list("Association fee covers trash and water"),
+                              headline="Row house with association fee", headlineVersion="fact-headline-v5"),
+            "3 TEST ST": dict(base, facts=fact_list("Sold as-is", "Three units"), headlineVersion="fact-headline-v5"),
+            "4 TEST ST": dict(base, safetyNet={"covered": [], "missed": []},
+                              facts=fact_list("Kitchen updated", "Attached garage", "HOA dues include internet"),
+                              headline="Kitchen updated, attached garage", headlineVersion="fact-headline-v5")}
+        ls.save_store(self.cache, "nyc", self.store)
+
+    def homes(self):
+        return [dict(r, _city="nyc", _places=[]) for r in self.rows]
+
+    def test_a_passing_older_headline_is_kept_and_restamped(self):
+        results = json.loads(json.dumps(self.store))
+        counts = ls.carry_headlines(self.homes(), results)
+        self.assertEqual(counts, {"carried": 2, "failed": 1})
+        self.assertEqual((results["1 TEST ST"]["headline"], results["1 TEST ST"]["headlineVersion"],
+                          results["1 TEST ST"]["headlineCarried"]),
+                         ("Sold as-is, three units", ls.HEADLINE_VERSION, "fact-headline-v5"))
+        self.assertEqual(results["4 TEST ST"]["headline"], "Kitchen updated, attached garage, has an HOA")
+        self.assertEqual(results["2 TEST ST"]["headlineVersion"], "fact-headline-v5")     # fails v6: asked again
+        todo = ls.headline_pending(self.homes(), results)
+        self.assertEqual(sorted(h["key"] for h, _, _ in todo), ["2 TEST ST", "3 TEST ST"])
+
+    def test_a_run_asks_only_what_the_carry_over_left(self):
+        be = FakeBackend(facts_from_text)
+        be.headlines = lambda m: {"listings": [{"id": r["id"], "headline": ""} for r in m["listings"]]}
+        r = ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None)
+        self.assertEqual(len(be.headline_messages[0]["listings"]), 2)     # then the empty must listing once more
+        self.assertEqual((be.messages, r["headlineCarried"]), ([], 2))
+        store = ls.load_store(self.cache, "nyc")
+        self.assertEqual(store["1 TEST ST"]["headlineCarried"], "fact-headline-v5")
+        self.assertNotIn("headline", store["2 TEST ST"])
+
+    def test_off_nothing_is_carried(self):
+        r = ls.summarise_city(self.root, "nyc", backend=FakeBackend(facts_from_text), cache_dir=self.cache, now=NOW,
+                              log=lambda m: None, headlines=False)
+        self.assertEqual(r["headlineCarried"], 0)
+        self.assertEqual(ls.load_store(self.cache, "nyc")["1 TEST ST"]["headlineVersion"], "fact-headline-v5")
 
 
 class HeadlineMust(unittest.TestCase):
@@ -1747,7 +2075,7 @@ class HeadlineCompose(unittest.TestCase):
         self.assertEqual(self.compose(facts), "Corner property")
 
     def test_no_cut_that_drops_a_limit(self):
-        facts = fact_list("New windows throughout the house, paid by seller", "Garage parking")
+        facts = fact_list("New windows throughout the entire house, paid by seller", "Garage parking")
         self.assertEqual(self.compose(facts), "Garage parking")
 
     def test_the_filters_apply(self):
@@ -1755,10 +2083,10 @@ class HeadlineCompose(unittest.TestCase):
 
     def test_a_composed_headline_may_run_longer_when_nothing_short_passes(self):
         self.assertEqual((ls.COMPOSED_WORDS, ls.COMPOSED_CHARS), (10, 72))
-        facts = fact_list("No interior access allowed at this time", "Offered clean and vacant", kind="terms")
-        self.assertEqual(self.compose(facts), "No interior access allowed at this time")
-        facts = fact_list("Water damage in basement from a past leak", "Garage", kind="issue")
-        self.assertEqual(self.compose(facts), "Water damage in basement from a past leak, garage")
+        facts = fact_list("No interior access allowed at this time for buyers", "Offered clean and vacant", kind="terms")
+        self.assertEqual(self.compose(facts), "No interior access allowed at this time for buyers")
+        facts = fact_list("Water damage in basement from a past roof leak", "Garage", kind="issue")
+        self.assertEqual(self.compose(facts), "Water damage in basement from a past roof leak, garage")
 
     def test_a_semicolon_becomes_a_comma(self):
         facts = fact_list("Foreclosure deed recorded; shorter closing possible", kind="terms")
@@ -1769,9 +2097,9 @@ class HeadlineCompose(unittest.TestCase):
         self.assertEqual(self.compose(facts), "Sold as-is")
 
     def test_the_model_limit_is_unchanged(self):
-        facts = fact_list("No interior access allowed at this time", kind="terms")
-        self.assertEqual(ls.check_headline_detail("No interior access allowed at this time", facts, self.HOME,
-                                                  ls.headline_must(facts))[1], "too long")
+        facts = fact_list("No interior access allowed at this time for buyers", kind="terms")   # 9 words: v6 allows 8
+        self.assertEqual(ls.check_headline_detail("No interior access allowed at this time for buyers", facts,
+                                                  self.HOME, ls.headline_must(facts))[1], "too long")
 
     def test_nothing_fits_when_the_must_fact_cannot(self):
         facts = fact_list("Extensive fire damage throughout the entire second floor rear including attic spaces above", kind="issue") + fact_list("Garage")
@@ -1785,7 +2113,7 @@ class HeadlineCompose(unittest.TestCase):
     def test_an_empty_answer_is_asked_again_only_when_asked_to(self):
         facts = HeadlineChecks.FACTS
         asker = FakeHeadlineAsker(lambda home, f, problem: "Three units, sold as-is" if problem else "")
-        self.assertEqual(ls.headline([(self.HOME, facts, ("as_is",))], asker)[0]["why"], "empty")
+        self.assertEqual(ls.headline([(self.HOME, facts, ())], asker)[0]["why"], "empty")   # v6: no must terms
         self.assertEqual(len(asker.calls), 1)
         asker = FakeHeadlineAsker(lambda home, f, problem: "Three units, sold as-is" if problem else "")
         got = ls.headline([(self.HOME, facts, ("as_is",))], asker, retry_empty=True)
@@ -1852,7 +2180,8 @@ class RequiredPlaces(unittest.TestCase):
     def test_another_place_keeps_todays_behaviour(self):
         be = self.backend("")
         r = self.run_city("nyc", be)
-        self.assertEqual(len(be.headline_messages), 1)            # an empty answer is not asked again
+        # v6: an empty answer is asked again once only because the listing has a must term (as-is); never composed
+        self.assertEqual(len(be.headline_messages), 2)
         rec = ls.load_store(self.cache, "nyc")["2 NYC ST"]
         self.assertFalse({"headline", "headlineBy", "headlineNone"} & set(rec))
         self.assertEqual(rec["headlineVersion"], ls.HEADLINE_VERSION)

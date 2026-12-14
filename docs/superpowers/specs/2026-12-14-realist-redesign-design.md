@@ -185,6 +185,16 @@ record's floor area is always printed on the line, so a smaller gap is still vis
   the third judged sample did not meet that bar (150 written: 141 right, 7 misleading, 2 wrong, 0 judging). The
   known gaps (wrong home word for condo units, a part stated as the whole, a number cut from its limit, needless
   withholding) are the next rule round.
+- v6 (that rule round): at most 8 words (48 characters as before), as the judge's withheld rows needed 7 and 8. A
+  unit in a building (an address's unit marker, condo or co-op facts) is never called a house or row house; a
+  building-level fact never reads as the unit for sale, nor "unit occupied" when one of two is; a fee, assessment,
+  rent or price keeps its period and end date, and another thing's price is never used; rents paid now count as
+  occupancy; a past gut renovation is not today's condition, "No HOA fees" not an HOA, "included" alone not a fee's
+  inclusions, a cracked tile not structural, a seller-paid transfer fee never the lead. Code appends the HOA ("…, has
+  an HOA", or the fee fact whole) after the headline when it fits. An empty answer for a listing with must-not-miss
+  terms is asked once more, naming the facts to say. New listings get the headline in the facts call itself; it is
+  checked the same way and falls to the separate pass when it fails. A v5 headline that passes every v6 check is kept
+  by code with no call.
 
 ### 5. Lot drawing
 
