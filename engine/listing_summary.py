@@ -4,6 +4,8 @@ publisher description.
     python3 -m engine.listing_summary                          every place, newest listings first
     python3 -m engine.listing_summary --city alameda --limit 40 --max-calls 2
     python3 -m engine.listing_summary --dry-run                count what would be asked; call nothing, write nothing
+    python3 -m engine.listing_summary --places philadelphia,norfolk --headline-max 2000 --run-calls 120 --max-calls 120
+                                                               a catch-up for two places: their facts, then headlines
 
 Why: the site is to show the facts a description states, never the publisher's own wording. Facts are not
 protected by copyright; the agent's prose is. So the output is a list of short facts in our own plain words
@@ -26,7 +28,13 @@ as-is"), at most HEADLINE_MAX listings a run, all places together. Code checks i
 second pass's word and number checks, the card summary's place, opinion, people and contact filters, and the
 must-not-miss rule (a home whose facts hold a problem or a restrictive sale term, HEADLINE_MUST, gets a headline that
 says one). One re-ask with the reason; one that still fails is dropped. The cards show it only while
-listing_cards.SHOW_HEADLINE is on.
+listing_cards.SHOW_HEADLINE is on. The cap goes to HEADLINE_FIRST places first (``--headline-places`` and
+``--headline-max`` set the places, their order and the cap for one run). In HEADLINE_REQUIRED places (Philadelphia,
+Norfolk) an empty answer is asked again too, and a listing still without a headline gets one composed in code from its
+own checked facts (``compose_headline``, stored with ``"headlineBy": "facts"``), else its reason (``headlineNone``,
+HEADLINE_NONE), so it is not tried again until its facts change. Each place's line counts headlines asked, written by
+the model, composed and none by reason; for those places also where every listing of the last HEADLINE_DAYS stands
+(``--dry-run`` gives the same counts without writing).
 
 How: BATCH listings per ``claude -p`` call (MODEL; ``--model`` to change it), through the photo tagger's locked-down
 CLI backend (engine/listing_analysis.py ClaudeCLI: the owner's plan, no API key; here with no tools at all, output held
@@ -68,7 +76,8 @@ REASK_VERSIONS, is asked again: after every new and changed listing of every pla
 VERSION_REASK_MAX a run.
 
 A run is capped by ``--limit`` (listings), ``--max-calls`` (per place), ``--run-calls`` (all places together) and
-``--max-minutes`` (no new call after that); a usage limit or an unavailable CLI stops it cleanly, keeps what it
+``--max-minutes`` (no new call after that), and ``--places`` keeps a run to some places, one after another in the
+order given; a usage limit or an unavailable CLI stops it cleanly, keeps what it
 finished and the next run resumes, newest listings first, so a backlog never delays fresh ones. Places share the
 run's budget (``schedule``) in tiers: Philadelphia first, with every call while it has work; then Chicago and NYC,
 each next batch going to the one with the fewest calls so far; San Francisco and Alameda County only once those have
@@ -1113,10 +1122,10 @@ def rewrite_message(group, labels, problems=None):
     return json.dumps({"listings": rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def _two_tries(group, asker, field, sent, check, problem, **kind):
+def _two_tries(group, asker, field, sent, check, problem, retry_empty=False, **kind):
     """The second pass's and the headline pass's asking: one batched call for ``group``, then one re-ask with the
-    reason (``problem``) for those whose answer failed ``check``. ``sent`` is what the asker gets for a group item,
-    ``kind`` the asker's flag. Returns {index: {field: text or None, "why": reason or None, "raw": [answers]}}. A
+    reason (``problem``) for those whose answer failed ``check`` (an empty answer too with ``retry_empty``). ``sent``
+    is what the asker gets for a group item, ``kind`` the asker's flag. Returns {index: {field: text or None, "why": reason or None, "raw": [answers]}}. A
     listing whose re-ask was never answered (the call budget ran out, or the call failed) is "unanswered", so it is
     tried again next run rather than marked as tried."""
     out = {i: {field: None, "why": "unanswered", "raw": []} for i in range(len(group))}
@@ -1134,7 +1143,8 @@ def _two_tries(group, asker, field, sent, check, problem, **kind):
             out[i][field], out[i]["why"] = value, why
             if not value:
                 problems[i] = problem(why, words)
-        todo = [i for i in todo if not out[i][field] and out[i]["why"] not in ("empty", "unanswered")]
+        final = ("unanswered",) if retry_empty else ("empty", "unanswered")
+        todo = [i for i in todo if not out[i][field] and out[i]["why"] not in final]
         if not todo:
             break
     return out
@@ -1163,6 +1173,23 @@ HEADLINE_DAYS = 30               # listing_cards.DESCRIPTION_DAYS: an older list
 # On since 2026-12-14 by the owner's decision, after the v5 stress test (150 written: 141 right, 7 misleading, 2 wrong).
 # Off, a run only counts what it would ask (``--dry-run``); ``--headlines`` turns the pass on for one run by hand.
 HEADLINE_PASS = True
+# The owner's rule (2026-12-14): every Philadelphia and Norfolk listing gets a headline unless it genuinely cannot have
+# one. In these places a headline the model left empty is asked again once, like a failed one, and a listing whose
+# headline still fails gets one composed in code from its own checked facts (``compose_headline``, no call; stored
+# with ``"headlineBy": "facts"``). One that cannot have any is stamped with the reason (``headlineNone``, HEADLINE_NONE)
+# so it is not tried again until its facts change. Other places keep the model's headline or none.
+HEADLINE_REQUIRED = ("philadelphia", "norfolk")
+# The headline pass's default order of places (the run's cap goes to these first, in this order; then the others in
+# the facts pass's order). ``--headline-places`` sets the places and their order for one run.
+HEADLINE_FIRST = ("philadelphia", "norfolk")
+# Why a listing in a HEADLINE_REQUIRED place has no headline. The first three are counted, never stored (there is no
+# fact to write one from); the others are stored as ``headlineNone``.
+HEADLINE_NONE = ("no description",       # no description, or one too short to ask (MIN_TEXT_CHARS)
+                 "no facts",             # asked, and no fact passed the checks
+                 "no fact fits",         # neither the model's headline nor a composed one passes the checks
+                 "problem not in facts",  # the description holds a problem or sale term no sendable fact states:
+                                          # any headline would read clean (``headline_pending`` leaves these out)
+                 "unclear facts")        # structural wording beside done work (``_structural_unclear``)
 # The terms that mark a problem or a restrictive sale term (MUST_TERMS by name, plus occupancy by tenants, squatters
 # or a lease, which the safety net's "occupied" leaves ambiguous: owner-occupied stays neutral). A home whose facts
 # or safety net hold one gets a headline that says one, so a problem home never reads clean. Neutral terms
@@ -1279,6 +1306,7 @@ HEADLINE_PROBLEMS = {
     "a trivial lead": "It led with pets, furniture or what a fee includes. Lead with a fact about the deal or the home.",
     "HOA alone": "It said only the HOA, fee or assessment. Make it a short part beside another fact, or put it with "
                  "the home word when it is the only fact.",
+    "empty": "It gave no headline. Write one from the facts as the rules say; return \"\" only if none can be written.",
 }
 
 _HEADLINE_ARTICLES = {"a", "an", "the"}
@@ -1497,13 +1525,85 @@ def headline_message(group, labels, problems=None):
     return json.dumps({"listings": rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def headline(group, asker, log=print):
+def headline(group, asker, log=print, retry_empty=False):
     """Headlines for ``group`` ([(home, facts, must)]) from their checked facts only. One batched call, then one re-ask
-    with the reason for those that failed (``_two_tries``); a listing that fails both gets none (the plain headline
-    shows). Returns {index: {"headline": text or None, "why": reason or None, "raw": [answers]}} (raw answers for
-    review only, never stored)."""
+    with the reason for those that failed (``_two_tries``; an empty answer too with ``retry_empty``, as in
+    HEADLINE_REQUIRED places); a listing that fails both gets none (the plain headline shows, or in a
+    HEADLINE_REQUIRED place one composed from its facts). Returns {index: {"headline": text or None, "why": reason or
+    None, "raw": [answers]}} (raw answers for review only, never stored)."""
     return _two_tries(group, asker, "headline", lambda g: g,
-                      lambda raw, g: check_headline_detail(raw, g[1], g[0], g[2]), headline_problem, headline=True)
+                      lambda raw, g: check_headline_detail(raw, g[1], g[0], g[2]), headline_problem,
+                      retry_empty=retry_empty, headline=True)
+
+
+_MARK = re.compile(r"\s*[,;]\s+")             # a comma or semicolon between words (never "$1,150")
+_JOIN = re.compile(r"\s+(?:with|and)\s+")
+
+
+def _fits(text):
+    return len(text) <= HEADLINE_CHARS and len(text.split()) <= HEADLINE_WORDS
+
+
+def _cuts(text):
+    """``text``, then its starts up to each clause boundary, longest first: its one comma or semicolon (none in a list:
+    a fact with two, or with "and"/"or" after it, as "Roof, windows, water heaters updated"), and "with" or "and" with
+    no comma or semicolon before it, so a cut never leaves part of a list ("Roof, windows")."""
+    marks = list(_MARK.finditer(text))
+    at = [marks[0].start()] if len(marks) == 1 and not re.search(r"\s(?:and|or)\s", text[marks[0].end():]) else []
+    at += [m.start() for m in _JOIN.finditer(text) if not _MARK.search(text[:m.start()])]
+    out = [text]
+    for i in sorted(at, reverse=True):
+        start = text[:i].strip()
+        if start and start not in out:
+            out.append(start)
+    return out
+
+
+def _second(text):
+    """A fact as the second part of a headline: its first letter small, unless its first word is an acronym (HOA)."""
+    first = text.split()[0]
+    return text if first[1:2].isupper() else text[0].lower() + text[1:]
+
+
+def compose_headline(facts, home, must=()):
+    """A headline composed in code from ``facts`` alone (no model), or None: the last step in HEADLINE_REQUIRED places.
+    Fact texts are taken verbatim (``_headline_facts``: KINDS order, at most REWRITE_FACTS, none naming a place),
+    ranked: those stating a term the headline must say (``_required``), then the other ``must`` terms, then KINDS order
+    (problems, updates, terms, location, features); a trivial fact (pets, furniture, what a fee includes) or an HOA
+    fact never leads. The lead goes alone or with one more fact after ", " (two parts tried first; never a fact that
+    repeats the lead, ``_overlap``). A lead too long for
+    HEADLINE_WORDS/HEADLINE_CHARS is cut at a clause boundary (``_cuts``: comma, semicolon, "with", "and", never inside
+    a list), the longest start first; a second part likewise. Only an HOA fact may then follow the home word ("Condo, HOA $250 a month"). Every
+    candidate must pass ``check_headline_detail`` like the model's (numbers, words, places, opinion, people, contact,
+    negations, limits, the must-not-miss terms); the first that passes is returned."""
+    used = _headline_facts(facts, home)
+    required = _required(must)
+    low = lambda t: bool(_TRIVIAL_LEAD.search(_norm(t)) or _HOA.search(_norm(t)))
+    ordered = [f["text"] for i, f in sorted(enumerate(used), key=lambda x: (
+        low(x[1]["text"]), not any(_states(n, x[1]["text"]) for n in required),
+        not any(_states(n, x[1]["text"]) for n in must), x[0]))]
+
+    def passes(s):
+        return _fits(s) and check_headline_detail(s, facts, home, must)[0]
+
+    for lead in (t for t in ordered if not low(t)):
+        for start in ([lead] if _fits(lead) else _cuts(lead)[1:]):
+            if not _fits(start):
+                continue
+            for other in (t for t in ordered if t != lead and not _overlap(t, lead)):
+                for part in _cuts(other):
+                    got = passes(start + ", " + _second(part))
+                    if got:
+                        return got
+            got = passes(start)
+            if got:
+                return got
+    word = home_word(home)
+    for other in (t for t in ordered if _HOA.search(_norm(t))):
+        got = passes(word[0].upper() + word[1:] + ", " + _second(other))
+        if got:
+            return got
+    return None
 
 
 def check_facts(items, text, home=None):
@@ -1932,8 +2032,8 @@ def recheck(homes, results, now=None, apply=True):
             r["promptVersion"], r["checkedAt"] = PROMPT_VERSION, stamp
             if len(kept) != len(r.get("facts") or []):
                 r["facts"] = kept
-                r.pop("headline", None)          # written from facts some of which are gone: written again
-                r.pop("headlineVersion", None)
+                for k in ("headline", "headlineVersion", "headlineBy", "headlineNone"):
+                    r.pop(k, None)               # written from facts some of which are gone: written again
     return counts, _newest_first(queue)
 
 
@@ -1957,6 +2057,30 @@ def headline_for(results, home):
     return r["headline"] if r and isinstance(r.get("headline"), str) and r["headline"] else None
 
 
+def _headline_need(home, record):
+    """(why the listing gets no headline call, the ``must`` terms): the reason is None, "problem not in facts" or
+    "unclear facts" (HEADLINE_NONE), as ``headline_pending`` documents."""
+    net = record.get("safetyNet") if isinstance(record.get("safetyNet"), dict) else {}
+    if set(net.get("missed") or []) & _MISSED_SKIP:
+        return "problem not in facts", ()
+    facts = record["facts"]
+    must = headline_must(facts, net.get("covered") or [])
+    texts = [str(f.get("text") or "") for f in facts if isinstance(f, dict)]
+    if (set(net.get("covered") or []) & _FACT_ONLY) - {n for n in _FACT_ONLY if any(_states(n, t) for t in texts)}:
+        return "problem not in facts", must   # a condition the safety net found that no fact states: like a missed term
+    if _structural_unclear(facts):
+        return "unclear facts", must          # structural wording beside done work: unclear, like a missed term
+    if not _sayable(facts, home, must):
+        return "problem not in facts", must
+    return None, must
+
+
+def _headline_recent(home, today):
+    """True within HEADLINE_DAYS of the list date; a listing with no list date counts as listed today, as the summary
+    pass keeps it (``prune``)."""
+    return today is None or (_posted(home) or today) >= today - timedelta(days=HEADLINE_DAYS)
+
+
 def headline_pending(homes, results, today=None):
     """[(home, facts, must)] for the headline pass: a current record (same description and PROMPT_VERSION) with facts
     that HEADLINE_VERSION has not tried yet, newest list date first; with ``today``, only listings within HEADLINE_DAYS
@@ -1969,21 +2093,10 @@ def headline_pending(homes, results, today=None):
     for h in homes:
         r = _current(results, h)
         if not (r and r.get("facts") and r.get("promptVersion") == PROMPT_VERSION
-                and r.get("headlineVersion") != HEADLINE_VERSION):
+                and r.get("headlineVersion") != HEADLINE_VERSION) or not _headline_recent(h, today):
             continue
-        # a listing with no list date counts as listed today, as the summary pass keeps it (``prune``)
-        if today is not None and (_posted(h) or today) < today - timedelta(days=HEADLINE_DAYS):
-            continue
-        net = r.get("safetyNet") if isinstance(r.get("safetyNet"), dict) else {}
-        if set(net.get("missed") or []) & _MISSED_SKIP:
-            continue
-        must = headline_must(r["facts"], net.get("covered") or [])
-        texts = [str(f.get("text") or "") for f in r["facts"] if isinstance(f, dict)]
-        if (set(net.get("covered") or []) & _FACT_ONLY) - {n for n in _FACT_ONLY if any(_states(n, t) for t in texts)}:
-            continue              # a condition the safety net found that no fact states: like a missed term
-        if _structural_unclear(r["facts"]):
-            continue              # structural wording beside done work: unclear, like a missed term
-        if _sayable(r["facts"], h, must):
+        why, must = _headline_need(h, r)
+        if why is None:
             todo.append((h, r["facts"], must))
     return _newest_first(todo)
 
@@ -2117,7 +2230,8 @@ class CityRun:
 
     def __init__(self, root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
                  listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
-                 rewrite_only=False, shared=None, version_left=None, headline_left=None, headlines=None):
+                 rewrite_only=False, shared=None, version_left=None, headline_left=None, headlines=None,
+                 headline_place=True):
         root, now = Path(root), now or datetime.now(timezone.utc)
         self.city, self.backend, self.batch, self.dry_run, self.log, self.keys = city, backend, batch, dry_run, log, keys
         self.reask_max, self.max_calls = reask_max, max_calls
@@ -2137,7 +2251,7 @@ class CityRun:
             "stored": len(results), "planned": 0, "summarised": 0, "empty": 0, "unanswered": 0, "kept": 0,
             "dropped": 0, "dropReasons": {}, "withSummary": 0, "summaryDropped": {}, "summaryReasked": 0, "noSummary": 0,
             "rewritePlanned": 0, "rewritten": 0, "rewriteFailed": {}, "headlinePlanned": 0, "headlined": 0,
-            "headlineFailed": {}, "reasked": 0, "stillMissed": 0, "wrongListing": 0,
+            "headlineFailed": {}, "headlineComposed": 0, "headlineNone": {}, "reasked": 0, "stillMissed": 0, "wrongListing": 0,
             "stopped": None, "items": []}
         withheld = [k for k, r in results.items() if publishing.withheld_sources(city) and publishing.row_withheld(r, city)]
         for k in withheld:
@@ -2170,6 +2284,8 @@ class CityRun:
         self.headline_tried, self.rewrite_only, self.now = set(), rewrite_only, now
         self.headline_open = True   # ``schedule`` opens it only once no place has anything else waiting
         self.headline_on = HEADLINE_PASS if headlines is None else headlines   # off: a dry run still counts it
+        # this place is in the run's headline places (``--headline-places``); a HEADLINE_REQUIRED place composes
+        self.headline_place, self.required = headline_place, city in HEADLINE_REQUIRED
         report["planned"] = len(todo)
         report["versionPlanned"] = min(len(vtodo), self.version_left["left"])
         ledger = self.cache_dir / "usage-ledger.jsonl"
@@ -2193,7 +2309,7 @@ class CityRun:
 
     def headlines(self):
         """The headline pass's queue now: current records with facts and no headline try yet, not tried this run."""
-        if self.rewrite_only:
+        if self.rewrite_only or not self.headline_place:
             return []
         out = [x for x in headline_pending(self.homes, self.results, self.now.date())
                if listing_key(x[0]) not in self.headline_tried]
@@ -2339,7 +2455,7 @@ class CityRun:
         self.headline_left["left"] -= len(group)
         report["headlinePlanned"] += len(group)
         try:
-            got = headline(group, self.asker, self.log)
+            got = headline(group, self.asker, self.log, retry_empty=self.required)
         except (UsageLimit, BackendUnavailable) as exc:
             return self._stop(exc)
         self.headline_tried.update(listing_key(h) for h, _, _ in group)   # once per run, answered or not
@@ -2363,7 +2479,73 @@ class CityRun:
         runlog.detail("summary", "OK", None, None, city, stage="headline", done=len(group), calls=self.asker.calls)
         return True
 
+    def _fill_required(self):
+        """The last step in a HEADLINE_REQUIRED place (no call): a current record with facts, within HEADLINE_DAYS,
+        that the headline pass tried and left without a headline gets one composed from its facts
+        (``compose_headline``, ``"headlineBy": "facts"``), else ``headlineNone`` "no fact fits"; one the pass never
+        asks (``_headline_need``) gets its reason as ``headlineNone``. Both are stamped with HEADLINE_VERSION, so
+        neither is tried again until its facts change. In a dry run only in memory, for the counts."""
+        if not (self.required and self.headline_place and (self.headline_on or self.dry_run) and not self.rewrite_only):
+            return
+        today, report = self.now.date(), self.report
+        for h in self.homes:
+            r = _current(self.results, h)
+            if not (r and r.get("facts") and r.get("promptVersion") == PROMPT_VERSION and _headline_recent(h, today)
+                    and (self.keys is None or listing_key(h) in self.keys)):
+                continue
+            tried = r.get("headlineVersion") == HEADLINE_VERSION
+            if tried and (r.get("headline") or r.get("headlineNone")):
+                continue
+            why, must = _headline_need(h, r)
+            if why is None and not tried:
+                continue                       # waiting for the model (the pass's cap left it for a later run)
+            text = None if why else compose_headline(r["facts"], h, must)
+            r["headlineVersion"] = HEADLINE_VERSION
+            if text:
+                r["headline"], r["headlineBy"] = text, "facts"
+                report["headlineComposed"] += 1
+            else:
+                r.pop("headline", None)
+                r["headlineNone"] = why or "no fact fits"
+                report["headlineNone"][r["headlineNone"]] = report["headlineNone"].get(r["headlineNone"], 0) + 1
+            report["items"].append({"key": listing_key(h), "headline": text, "headlineBy": "facts" if text else None,
+                                    "headlineNone": r.get("headlineNone"), "facts": r["facts"]})
+            self.changed = True
+
+    def headline_status(self):
+        """Counts for the place's listings within HEADLINE_DAYS: {recent, written (by the model), composed (from
+        facts), waiting (for a headline call), factsWaiting (for their facts first), none: {reason: n}}."""
+        out = {"recent": 0, "written": 0, "composed": 0, "waiting": 0, "factsWaiting": 0, "none": {}}
+        today = self.now.date()
+        for h in self.homes:
+            if not _headline_recent(h, today) or (self.keys is not None and listing_key(h) not in self.keys):
+                continue
+            out["recent"] += 1
+            r = _current(self.results, h)
+            if (r is None or r.get("promptVersion") != PROMPT_VERSION) and len(description_of(h)) < MIN_TEXT_CHARS:
+                why = "no description"        # (a full-text record stays current without one: counted below)
+            elif r is None or r.get("promptVersion") != PROMPT_VERSION:
+                out["factsWaiting"] += 1
+                continue
+            elif not r.get("facts"):
+                why = "no facts"
+            elif isinstance(r.get("headline"), str) and r["headline"]:
+                out["composed" if r.get("headlineBy") == "facts" else "written"] += 1
+                continue
+            elif r.get("headlineVersion") == HEADLINE_VERSION:
+                why = r.get("headlineNone") or "no fact fits"
+            else:
+                why = _headline_need(h, r)[0]
+                if why is None:
+                    out["waiting"] += 1
+                    continue
+            out["none"][why] = out["none"].get(why, 0) + 1
+        return out
+
     def finish(self):
+        self._fill_required()
+        if self.required:
+            self.report["headlineStatus"] = self.headline_status()
         if self.changed and not self.dry_run:
             save_store(self.cache_dir, self.city, self.results)
         self.report["left"] = len(pending(self.homes, self.results))
@@ -2412,20 +2594,28 @@ PLACE_TIERS = (("philadelphia",), ("chicago", "nyc"))
 PRIORITY_PLACES = tuple(c for tier in PLACE_TIERS for c in tier)
 
 
-def schedule(runs, deadline=None):
+def schedule(runs, deadline=None, place_order=None, headline_order=HEADLINE_FIRST):
     """Work ``runs`` (CityRun by place) within their budgets, tier by tier (PLACE_TIERS, then every other place): a
     tier gets calls only when the tiers before it have nothing waiting; within a tier each next unit goes to the place
     that has made the fewest calls so far (ties in tier order). All of that three times: first without the version
     queues (every place's new and changed listings and second pass), then with them (the listings a PROMPT_VERSION
     change asks again, within the run's cap), so a version change never delays a new listing anywhere, and last with
     the headline pass (within its own cap), so a headline never delays a summary.
+    ``place_order`` (``--places``) replaces the tiers: one place after another, in that order. The headline pass goes
+    to the places of ``headline_order`` first, one after another (HEADLINE_FIRST, or ``--headline-places``), then to
+    the others in the tiers' order.
     A usage limit or an unavailable CLI stops every place. Returns the stop reason that ended the run, or None."""
-    groups = [[c for c in tier if c in runs] for tier in PLACE_TIERS]
-    groups.append([c for c in runs if c not in PRIORITY_PLACES])
+    if place_order:
+        groups = [[c] for c in place_order if c in runs]
+    else:
+        groups = [[c for c in tier if c in runs] for tier in PLACE_TIERS]
+        groups.append([c for c in runs if c not in PRIORITY_PLACES])
+    first = [c for c in headline_order or () if c in runs]
+    headline_groups = [[c] for c in first] + [[c for c in g if c not in first] for g in groups]
     for version_open, headline_open in ((False, False), (True, False), (True, True)):
         for run in runs.values():
             run.version_open, run.headline_open = version_open, headline_open
-        for group in groups:
+        for group in (headline_groups if headline_open else groups):
             while True:
                 ready = [c for c in group if runs[c].can_call(deadline)]
                 if not ready:
@@ -2442,9 +2632,26 @@ def schedule(runs, deadline=None):
     return None
 
 
+def _place_list(value):
+    """A comma-separated list of places (CITY_IDS), in its order, for ``--places`` and ``--headline-places``."""
+    out = [c.strip() for c in value.split(",") if c.strip()]
+    bad = [c for c in out if c not in CITY_IDS]
+    if bad or not out:
+        raise argparse.ArgumentTypeError(f"unknown place {', '.join(bad) or '(none)'}; one of {', '.join(CITY_IDS)}")
+    return list(dict.fromkeys(out))
+
+
 def main(argv=None, make_backend=SummaryCLI):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--city", choices=CITY_IDS, help="one place (default: every place)")
+    parser.add_argument("--places", type=_place_list, default=None,
+                        help="only these places this run, comma-separated, each in turn in this order (facts, second "
+                             "pass and headlines; default: every place in the usual tiers)")
+    parser.add_argument("--headline-places", type=_place_list, default=None,
+                        help="the headline pass asks only these places this run, in this order (default: every place, "
+                             f"{', '.join(HEADLINE_FIRST)} first)")
+    parser.add_argument("--headline-max", type=int, default=None,
+                        help=f"headlines asked this run, all places together (default {HEADLINE_MAX})")
     parser.add_argument("--limit", type=int, default=None, help="maximum listings summarised per place this run")
     parser.add_argument("--max-calls", type=int, default=MAX_CALLS,
                         help=f"maximum `claude -p` calls per place, splits and re-asks included ({MAX_CALLS})")
@@ -2471,18 +2678,24 @@ def main(argv=None, make_backend=SummaryCLI):
     args = parser.parse_args(argv)
     if ((args.limit is not None and args.limit < 0) or args.max_calls < 0 or args.reask_max < 0
             or (args.run_calls is not None and args.run_calls < 0) or args.version_reasks < 0
-            or not 1 <= args.batch <= 100):
-        parser.error("--limit, --max-calls, --run-calls, --reask-max and --version-reasks must be >= 0, --batch 1-100")
+            or (args.headline_max is not None and args.headline_max < 0) or not 1 <= args.batch <= 100):
+        parser.error("--limit, --max-calls, --run-calls, --reask-max, --version-reasks and --headline-max must be >= 0, "
+                     "--batch 1-100")
+    if args.city and args.places:
+        parser.error("--city and --places: give one")
     backend = None if args.dry_run else make_backend(model=args.model, timeout=CLI_TIMEOUT)
     deadline = time.monotonic() + 60 * args.max_minutes if args.max_minutes is not None else None
     shared = {"left": args.run_calls} if args.run_calls is not None else None
     version_left = {"left": args.version_reasks}   # one cap for the whole run, every place
-    headline_left = {"left": HEADLINE_MAX}         # likewise for the headline pass
+    # likewise for the headline pass
+    headline_left = {"left": HEADLINE_MAX if args.headline_max is None else args.headline_max}
     totals = {"waiting": 0, "done": 0, "left": 0, "calls": 0}
     runs = {}
-    order = [args.city] if args.city else [c for c in PRIORITY_PLACES if c in CITY_IDS] + [c for c in CITY_IDS
-                                                                                         if c not in PRIORITY_PLACES]
-    for city in order:
+    order = ([args.city] if args.city else args.places or [c for c in PRIORITY_PLACES if c in CITY_IDS]
+             + [c for c in CITY_IDS if c not in PRIORITY_PLACES])
+    headline_order = args.headline_places or list(HEADLINE_FIRST)
+    # built in the headline order, so a dry run's count of headlines shares the run's cap in that order
+    for city in [c for c in headline_order if c in order] + [c for c in order if c not in headline_order]:
         if not (Path(args.listings or args.output) / city).is_dir():
             print(f"{city}: no data directory, skipped")
             continue
@@ -2490,11 +2703,13 @@ def main(argv=None, make_backend=SummaryCLI):
                              batch=args.batch, cache_dir=args.cache_dir, listings_root=args.listings,
                              dry_run=args.dry_run, log=lambda m: print(m, flush=True), reask_max=args.reask_max,
                              rewrite_only=args.rewrite_only, shared=shared, version_left=version_left,
-                             headline_left=headline_left, headlines=True if args.headlines else None)
+                             headline_left=headline_left, headlines=True if args.headlines else None,
+                             headline_place=args.headline_places is None or city in args.headline_places)
+    runs = {c: runs[c] for c in order if c in runs}
     cache_dir = args.cache_dir or args.output / "analysis"
     ai_health.reset()   # this run's calls only (engine/ai_health.py): saved below, also on a crash
     try:
-        schedule(runs, deadline)
+        schedule(runs, deadline, place_order=args.places, headline_order=headline_order)
     except Exception as exc:
         if backend is not None:   # our own fault while summarising: counted, saved, then raised as before
             ai_health.note("summary", None, ("internal", type(exc).__name__), ai_health.where_of(exc))
@@ -2526,6 +2741,13 @@ def main(argv=None, make_backend=SummaryCLI):
                      + (": " + ", ".join(f"{k} {v}" for k, v in sorted(getattr(a, "fail_reasons", {}).items())) if a.failed else "")
                      + f"), API-equivalent ${a.usd:.4f} (billed to "
                      f"the plan), {(sum(a.seconds) / len(a.seconds)) if a.seconds else 0:.0f} s per call")
+        line += (f"; headlines: {r['headlinePlanned']} asked, {r['headlined']} written by the model, "
+                 f"{r['headlineComposed']} composed from facts, none: {r['headlineNone'] or 'none'}")
+        st = r.get("headlineStatus")
+        if st:
+            line += (f"; headlines in the last {HEADLINE_DAYS} days: {st['recent']} listings, {st['written']} written, "
+                     f"{st['composed']} composed from facts, {st['waiting']} waiting, {st['factsWaiting']} waiting for "
+                     f"facts, none: {st['none'] or 'none'}")
         rc = r["recheck"]
         if rc["rechecked"] or rc["knownBad"] or r["versionWaiting"]:
             line += (f"; older prompt versions: {rc['rechecked']} checked again by code, {rc['passed']} passed (now "

@@ -5,7 +5,7 @@ import re
 import tempfile
 import time
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -1586,6 +1586,234 @@ class VersionChange(unittest.TestCase):
             self.assertIsNone(ls.recheck_fact(f, TEXT), f)
         self.assertEqual(ls.recheck_fact({"text": "Stunning garage", "kind": "feature"}, TEXT), "opinion or people")
         self.assertEqual(ls.recheck_fact({"text": "New roof 2019", "kind": "update"}, TEXT), "number not in quote")
+
+
+class HeadlineCompose(unittest.TestCase):
+    """``compose_headline``: the last step for HEADLINE_REQUIRED places, a headline from the checked facts in code."""
+    HOME = HeadlineChecks.HOME
+
+    def compose(self, facts, home=None):
+        return ls.compose_headline(facts, home or self.HOME, ls.headline_must(facts))
+
+    def test_the_required_places(self):
+        self.assertEqual(ls.HEADLINE_REQUIRED, ("philadelphia", "norfolk"))
+        self.assertEqual(ls.HEADLINE_FIRST, ("philadelphia", "norfolk"))
+
+    def test_the_must_fact_leads_and_the_next_fact_follows(self):
+        facts = [{"text": "Garage", "kind": "feature"}, {"text": "New roof 2023", "kind": "update"},
+                 {"text": "Sold as-is", "kind": "issue"}, {"text": "Three units", "kind": "terms"}]
+        self.assertEqual(self.compose(facts), "Sold as-is, new roof 2023")
+
+    def test_a_must_term_ranks_before_an_update_of_the_same_kind(self):
+        facts = [{"text": "New roof 2023", "kind": "issue"}, {"text": "Fire damage", "kind": "issue"}]
+        self.assertEqual(self.compose(facts), "Fire damage, new roof 2023")
+
+    def test_a_second_part_that_repeats_the_lead_is_skipped(self):
+        facts = fact_list("Fire damage in kitchen", "Fire damage to rear wall", "Garage", kind="issue")
+        self.assertEqual(self.compose(facts), "Fire damage in kitchen, garage")
+
+    def test_a_trivial_fact_never_leads(self):
+        self.assertEqual(self.compose(fact_list("Pets allowed", "Garage parking")), "Garage parking, pets allowed")
+
+    def test_an_hoa_fact_only_as_the_second_part(self):
+        self.assertEqual(self.compose(fact_list("HOA $250 a month", "Garage parking")), "Garage parking, HOA $250 a month")
+        condo = dict(self.HOME, type="Condo")
+        self.assertEqual(self.compose(fact_list("HOA $250 a month"), condo), "Condo, HOA $250 a month")
+
+    def test_a_long_lead_is_cut_at_a_clause_boundary(self):
+        facts = fact_list("Tenant in place until April 2027, rent $1,150 a month", kind="terms")
+        self.assertEqual(self.compose(facts), "Tenant in place until April 2027")
+
+    def test_a_list_is_never_cut(self):
+        self.assertEqual(ls._cuts("Roof, windows, water heaters updated in past 10 years"),
+                         ["Roof, windows, water heaters updated in past 10 years"])
+        self.assertEqual(ls._cuts("Intended uses need approvals, permits and licenses"),
+                         ["Intended uses need approvals, permits and licenses"])
+        self.assertEqual(ls._cuts("Needs work; sold as-is with no inspections"),
+                         ["Needs work; sold as-is with no inspections", "Needs work"])
+        facts = fact_list("Roof, windows, water heaters updated in past 10 years", "Corner property", kind="update")
+        self.assertEqual(self.compose(facts), "Corner property")
+
+    def test_no_cut_that_drops_a_limit(self):
+        facts = fact_list("New windows throughout the house, paid by seller", "Garage parking")
+        self.assertEqual(self.compose(facts), "Garage parking")
+
+    def test_the_filters_apply(self):
+        self.assertEqual(self.compose(fact_list("Stunning views from the roof deck", "Garage parking")), "Garage parking")
+
+    def test_nothing_fits_when_the_must_fact_cannot(self):
+        facts = fact_list("Extensive fire damage throughout the entire second floor rear", kind="issue") + fact_list("Garage")
+        self.assertIsNone(self.compose(facts))
+
+    def test_every_composed_headline_passes_the_pass_checks(self):
+        for facts in (fact_list("Sold as-is", "Tenant in place"), fact_list("Three units", "Garage parking")):
+            got = self.compose(facts)
+            self.assertEqual(ls.check_headline_detail(got, facts, self.HOME, ls.headline_must(facts))[0], got)
+
+    def test_an_empty_answer_is_asked_again_only_when_asked_to(self):
+        facts = HeadlineChecks.FACTS
+        asker = FakeHeadlineAsker(lambda home, f, problem: "Three units, sold as-is" if problem else "")
+        self.assertEqual(ls.headline([(self.HOME, facts, ("as_is",))], asker)[0]["why"], "empty")
+        self.assertEqual(len(asker.calls), 1)
+        asker = FakeHeadlineAsker(lambda home, f, problem: "Three units, sold as-is" if problem else "")
+        got = ls.headline([(self.HOME, facts, ("as_is",))], asker, retry_empty=True)
+        self.assertEqual((got[0]["headline"], len(asker.calls)), ("Three units, sold as-is", 2))
+
+
+class RequiredPlaces(unittest.TestCase):
+    """Philadelphia and Norfolk (HEADLINE_REQUIRED) get a headline composed from facts when the model's fails;
+    other places keep the old behaviour. Place order and the cap as run options."""
+    TEXT = HeadlinePending.TEXT
+    PLACES = ("philadelphia", "norfolk", "nyc")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.cache = Path(tmp.name), Path(tmp.name) / "store"
+        self.today = datetime.now(timezone.utc).date()
+        for city in self.PLACES:
+            rows = [self.row(city, i) for i in (1, 2)]
+            self.write(city, rows, {r["key"]: self.record(r) for r in rows})
+
+    def row(self, city, i, text=None):
+        return {"key": f"{i} {city.upper()} ST", "url": f"https://example.test/{city}/{i}", "address": f"{i} Test St",
+                "date": (self.today - timedelta(days=10 - i)).isoformat(), "description": self.TEXT if text is None else text}
+
+    def record(self, row, **kw):
+        return HeadlinePending.record(HeadlinePending(), date=row["date"], rewriteVersion=ls.REWRITE_VERSION, **kw)
+
+    def write(self, city, rows, results):
+        (self.root / city).mkdir(exist_ok=True)
+        (self.root / city / "listings.json").write_text(json.dumps({"rows": rows}))
+        ls.save_store(self.cache, city, results)
+
+    def backend(self, answer):
+        be = FakeBackend(facts_from_text)
+        be.headlines = lambda m: {"listings": [{"id": r["id"], "headline": answer} for r in m["listings"]]}
+        return be
+
+    def run_city(self, city, be, **kw):
+        return ls.summarise_city(self.root, city, backend=be, cache_dir=self.cache, log=lambda m: None, **kw)
+
+    def run_main(self, be, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), *extra], make_backend=lambda **kw: be)
+        return out.getvalue()
+
+    def tried(self, city):
+        return sorted(k for k, v in ls.load_store(self.cache, city).items()
+                      if v.get("headlineVersion") == ls.HEADLINE_VERSION)
+
+    def test_a_failed_headline_is_composed_from_facts_in_a_required_place(self):
+        r = self.run_city("philadelphia", self.backend("A charming home."))
+        rec = ls.load_store(self.cache, "philadelphia")["2 PHILADELPHIA ST"]
+        self.assertEqual((rec["headline"], rec["headlineBy"]), ("Sold as-is, new roof 2023", "facts"))
+        self.assertEqual((r["headlinePlanned"], r["headlined"], r["headlineComposed"], r["headlineNone"]), (2, 0, 2, {}))
+
+    def test_a_model_headline_is_not_stamped(self):
+        self.run_city("philadelphia", self.backend("Three units, sold as-is"))
+        rec = ls.load_store(self.cache, "philadelphia")["2 PHILADELPHIA ST"]
+        self.assertEqual(rec["headline"], "Three units, sold as-is")
+        self.assertNotIn("headlineBy", rec)
+
+    def test_another_place_keeps_todays_behaviour(self):
+        be = self.backend("")
+        r = self.run_city("nyc", be)
+        self.assertEqual(len(be.headline_messages), 1)            # an empty answer is not asked again
+        rec = ls.load_store(self.cache, "nyc")["2 NYC ST"]
+        self.assertFalse({"headline", "headlineBy", "headlineNone"} & set(rec))
+        self.assertEqual(rec["headlineVersion"], ls.HEADLINE_VERSION)
+        self.assertEqual((r["headlineComposed"], r["headlineNone"]), (0, {}))
+
+    def test_an_empty_answer_is_asked_again_then_composed_in_a_required_place(self):
+        be = self.backend("")
+        self.run_city("norfolk", be)
+        self.assertEqual(len(be.headline_messages), 2)
+        self.assertEqual(ls.load_store(self.cache, "norfolk")["2 NORFOLK ST"]["headlineBy"], "facts")
+
+    def test_a_listing_tried_before_is_composed_without_a_call(self):
+        rows = [self.row("philadelphia", 1)]
+        self.write("philadelphia", rows, {rows[0]["key"]: self.record(rows[0], headlineVersion=ls.HEADLINE_VERSION)})
+        be = self.backend("Three units")
+        r = self.run_city("philadelphia", be)
+        self.assertEqual(getattr(be, "headline_messages", []), [])
+        self.assertEqual(ls.load_store(self.cache, "philadelphia")["1 PHILADELPHIA ST"]["headline"], "Sold as-is, new roof 2023")
+        self.assertEqual(r["headlineComposed"], 1)
+
+    def test_reasons_are_recorded_and_never_asked_again(self):
+        rows = [self.row("philadelphia", i) for i in (1, 2, 3, 4)] + [self.row("philadelphia", 5, "Coming soon")]
+        unfit = fact_list("Extensive fire damage throughout the entire second floor rear", kind="issue") + fact_list("Garage")
+        self.write("philadelphia", rows, {
+            rows[0]["key"]: self.record(rows[0], facts=unfit, safetyNet={"covered": [], "missed": []}),
+            rows[1]["key"]: self.record(rows[1], facts=fact_list("Three units"),
+                                        safetyNet={"covered": [], "missed": ["as_is"]}),
+            rows[2]["key"]: self.record(rows[2], facts=[]),
+            rows[3]["key"]: self.record(rows[3])})
+        r = self.run_city("philadelphia", self.backend("Garage"))
+        store = ls.load_store(self.cache, "philadelphia")
+        self.assertEqual(store["1 PHILADELPHIA ST"]["headlineNone"], "no fact fits")
+        self.assertEqual(store["2 PHILADELPHIA ST"]["headlineNone"], "problem not in facts")
+        self.assertEqual(store["4 PHILADELPHIA ST"]["headlineBy"], "facts")
+        self.assertEqual(r["headlineNone"], {"no fact fits": 1, "problem not in facts": 1})
+        status = r["headlineStatus"]
+        self.assertEqual((status["recent"], status["written"], status["composed"], status["waiting"]), (5, 0, 1, 0))
+        self.assertEqual(status["none"], {"no fact fits": 1, "problem not in facts": 1, "no facts": 1,
+                                          "no description": 1})
+        be = self.backend("Garage")
+        r = self.run_city("philadelphia", be)                 # nothing left to ask, nothing changes
+        self.assertEqual(getattr(be, "headline_messages", []), [])
+        self.assertEqual((r["headlinePlanned"], r["headlineComposed"], r["headlineNone"]), (0, 0, {}))
+        self.assertEqual(ls.load_store(self.cache, "philadelphia"), store)
+
+    def test_changed_facts_clear_the_reason(self):
+        rows = [self.row("philadelphia", 1)]
+        self.write("philadelphia", rows, {rows[0]["key"]: self.record(rows[0], headlineVersion=ls.HEADLINE_VERSION,
+                                                                      headlineNone="no fact fits")})
+        rows[0]["description"] = self.TEXT + " New windows."
+        self.write("philadelphia", rows, ls.load_store(self.cache, "philadelphia"))
+        self.run_city("philadelphia", self.backend("Two-car garage"), headlines=False)
+        self.assertNotIn("headlineNone", ls.load_store(self.cache, "philadelphia")["1 PHILADELPHIA ST"])
+
+    def test_dry_run_counts_without_writing(self):
+        rows = [self.row("philadelphia", 1)]
+        self.write("philadelphia", rows, {rows[0]["key"]: self.record(rows[0], headlineVersion=ls.HEADLINE_VERSION)})
+        before = (self.cache / "summaries" / "philadelphia.json").read_text()
+        out = self.run_main(None, "--dry-run", "--headline-places", "philadelphia,norfolk")
+        self.assertIn("philadelphia: ", out)
+        self.assertIn("headlines in the last 30 days: 1 listings, 0 written, 1 composed from facts, 0 waiting", out)
+        self.assertRegex(out, r"norfolk: .*summaries from facts and 2 headlines")
+        self.assertRegex(out, r"nyc: .*summaries from facts and 0 headlines")
+        self.assertEqual((self.cache / "summaries" / "philadelphia.json").read_text(), before)
+
+    def test_default_order_puts_the_first_places_first_when_the_cap_binds(self):
+        self.run_main(self.backend("Three units, sold as-is"), "--batch", "1", "--headline-max", "3")
+        self.assertEqual((len(self.tried("philadelphia")), len(self.tried("norfolk")), len(self.tried("nyc"))), (2, 1, 0))
+        self.assertEqual(self.tried("norfolk"), ["2 NORFOLK ST"])           # newest first
+
+    def test_headline_places_ask_only_those_in_that_order(self):
+        out = self.run_main(self.backend("Three units, sold as-is"), "--batch", "1", "--headline-max", "3",
+                            "--headline-places", "nyc,norfolk")
+        self.assertEqual((len(self.tried("philadelphia")), len(self.tried("norfolk")), len(self.tried("nyc"))), (0, 1, 2))
+        self.assertRegex(out, r"nyc: .*headlines: 2 asked, 2 written by the model, 0 composed from facts, none: none")
+
+    def test_the_cap_defaults_to_the_constant(self):
+        with mock.patch.object(ls, "HEADLINE_MAX", 1):
+            self.run_main(self.backend("Three units, sold as-is"), "--batch", "1")
+        self.assertEqual(self.tried("philadelphia"), ["2 PHILADELPHIA ST"])
+
+    def test_places_restrict_the_facts_pass_in_their_order(self):
+        for city in self.PLACES:        # a new listing waiting for facts in every place
+            rows = [self.row(city, 3, f"Home in {city} with a two-car garage and a deck out back.")]
+            self.write(city, rows, {})
+        be = FakeBackend(facts_from_text)
+        self.run_main(be, "--batch", "1", "--places", "norfolk,philadelphia", "--headline-max", "0")
+        self.assertEqual([re.search(r"in ([a-z]+) with", m["listings"][0]["text"]).group(1) for m in be.messages],
+                         ["norfolk", "philadelphia"])
+
+    def test_unknown_places_are_refused(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main(None, "--dry-run", "--headline-places", "philadelphia,atlantis")
 
 
 class Command(unittest.TestCase):
