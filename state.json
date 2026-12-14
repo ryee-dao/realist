@@ -212,6 +212,13 @@
   "census_rents_checked": "2026-12-10",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
+  "crime_change_through": "2026-08",
+  "crime_through": "2026-11",
+  "crime_unplaced": {
+   "all": 5.8,
+   "property": 5.5,
+   "violent": 9.0
+  },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
     "date": "2026-12-14",
