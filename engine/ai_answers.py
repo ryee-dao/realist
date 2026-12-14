@@ -55,12 +55,14 @@ def structured(out, default=MISSING):
 
 def parse_answer(answer, labels):
     """The summaries' first pass: {label: {"facts": list as the model gave it, "summary": text}} for the call's own
-    labels; anything else is ignored."""
+    labels (and "headline" when the answer has one: the combined call); anything else is ignored."""
     out = {}
     rows = answer.get("listings") if isinstance(answer, dict) else None
     for row in rows if isinstance(rows, list) else []:
         if isinstance(row, dict) and row.get("id") in labels and row["id"] not in out and isinstance(row.get("facts"), list):
             out[row["id"]] = {"facts": row["facts"], "summary": row.get("summary") if isinstance(row.get("summary"), str) else ""}
+            if isinstance(row.get("headline"), str):     # the combined call's headline (listing_summary.COMBINED_SCHEMA)
+                out[row["id"]]["headline"] = row["headline"]
     return out
 
 

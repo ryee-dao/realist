@@ -39,6 +39,15 @@ its facts do not state (PROBLEM_REASONS) first has its facts asked once more in 
 the model, composed and none by reason; for those places also where every listing of the last HEADLINE_DAYS stands
 (``--dry-run`` gives the same counts without writing).
 
+One call for new listings (``COMBINED_INSTRUCTIONS``): while the headline pass is on, the facts call itself (new
+listings, changed descriptions, version re-asks: whenever it runs anyway) also asks for the headline, its home word
+sent beside the description. The facts prompt is INSTRUCTIONS word for word with the headline rules after it, so
+PROMPT_VERSION and every stored fact list stay valid. The headline goes through the same gate and checks as the
+headline pass (``combined_headline``: ``headline_ready``, then ``check_headline_detail`` against the facts that passed
+in that same answer and against the stored facts, so one leaning on a rejected or trimmed fact fails). One that
+passes is stored (``headlineFrom: "facts"``) with no further call; one that fails or is missing leaves the listing to
+the separate pass (call, one re-ask, then the plain headline). HEADLINE_MAX caps the separate pass only.
+
 How: BATCH listings per ``claude -p`` call (MODEL; ``--model`` to change it), through the photo tagger's locked-down
 CLI backend (engine/listing_analysis.py ClaudeCLI: the owner's plan, no API key; here with no tools at all, output held
 to SCHEMA). The message is JSON: each listing under a random four-letter id (never a position), its description and
@@ -1275,13 +1284,7 @@ HEADLINE_SCHEMA = {
     "properties": {"listings": {"type": "array", "items": {
         "type": "object", "additionalProperties": False, "required": ["id", "headline"],
         "properties": {"id": {"type": "string"}, "headline": {"type": "string"}}}}}}
-HEADLINE_INSTRUCTIONS = """You write a short headline for each home for sale on a public housing-research site, naming what kind of deal the home is, from its already-checked facts only. Return only the JSON object the response schema requires.
-
-The message is JSON: {"listings": [{"id", "home", "facts", "must"?, "problem"?}]}. "home" is what the home is, in plain words (house, row house, condo, co-op, multi-unit building, home). "facts" are the listing's checked facts, most important first. "must", when present, lists facts that state a problem or a sale term: the headline must say the most serious of them in that fact's own words. "problem", when present, says why your earlier headline for this listing was rejected and which words to avoid: write a new one that avoids them. Each listing is separate: use only its own "home" and "facts".
-
-For every listing return {"id": its id copied exactly, "headline": "..."}.
-
-Write one phrase of at most 6 words naming what kind of deal the home is. Lead with the fact that most changes what a buyer pays or gets: its condition (damage, needs work, gutted), then sale terms (as-is, cash only, estate, auction, short sale, sold together), then occupancy (tenants, vacant), then units and costs (rents), then what was redone, then parking and other features. When any of those exists, never lead with an appliance or amenity. Never lead with pets, furniture or what a fee includes. An HOA, association fee, assessment, common charges or a co-op's maintenance is worth a short part of the headline, as a modifier or after a comma ("HOA house, needs a new roof", "Garage, HOA $250 a month"), in its fact's own word: it never replaces a problem or sale term, never stands alone, and when it is the only fact it goes with the home word ("Condo, HOA $250 a month"). Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
+HEADLINE_RULES = """Write one phrase of at most 6 words naming what kind of deal the home is. Lead with the fact that most changes what a buyer pays or gets: its condition (damage, needs work, gutted), then sale terms (as-is, cash only, estate, auction, short sale, sold together), then occupancy (tenants, vacant), then units and costs (rents), then what was redone, then parking and other features. When any of those exists, never lead with an appliance or amenity. Never lead with pets, furniture or what a fee includes. An HOA, association fee, assessment, common charges or a co-op's maintenance is worth a short part of the headline, as a modifier or after a comma ("HOA house, needs a new roof", "Garage, HOA $250 a month"), in its fact's own word: it never replaces a problem or sale term, never stands alone, and when it is the only fact it goes with the home word ("Condo, HOA $250 a month"). Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
 
 Rules:
 - Copy each fact's words together and in their order, shortened only by leaving words off its start or end. Join two facts with a comma, "and" or "with". Never move a word or a number from one fact to another, and never mix two facts' words into one phrase.
@@ -1291,6 +1294,26 @@ Rules:
 - Never drop a "not", "no" or "never" a fact has, never drop or add a limit (up to, about, partly, only, all, new) or who pays (paid by seller), and never strengthen or soften a fact.
 - Neutral: no verdict, advice, opinion or selling words, nothing about the area or about people, never a street, neighbourhood or city name.
 - If no headline can be written from the facts this way, return the headline \"\"."""
+HEADLINE_INSTRUCTIONS = """You write a short headline for each home for sale on a public housing-research site, naming what kind of deal the home is, from its already-checked facts only. Return only the JSON object the response schema requires.
+
+The message is JSON: {"listings": [{"id", "home", "facts", "must"?, "problem"?}]}. "home" is what the home is, in plain words (house, row house, condo, co-op, multi-unit building, home). "facts" are the listing's checked facts, most important first. "must", when present, lists facts that state a problem or a sale term: the headline must say the most serious of them in that fact's own words. "problem", when present, says why your earlier headline for this listing was rejected and which words to avoid: write a new one that avoids them. Each listing is separate: use only its own "home" and "facts".
+
+For every listing return {"id": its id copied exactly, "headline": "..."}.
+
+""" + HEADLINE_RULES
+# One call for new listings: the facts call (INSTRUCTIONS, word for word, so PROMPT_VERSION and every stored fact list
+# stay valid) with the headline asked in the same answer. The headline is checked like the headline pass's, against the
+# facts that passed the fact checks in that same answer (``combined_headline``); one that fails or is missing leaves
+# the listing to the separate pass.
+COMBINED_SCHEMA = json.loads(json.dumps(SCHEMA))
+COMBINED_SCHEMA["properties"]["listings"]["items"]["properties"]["headline"] = {"type": "string"}
+COMBINED_SCHEMA["properties"]["listings"]["items"]["required"].append("headline")
+COMBINED_INSTRUCTIONS = INSTRUCTIONS + """
+
+Headline. Each listing in the message also has "home": what the home is, in plain words (house, row house, condo, co-op, unit, multi-unit building, home). For every listing also return "headline": a short headline naming what kind of deal the home is, written after your facts and from your facts only, never from the text directly. The "must" facts are those of your facts that state a problem or a restrictive sale term (damage, needs work, gutted, violations, no access, unpermitted work, as-is, cash only, estate, court, auction, short sale, liens, tenants or other occupancy, sold together): the headline must say the most serious of them in that fact's own words. A listing with no facts gets "headline": "".
+
+""" + HEADLINE_RULES
+
 
 HEADLINE_PROBLEMS = {
     "a sentence": "It was a sentence or ended in punctuation. Write one short phrase with nothing at the end.",
@@ -1679,13 +1702,16 @@ def _known(home):
     return {k: home[k] for k in ("beds", "baths", "sqft", "type", "price") if home.get(k) not in (None, "")}
 
 
-def build_message(batch, labels, checks=None, problems=None, rejected=None):
+def build_message(batch, labels, checks=None, problems=None, rejected=None, headline=False):
     """The user message: JSON with each listing under its label. ``batch`` is [(home, text)]; ``checks`` maps a label
     to words the safety net points out; ``problems`` a label to why its earlier summary was rejected; ``rejected`` a
-    label to its earlier facts a check dropped for a fixable reason ([{"fact", "problem"}])."""
+    label to its earlier facts a check dropped for a fixable reason ([{"fact", "problem"}]). With ``headline`` (the
+    combined call) each listing also carries its home word."""
     rows = []
     for label, (home, text) in zip(labels, batch):
         row = {"id": label, "known": _known(home), "text": text[:TEXT_CHARS]}
+        if headline:
+            row["home"] = home_word(home)
         if checks and checks.get(label):
             row["check"] = checks[label]
         if problems and problems.get(label):
@@ -1711,9 +1737,11 @@ class SummaryCLI(ClaudeCLI):
             cmd += ["--effort", self.effort]
         return cmd
 
-    def summarise(self, message):
+    def summarise(self, message, headline=False):
+        """The facts call; with ``headline``, the combined call (the same facts prompt, and a headline asked too)."""
         with tempfile.TemporaryDirectory() as empty:   # an empty working directory: nothing there to read
-            return self.tag(message, empty, None, SCHEMA, INSTRUCTIONS)
+            return self.tag(message, empty, None, COMBINED_SCHEMA if headline else SCHEMA,
+                            COMBINED_INSTRUCTIONS if headline else INSTRUCTIONS)
 
     def rewrite(self, message):
         """The second pass (``rewrite``): the message holds home words and checked facts only."""
@@ -1741,7 +1769,7 @@ class Asker:
     def shared_spent(self):
         return self.shared is not None and self.shared["left"] <= 0
 
-    def _call(self, group, labels, checks, problems=None, rejected=None, rewrite=False, headline=False):
+    def _call(self, group, labels, checks, problems=None, rejected=None, rewrite=False, headline=False, combined=False):
         if self.calls >= self.max_calls or self.shared_spent():
             raise _Budget()
         self.calls += 1
@@ -1754,7 +1782,8 @@ class Asker:
         try:
             out = (self.backend.headline(headline_message(group, labels, problems)) if headline
                    else self.backend.rewrite(rewrite_message(group, labels, problems)) if rewrite
-                   else self.backend.summarise(build_message(group, labels, checks, problems, rejected)))
+                   else self.backend.summarise(build_message(group, labels, checks, problems, rejected, True), headline=True)
+                   if combined else self.backend.summarise(build_message(group, labels, checks, problems, rejected)))
         except UsageLimit as exc:
             ai_health.note("summary", None, ("ai", "usage_limit"))
             if self.ledger:
@@ -1791,18 +1820,20 @@ class Asker:
                               "usd": out.get("total_cost_usd") or 0, "usage": u})
         return answers
 
-    def ask(self, group, checks=None, depth=0, problems=None, rejected=None, rewrite=False, headline=False):
+    def ask(self, group, checks=None, depth=0, problems=None, rejected=None, rewrite=False, headline=False,
+            combined=False):
         """{index in group: {"facts": raw facts, "summary": raw summary}}. Listings a call leaves out (or a failed call's listings) are asked again in
         two halves, SPLIT_DEPTH times, then one by one. Stops quietly at the call budget; usage limits and an
         unavailable backend are raised to the caller. With ``rewrite`` the group is [(home, facts)] and the answers
         are {"summary"} only (the second pass, ``rewrite``); with ``headline`` the group is [(home, facts, must)] and
-        the answers are {"headline"} only (the headline pass)."""
+        the answers are {"headline"} only (the headline pass); with ``combined`` the facts call also asks for a
+        headline (``COMBINED_INSTRUCTIONS``), and an answer may hold {"headline"} too."""
         checks, problems, rejected = checks or {}, problems or {}, rejected or {}
         labels = photo_labels(len(group))
         try:
             answers = self._call(group, labels, {labels[i]: words for i, words in checks.items() if words},
                                  {labels[i]: why for i, why in problems.items() if why},
-                                 {labels[i]: r for i, r in rejected.items() if r}, rewrite, headline)
+                                 {labels[i]: r for i, r in rejected.items() if r}, rewrite, headline, combined)
         except _Budget:
             return {}
         except ValueError as exc:   # a failed or unreadable call (timeout, malformed output); never its text
@@ -1826,7 +1857,7 @@ class Asker:
         for part in parts:
             sub = self.ask([group[i] for i in part], {j: checks.get(i) for j, i in enumerate(part)},
                            depth + 1 if len(part) > 1 else max(depth + 1, 1), {j: problems.get(i) for j, i in enumerate(part)},
-                           {j: rejected.get(i) for j, i in enumerate(part)}, rewrite, headline)
+                           {j: rejected.get(i) for j, i in enumerate(part)}, rewrite, headline, combined)
             got.update({part[j]: facts for j, facts in sub.items()})
         return got
 
@@ -2139,22 +2170,49 @@ def problem_pending(homes, results, today=None):
     return _newest_first(todo)
 
 
+def headline_ready(home, record, today=None):
+    """The HEADLINE_MUST terms ``record``'s headline must say (``headline_must``: those the safety net found covered,
+    or that a fact states), or None when the listing gets no headline call: no facts; with ``today``, listed more than
+    HEADLINE_DAYS ago (an older one's headline is never shown); any reason ``_headline_need`` gives. The one gate for
+    the headline pass, the combined call and the carry-over."""
+    facts = record.get("facts") if isinstance(record.get("facts"), list) else []
+    if not facts or not _headline_recent(home, today):
+        return None
+    why, must = _headline_need(home, record)
+    return None if why else must
+
+
+def combined_headline(home, record, answers, today=None):
+    """(headline, None) for the combined call's answers, else (None, reason). ``record`` is the listing's new record
+    (its stored facts and safety net), ``answers`` [(raw headline, the facts that passed in that same answer)], the
+    latest last. The latest answer whose headline passes ``check_headline_detail`` both against its own answer's facts
+    (a headline leaning on a fact that answer had rejected or trimmed fails) and against the stored facts is used; the
+    listing must pass ``headline_ready`` as for the headline pass ("held back" when it does not)."""
+    must = headline_ready(home, record, today)
+    if must is None:
+        return None, "held back"
+    why = None
+    for raw, kept in reversed(answers or []):
+        own = check_headline_detail(raw, kept, home, must)
+        stored = check_headline_detail(raw, record["facts"], home, must)
+        if own[0] and stored[0]:
+            return stored[0], None
+        why = why or own[1] or stored[1]
+    return None, why or "empty"
+
+
 def headline_pending(homes, results, today=None):
     """[(home, facts, must)] for the headline pass: a current record (same description and PROMPT_VERSION) with facts
-    that HEADLINE_VERSION has not tried yet, newest list date first; with ``today``, only listings within HEADLINE_DAYS
-    of their list date (an older one's headline is never shown). ``must`` is the HEADLINE_MUST terms the safety net
-    found covered, or that a fact states (``headline_must``). Left out, so no headline is ever stored: a listing whose
-    safety net missed a problem or sale term (its facts do not say it, so no headline could), one whose safety net
-    found a _FACT_ONLY condition no fact states, one with structural wording beside done work (``_structural_unclear``),
-    and one with a term no fact the call is sent states (``_sayable``)."""
+    that HEADLINE_VERSION has not tried yet, newest list date first, that passes ``headline_ready`` (``must``: the
+    terms its headline must say; with ``today``, only listings within HEADLINE_DAYS of their list date)."""
     todo = []
     for h in homes:
         r = _current(results, h)
         if not (r and r.get("facts") and r.get("promptVersion") == PROMPT_VERSION
                 and r.get("headlineVersion") != HEADLINE_VERSION) or not _headline_recent(h, today):
             continue
-        why, must = _headline_need(h, r)
-        if why is None:
+        must = headline_ready(h, r, today)
+        if must is not None:
             todo.append((h, r["facts"], must))
     return _newest_first(todo)
 
@@ -2179,15 +2237,17 @@ def _overlap(a, b):
     return bool(_numbers(a) and _numbers(a) == _numbers(b) and cs & cl)
 
 
-def summarise(group, asker, reask_max=REASK_MAX, log=print):
+def summarise(group, asker, reask_max=REASK_MAX, log=print, headline=False):
     """Fact lists and card summaries for ``group`` ([(home, text)]): one batched ask, then one batched re-ask for the
     listings the checks left short: a must-not-miss phrase no kept fact covers (the safety net: the words are pointed
     out, at most ``reask_max`` listings) or a summary that failed a check or was not given (the reason and the exact
     words to avoid are given). Re-asked facts are added to the kept ones; a passing re-asked summary is used. Returns
     one entry per answered listing: {"index", "facts", "dropped", "missed", "reasked", "wrongListing", "raw", ...}
     (dropped, missed and the model's raw answers are for logs and review only, never stored). ``wrongListing`` counts
-    dropped quotes found in another listing of the same group."""
-    raw = asker.ask(group)
+    dropped quotes found in another listing of the same group. With ``headline`` (the combined call) every ask also
+    asks for a headline; ``headlines`` keeps each answer's raw headline with the facts that passed in that same answer,
+    [(raw, kept facts)], for ``combined_headline``."""
+    raw = asker.ask(group, combined=True) if headline else asker.ask(group)
     out = {}
     for i, answer in raw.items():
         facts, text = answer["facts"], group[i][1]
@@ -2198,7 +2258,8 @@ def summarise(group, asker, reask_max=REASK_MAX, log=print):
         out[i] = {"index": i, "facts": kept, "dropped": dropped, "spans": spans, "missed": missed_terms(text, spans, group[i][0]),
                   "reasked": False, "wrongListing": wrong, "firstMissed": None, "raw": facts, "summary": summary,
                   "summaryDropped": None if summary or why == "empty" else why, "summaryWords": words,
-                  "rawSummary": answer["summary"], "rawSummaries": [answer["summary"]]}
+                  "rawSummary": answer["summary"], "rawSummaries": [answer["summary"]],
+                  "headlines": [(answer["headline"], kept)] if isinstance(answer.get("headline"), str) else []}
     checks, problems, rejected = {}, {}, {}
     for i, entry in sorted(out.items()):
         if entry["missed"] and reask_max > 0:
@@ -2215,7 +2276,7 @@ def summarise(group, asker, reask_max=REASK_MAX, log=print):
         return out
     again = asker.ask([group[i] for i in redo], {j: checks.get(i) for j, i in enumerate(redo)},
                       problems={j: problems.get(i) for j, i in enumerate(redo)},
-                      rejected={j: rejected.get(i) for j, i in enumerate(redo)})
+                      rejected={j: rejected.get(i) for j, i in enumerate(redo)}, **({"combined": True} if headline else {}))
     for j, i in enumerate(redo):
         entry, (home, text) = out[i], group[i]
         if i in checks:
@@ -2225,6 +2286,8 @@ def summarise(group, asker, reask_max=REASK_MAX, log=print):
         if j not in again:
             continue
         kept, dropped, spans = check_facts(again[j]["facts"], text, home)
+        if isinstance(again[j].get("headline"), str):
+            entry["headlines"].append((again[j]["headline"], kept))
         # the re-ask's facts first (asked with more pointed out), then the first answer's that say something else
         merged = list(kept)
         merged += [f for f in entry["facts"] if not any(_overlap(f["text"], g["text"]) for g in merged)]
@@ -2309,7 +2372,8 @@ class CityRun:
             "stored": len(results), "planned": 0, "summarised": 0, "empty": 0, "unanswered": 0, "kept": 0,
             "dropped": 0, "dropReasons": {}, "withSummary": 0, "summaryDropped": {}, "summaryReasked": 0, "noSummary": 0,
             "rewritePlanned": 0, "rewritten": 0, "rewriteFailed": {}, "headlinePlanned": 0, "headlined": 0,
-            "headlineFailed": {}, "headlineComposed": 0, "headlineNone": {}, "reasked": 0, "stillMissed": 0, "wrongListing": 0,
+            "headlineFailed": {}, "headlineComposed": 0, "headlineNone": {}, "headlinedCombined": 0, "combinedFailed": {},
+            "reasked": 0, "stillMissed": 0, "wrongListing": 0,
             "stopped": None, "items": []}
         withheld = [k for k, r in results.items() if publishing.withheld_sources(city) and publishing.row_withheld(r, city)]
         for k in withheld:
@@ -2443,7 +2507,7 @@ class CityRun:
             group = self.todo[self.pos:self.pos + self.batch]
             self.pos += len(group)
         try:
-            got = summarise(group, self.asker, self.reask_max - report["reasked"], self.log)
+            got = summarise(group, self.asker, self.reask_max - report["reasked"], self.log, headline=self.combined())
         except (UsageLimit, BackendUnavailable) as exc:
             return self._stop(exc)
         for i, (home, text) in enumerate(group):
@@ -2465,6 +2529,8 @@ class CityRun:
                                           "date": home.get("date"), "url": home.get("url"), "source": home.get("source"),
                                           **({"problemReask": True} if listing_key(home) in self.problem_keys else {})}
             report["problemReasked"] += listing_key(home) in self.problem_keys
+            if self.combined():
+                self._combined_headline(home, results[listing_key(home)], entry)
             report["versionAsked"] += is_version
             report["summarised"] += 1
             report["empty"] += not entry["facts"]
@@ -2491,6 +2557,23 @@ class CityRun:
         runlog.detail("summary", "OK", None, None, city, stage="batch", asked=self.pos, of=len(self.todo),
                       calls=self.asker.calls)
         return True
+
+    def combined(self):
+        """True when the facts call asks for the headline too: while the headline pass is on (never with
+        ``rewrite_only``, which asks no facts)."""
+        return bool(self.headline_on) and not self.rewrite_only
+
+    def _combined_headline(self, home, rec, entry):
+        """The combined call's headline for a new record: kept when it passes (``combined_headline``), with no further
+        call; otherwise the record is left untried, so the separate pass asks it (within HEADLINE_MAX)."""
+        if not rec.get("facts"):
+            return
+        hl, why = combined_headline(home, rec, entry.get("headlines"), self.now.date())
+        if hl:
+            rec.update(headline=hl, headlineVersion=HEADLINE_VERSION, headlineFrom="facts")
+            self.report["headlinedCombined"] += 1
+        else:
+            self.report["combinedFailed"][why] = self.report["combinedFailed"].get(why, 0) + 1
 
     def _rewrite(self, group, waiting):
         city, report, results = self.city, self.report, self.results
@@ -2538,6 +2621,7 @@ class CityRun:
                 continue          # not marked: asked again next run
             rec = results[listing_key(home)]
             rec["headlineVersion"] = HEADLINE_VERSION
+            rec.pop("headlineFrom", None)
             if entry["headline"]:
                 rec["headline"] = entry["headline"]
                 report["headlined"] += 1
@@ -2810,7 +2894,8 @@ def main(argv=None, make_backend=SummaryCLI):
                      f"{r['withSummary']} card summaries ({r['summaryReasked']} re-asked, {r['noSummary']} still without: "
                      f"{r['summaryDropped'] or 'none'}), {r['rewritten']} of {r['rewritePlanned']} written from facts "
                      f"(failed: {r['rewriteFailed'] or 'none'}), {r['headlined']} of {r['headlinePlanned']} headlines "
-                     f"written (failed: {r['headlineFailed'] or 'none'}), "
+                     f"written (failed: {r['headlineFailed'] or 'none'}), {r['headlinedCombined']} headlines from the "
+                     f"facts call (failed: {r['combinedFailed'] or 'none'}), "
                      f"{r['reasked']} re-asked by the safety net ({r['stillMissed']} still missing a term); "
                      f"{a.calls} calls ({a.splits} splits, {a.failed} failed"
                      + (": " + ", ".join(f"{k} {v}" for k, v in sorted(getattr(a, "fail_reasons", {}).items())) if a.failed else "")

@@ -990,6 +990,117 @@ class HeadlineRun(unittest.TestCase):
         self.assertFalse({"headline", "headlineVersion"} & set(rec))
 
 
+class CombinedHeadline(unittest.TestCase):
+    """One call for new listings: the facts call also asks for the headline, checked by the headline pass's own
+    checks against the facts that passed in that same answer; a failed or missing one falls to the separate pass."""
+    TEXT = "Two-car garage off the alley. Three bedrooms upstairs and a small yard."
+    SUMMARY = "A home with a two-car garage."
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.cache = Path(tmp.name), Path(tmp.name) / "store"
+        (self.root / "nyc").mkdir()
+        (self.root / "nyc" / "listings.json").write_text(json.dumps({"rows": [
+            {"key": "1 TEST ST", "url": "https://example.test/1", "address": "1 Test St", "date": "2026-12-05",
+             "type": "Single Family", "description": self.TEXT}]}))
+
+    def backend(self, facts, headline=None, separate=""):
+        """Facts call answers ``facts`` ([(fact, quote, kind)]) and, when given, ``headline``; the separate pass
+        answers ``separate``."""
+        def answer(msg):
+            rows = []
+            for r in msg["listings"]:
+                row = {"id": r["id"], "facts": [item(f, q, k) for f, q, k in facts], "summary": self.SUMMARY}
+                if headline is not None:
+                    row["headline"] = headline
+                rows.append(row)
+            return {"listings": rows}
+        be = FakeBackend(answer)
+        be.headlines = lambda m: {"listings": [{"id": r["id"], "headline": separate} for r in m["listings"]]}
+        return be
+
+    def run_city(self, be, **kw):
+        return ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None, **kw)
+
+    def record(self):
+        return ls.load_store(self.cache, "nyc")["1 TEST ST"]
+
+    def test_a_combined_headline_that_passes_is_kept_with_no_extra_call(self):
+        be = self.backend([("Two-car garage", "Two-car garage", "feature")], headline="Two-car garage")
+        r = self.run_city(be)
+        rec = self.record()
+        self.assertEqual((rec["headline"], rec["headlineVersion"], rec["headlineFrom"]),
+                         ("Two-car garage", ls.HEADLINE_VERSION, "facts"))
+        self.assertEqual((len(be.messages), be.combined, getattr(be, "headline_messages", [])), (1, [True], []))
+        self.assertEqual(be.messages[0]["listings"][0]["home"], "house")
+        self.assertEqual((r["headlined"], r["headlinedCombined"], r["headlinePlanned"]), (0, 1, 0))
+
+    def test_a_headline_citing_a_rejected_fact_is_dropped_and_the_facts_kept(self):
+        be = self.backend([("Two-car garage", "Two-car garage", "feature"),
+                           ("Finished basement", "finished basement", "feature")],      # quote not in the text
+                          headline="Two-car garage, finished basement", separate="Two-car garage")
+        self.run_city(be)
+        rec = self.record()
+        self.assertEqual(rec["facts"], [{"text": "Two-car garage", "kind": "feature"}])
+        self.assertEqual(len(be.headline_messages), 1)                 # fell to the separate pass
+        self.assertEqual((rec["headline"], rec.get("headlineFrom")), ("Two-car garage", None))
+
+    def test_a_missing_or_empty_headline_falls_to_the_separate_pass(self):
+        for headline in (None, ""):
+            with self.subTest(headline=headline):
+                ls.save_store(self.cache, "nyc", {})
+                be = self.backend([("Two-car garage", "Two-car garage", "feature")], headline=headline,
+                                  separate="Two-car garage")
+                self.run_city(be)
+                self.assertEqual(len(be.headline_messages), 1)
+                self.assertEqual(self.record()["headline"], "Two-car garage")
+
+    def test_the_separate_pass_cap_does_not_hold_back_a_combined_headline(self):
+        be = self.backend([("Two-car garage", "Two-car garage", "feature")], headline="Two-car garage")
+        with mock.patch.object(ls, "HEADLINE_MAX", 0):
+            self.run_city(be)
+        self.assertEqual(self.record()["headline"], "Two-car garage")
+
+    def test_with_headlines_off_the_facts_call_is_as_before(self):
+        be = self.backend([("Two-car garage", "Two-car garage", "feature")], headline="Two-car garage")
+        self.run_city(be, headlines=False)
+        self.assertEqual(be.combined, [False])
+        self.assertNotIn("home", be.messages[0]["listings"][0])
+        self.assertFalse({"headline", "headlineVersion"} & set(self.record()))
+
+    def test_existing_records_are_not_asked_again_for_their_facts(self):
+        ls.save_store(self.cache, "nyc", {"1 TEST ST": {
+            "hash": ls.text_hash(self.TEXT), "facts": [{"text": "Two-car garage", "kind": "feature"}],
+            "promptVersion": ls.PROMPT_VERSION, "date": "2026-12-05", "safetyNet": {"covered": [], "missed": []}}})
+        be = self.backend([], separate="Two-car garage")
+        r = self.run_city(be)
+        self.assertEqual((be.messages, r["planned"], r["versionWaiting"]), ([], 0, 0))
+        self.assertEqual(len(be.headline_messages), 1)
+        self.assertEqual(self.record()["headline"], "Two-car garage")
+
+    def test_the_facts_prompt_and_its_version_are_unchanged(self):
+        self.assertEqual(ls.PROMPT_VERSION, "listing-facts-v13")
+        self.assertTrue(ls.COMBINED_INSTRUCTIONS.startswith(ls.INSTRUCTIONS))
+        item_schema = ls.COMBINED_SCHEMA["properties"]["listings"]["items"]
+        self.assertEqual({k: v for k, v in item_schema["properties"].items() if k != "headline"},
+                         ls.SCHEMA["properties"]["listings"]["items"]["properties"])
+        self.assertIn("headline", item_schema["required"])
+
+    def test_combined_headline_uses_the_same_checks_against_that_answers_facts(self):
+        home = {"type": "Single Family", "_city": "nyc", "_places": []}
+        rec = {"facts": fact_list("Sold as-is", "Two-car garage"), "safetyNet": {"covered": ["as_is"], "missed": []}}
+        own = fact_list("Two-car garage")                       # the as-is fact came from the other answer
+        self.assertEqual(ls.combined_headline(home, rec, [("Sold as-is, two-car garage", own)])[0], None)
+        self.assertEqual(ls.combined_headline(home, rec, [("Two-car garage", own)]),
+                         (None, "must-not-miss term absent"))
+        self.assertEqual(ls.combined_headline(home, rec, [("Sold as-is, two-car garage", rec["facts"])]),
+                         ("Sold as-is, two-car garage", None))
+        held = dict(rec, safetyNet={"covered": [], "missed": ["as_is"]})
+        self.assertEqual(ls.combined_headline(home, held, [("Sold as-is, two-car garage", rec["facts"])]),
+                         (None, "held back"))
+
+
 class SafetyNet(unittest.TestCase):
     def test_uncovered_terms_are_found(self):
         _, _, spans = ls.check_facts([item("New roof 2023", "New roof installed in 2023", "update")], TEXT)
@@ -1017,9 +1128,10 @@ class FakeBackend:
     def __init__(self, answer):
         self.answer, self.messages = answer, []
 
-    def summarise(self, message):
+    def summarise(self, message, headline=False):
         msg = json.loads(message)
         self.messages.append(msg)
+        self.combined = getattr(self, "combined", []) + [headline]
         out = self.answer(msg)
         if isinstance(out, Exception):
             raise out
@@ -1172,8 +1284,8 @@ class City(unittest.TestCase):
 
     def test_the_plan_usage_reading_goes_to_the_ledger_for_the_tagger(self):
         class Reporting(FakeBackend):
-            def summarise(self, message):
-                out = super().summarise(message)
+            def summarise(self, message, **kw):
+                out = super().summarise(message, **kw)
                 out["rate_limits"] = [{"status": "allowed", "unifiedWindows": {
                     "five_hour": {"utilization": 0.12}, "seven_day": {"utilization": 0.53}}}]
                 return out

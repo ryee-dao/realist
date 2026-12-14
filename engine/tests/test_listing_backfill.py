@@ -658,7 +658,7 @@ class FullTextSummaryTests(unittest.TestCase):
         class Backend:
             model = "test"
 
-            def summarise(self, message):
+            def summarise(self, message, **kw):
                 out = {"listings": [{"id": x["id"], "facts": [{"text": "Sold as-is", "kind": "terms",
                                                                "quote": "sold as-is"}], "summary": ""}
                                     for x in json.loads(message)["listings"]]}
