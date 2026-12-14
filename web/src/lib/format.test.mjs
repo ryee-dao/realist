@@ -1,6 +1,6 @@
 // Run with: node src/lib/format.test.mjs   (Node 22.18+ strips the TypeScript types in format.ts)
 import assert from 'node:assert/strict'
-import { compact, dateLabel, monthLabel, num, pct, timeAgo, usd, usdCompact } from './format.ts'
+import { andList, compact, dateLabel, monthLabel, num, pct, timeAgo, usd, usdCompact } from './format.ts'
 
 // 1. missing values read as a dash, zero as zero
 for (const f of [num, usd, usdCompact, compact, pct]) assert.equal(f(null), '–')
@@ -39,3 +39,9 @@ assert.equal(timeAgo(ago(3 * 3600_000)), '3 hours ago')
 assert.equal(timeAgo(ago(3 * 86400_000)), '3 days ago')
 assert.equal(timeAgo(new Date(Date.now() + 60_000).toISOString()), '0 min ago')   // a clock slightly behind the server
 console.log('format tests passed')
+
+// a list in words: a comma before "and" from three items on
+assert.equal(andList([]), '')
+assert.equal(andList(['beds']), 'beds')
+assert.equal(andList(['beds', 'baths']), 'beds and baths')
+assert.equal(andList(['beds', 'baths', 'floor area']), 'beds, baths, and floor area')

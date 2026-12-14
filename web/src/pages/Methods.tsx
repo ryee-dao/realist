@@ -88,7 +88,7 @@ const TOPICS: Topic[] = [
           <Eq>{yh} = <var>V</var> · <var>r</var><sub><var>g</var></sub>,  <var>r</var><sub><var>g</var></sub> = median(<var>y</var><sub><var>i</var></sub> / <var>V</var><sub><var>i</var></sub>)</Eq>
           <p><var>V</var> = city certified value, same tax year; <var>r</var> over matched condo sales in the 12 months ending 60 days before; <var>g</var> ∈ {'{'}5+ storeys, other{'}'}, pooled if {n} &lt; 30. Today <var>r</var> = 1.009 ({n} = 612) and 1.109 ({n} = 475).</p>
           <KV rows={[
-            ['Test', 'walk-forward: height split, price floor and range set on earlier years only, scored on the next Aug–Jul year, 2022–23 to 2025–26'],
+            ['Test', 'walk-forward: height split, price floor, and range set on earlier years only, scored on the next Aug–Jul year, 2022–23 to 2025–26'],
             ['Metric', <>median |{yh} − {y}| / {y} = 11.0, 11.1, 10.1, 9.6%; naive (neighbourhood condo $/sq ft × floor area) 14.8–17.5%</>],
             ['Coverage', 'estimate given for 70.8–79.8% of sales; range held 78.1–81.5%'],
             ['Limits', <>{yh} &lt; $200k withheld ($100–200k ran 7–15% low); untested after Jul 2026</>],
@@ -117,7 +117,7 @@ const TOPICS: Topic[] = [
         tech: <>
           <p>Condition ratings are current, so a sale may predate the renovation. Rule: leave out sales whose parcel resold within 3 years (blind to price).</p>
           <KV rows={[
-            ['Sensitivity', <>β<sub>Rehabbed</sub>: −0.3% with no rule; +9% to +33% across rule variants (resale windows, 1.25–2× price rules, assessment jump), splits and start dates; price-blind rules +19.4% to +32.1%</>],
+            ['Sensitivity', <>β<sub>Rehabbed</sub>: −0.3% with no rule; +9% to +33% across rule variants (resale windows, 1.25–2× price rules, assessment jump), splits, and start dates; price-blind rules +19.4% to +32.1%</>],
             ['Placebos', <>drop sales before a big price fall ({n} = 238): −0.3%; price rule on “Average” homes: −1.3%</>],
             ['Error', <>median |{yh} − {y}|/{y}, Rehabbed test homes 32.5% → 21.7%; all 20.9% → 18.8%; but resold-within-3-yrs homes 39.3% → 51.6% and 44.5% → 57.9% on two later splits</>],
             ['Shown', 'today’s fit +28.9% (95% CI +26.9 to +30.8); the page says +15% to +30%'],
@@ -154,7 +154,7 @@ const TOPICS: Topic[] = [
         tech: <>
           <Eq>ln({y} / {yh}) = <var>a</var> + <var>b</var>(ln {yh} − <var>c</var>) + Σ<sub><var>j</var></sub> θ<sub><var>j</var></sub><var>z</var><sub><var>j</var></sub> + ε</Eq>
           <Eq>minimise Σ<sub><var>i</var></sub> <var>w</var><sub><var>i</var></sub> ε<sub><var>i</var></sub><sup>2</sup> + λ Σ<sub><var>j</var></sub> θ<sub><var>j</var></sub><sup>2</sup></Eq>
-          <p>Weighted ridge regression (identity link, <var>w</var> = sampling weight); {yh} = the listing fit refitted without these homes, <var>c</var> its weighted mean. <var>z</var><sub><var>j</var></sub>: 0/1 for each level of 7 photo ratings (condition, renovation, kitchen, bath, staging, exterior, photo quality), each verified finding type (once per home; types on under 15 homes pooled), publisher and gallery size. <var>a</var>, <var>b</var> unpenalised; λ = 3, chosen from 0.3–300 by 4-fold inner CV. Weights undo the even sampling by price band; homes beyond 3 robust SD left out of fitting. Re-levelled: <var>a</var> + <var>b</var>(ln {yh} − <var>c</var>) only.</p>
+          <p>Weighted ridge regression (identity link, <var>w</var> = sampling weight); {yh} = the listing fit refitted without these homes, <var>c</var> its weighted mean. <var>z</var><sub><var>j</var></sub>: 0/1 for each level of 7 photo ratings (condition, renovation, kitchen, bath, staging, exterior, photo quality), each verified finding type (once per home; types on under 15 homes pooled), publisher, and gallery size. <var>a</var>, <var>b</var> unpenalised; λ = 3, chosen from 0.3–300 by 4-fold inner CV. Weights undo the even sampling by price band; homes beyond 3 robust SD left out of fitting. Re-levelled: <var>a</var> + <var>b</var>(ln {yh} − <var>c</var>) only.</p>
           <KV rows={[
             ['Fit', '572 homes sold Oct 2025 – Oct 2026, stratified by price; 10-fold CV, 1,000 bootstrap draws, Benjamini–Hochberg 5%'],
             ['Kept', '5 of 35: BH-clear on all 1,002 homes and 95% CI on the 430 unseen alone excludes 0, same sign'],
@@ -183,7 +183,7 @@ const TOPICS: Topic[] = [
     ],
   },
   {
-    id: 'areas', title: 'Areas', sub: 'Ranks, trends, rents and incidents',
+    id: 'areas', title: 'Areas', sub: 'Ranks, trends, rents, and incidents',
     icon: 'M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11zm0-8.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z',
     rows: [
       {
@@ -194,7 +194,7 @@ const TOPICS: Topic[] = [
         tech: <>
           <Eq><var>p</var> = (rank − 0.5) / {n} × 100</Eq>
           <Eq>blend = (Π<sub><var>j</var></sub> <var>p</var><sub><var>j</var></sub>)<sup>1/<var>m</var></sup></Eq>
-          <p><var>m</var> within-city percentiles (5-year change, homes sold, rent against price); geometric mean. The earlier five groups: top 10%, then 20%, 30%, 25% and the rest.</p>
+          <p><var>m</var> within-city percentiles (5-year change, homes sold, rent against price); geometric mean. The earlier five groups: top 10%, then 20%, 30%, 25%, and the rest.</p>
           <KV rows={[
             ['Test', 'cut-offs Dec 2021–24, 3 cities, 15 city-years; next 12 months'],
             ['Statistic', 'share of (top 30%, bottom 40%) area pairs where the top 30% rose more; chance = 50%; 95% CI resampling areas'],
@@ -229,7 +229,7 @@ const TOPICS: Topic[] = [
           <p><var>s</var> = standard deviation of the log median over 1,000 seeded resamples, with replacement, of that window’s sales. Same-home check: Bailey–Muth–Nourse repeat-sales index, OLS, equal weights:</p>
           <Eq>ln({y}<sub><var>i</var>,<var>t</var>′</sub> / {y}<sub><var>i</var>,<var>t</var></sub>) = δ<sub><var>t</var>′</sub> − δ<sub><var>t</var></sub> + ε</Eq>
           <Eq>change = <var>e</var><sup>δ<sub><var>T</var></sub> − δ<sub><var>T</var>−5</sub></sup> − 1</Eq>
-          <p>12-month periods counted back from the latest month; consecutive sales of one home ≥ 12 months apart; moves over 40% a year, co-ops, multi-unit records and homes sold more than 5 times dropped; ≥ 100 pairs per area and ≥ 25 sales in each end period.</p>
+          <p>12-month periods counted back from the latest month; consecutive sales of one home ≥ 12 months apart; moves over 40% a year, co-ops, multi-unit records, and homes sold more than 5 times dropped; ≥ 100 pairs per area and ≥ 25 sales in each end period.</p>
           <KV rows={[
             ['Compared', '101 areas with both'],
             ['Order', <>Pearson <var>r</var> 0.47–0.69 by city</>],
@@ -284,7 +284,7 @@ const TOPICS: Topic[] = [
           <p>Recorded deeds kept with a valid date, price ≥ $10,000, residential, one property; every rejected record counted by reason.</p>
           <KV rows={[
             ['Check', 'a second program regrouped the stored sales by area and 12-month window and recomputed 7 published fields per area (sales in 12 months, 12-month median, 1-year median change, 5-year change, headline 1- and 5-year change, yield): 444 of 444 areas matched within 0.05 points (yield 0.15)'],
-            ['Shared', 'it reuses our median, 5-year change and repeat-sales routines, so it checks the grouping and windows, not those routines'],
+            ['Shared', 'it reuses our median, 5-year change, and repeat-sales routines, so it checks the grouping and windows, not those routines'],
             ['Medians', 'distribution-free 95% CI from order statistics; ≥ 12 sales in 12 months to list an area, ≥ 20 a year for a change'],
             ['Recency', 'a month is used once its count reaches 90% of the same month a year earlier'],
             ['Limits', 'checks the arithmetic, not the public records themselves'],
@@ -294,7 +294,7 @@ const TOPICS: Topic[] = [
       {
         id: 'live', q: 'Will today’s figures hold up on future sales?', v: 'wait',
         ev: 'We froze today’s figures on 1 Dec 2026. Results come in June 2027, pass or fail.',
-        plain: 'On 1 Dec 2026 we froze today’s prices, ranges and area ranks and wrote down what counts as a pass. From June 2027 we check them against real sales and publish the result either way.',
+        plain: 'On 1 Dec 2026 we froze today’s prices, ranges, and area ranks and wrote down what counts as a pass. From June 2027 we check them against real sales and publish the result either way.',
         tech: <>
           <p>Frozen 1 Dec 2026 (sha256 of the snapshot begins 7a1599a968a895eb, of the rule d61fa60ee36e5f98; rule version 2, replacing a 28 Nov draft before any grading): 132 Philadelphia listing estimates shown against the asking price, and the area ranks (in the earlier five groups) and 5-year changes of 444 areas. Graded at 6 months (1 Jun 2027) and 12 months (1 Dec 2027); a run in the 90 days after is a first read, then final; no interim looks kept. Pass rules, written that day:</p>
           <KV rows={[
@@ -303,7 +303,7 @@ const TOPICS: Topic[] = [
             ['Bargain', <><var>b</var> in the asking-price test: interval contains 0, upper end &lt; 0.25</>],
             ['Area ranks', '12 months, same-home pairing share: interval above 50% holds, ≤ 50% fails (past ≈ 61%); on medians the interval should contain 50%'],
             ['Ungraded', 'a year on, ungraded 5-year changes move more than graded ones: difference > 0 with its interval above 0'],
-            ['Also logged', 'buyer competition, 12-month price momentum and price level against the next year’s ZIP prices'],
+            ['Also logged', 'buyer competition, 12-month price momentum, and price level against the next year’s ZIP prices'],
           ]} />
         </>,
       },
@@ -315,7 +315,7 @@ const WORDS: [string, string][] = [
   ['Fifth', 'An area’s rank in its city for your chosen goal, split into five equal groups, on Find areas and New listings.'],
   ['Grades A–E', 'Fifths within the city. Hollow letters are rough grades: few sales, or a small area with few incidents.'],
   ['Price range', 'The span that held 8 in 10 similar sales.'],
-  ['Yield', 'A year’s rent over the typical price, before fees, taxes and repairs.'],
+  ['Yield', 'A year’s rent over the typical price, before fees, taxes, and repairs.'],
   ['Buyer competition', 'Views per listing. High is the top third of the city. Since 2020 those ZIP codes rose a few points more a year: a record, not a forecast, so not graded.'],
 ]
 

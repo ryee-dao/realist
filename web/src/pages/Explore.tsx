@@ -218,7 +218,7 @@ ORDER BY change_pct DESC`,
     ],
   },
   {
-    id: 'below', q: 'Recent sales at under half the area’s typical price', note: 'Last 3 months. Can include family sales, auctions and homes needing work.',
+    id: 'below', q: 'Recent sales at under half the area’s typical price', note: 'Last 3 months. Can include family sales, auctions, and homes needing work.',
     sql: (latest) => `SELECT s.date, s.address, s.area, s.type, s.price, a.median_12m AS typical,
   round(s.price / a.median_12m * 100) AS pct_of_typical
 FROM sales s

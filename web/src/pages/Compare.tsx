@@ -248,7 +248,7 @@ export default function ComparePage({ city, theme }: { city: City; theme: Theme 
 
       <p className="footnote">
         Police reports from {depts.length
-          ? depts.map((d, i) => <Fragment key={d.url + i}>{i ? (i === depts.length - 1 ? ' and ' : ', ') : ''}<a href={d.url} target="_blank" rel="noopener noreferrer">{d.name}</a></Fragment>)
+          ? depts.map((d, i) => <Fragment key={d.url + i}>{i ? (i < depts.length - 1 ? ', ' : depts.length > 2 ? ', and ' : ' and ') : ''}<a href={d.url} target="_blank" rel="noopener noreferrer">{d.name}</a></Fragment>)
           : <>the <a href={city.crimeLink ?? undefined} target="_blank" rel="noopener noreferrer">{city.crimeSource}</a></>}, last 12 months.{hasViolent(city) && ' Violent: homicide, rape, robbery, aggravated assault.'} Property: burglary, theft, vehicle theft, arson.
       </p>
     </>
