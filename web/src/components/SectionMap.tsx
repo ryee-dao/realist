@@ -55,9 +55,7 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     outline.current = L.layerGroup().addTo(m)
     map.current = m
     // a map in a pane that changes size (pinned beside the page on wide screens, a block on top below) is re-measured
-    // pan: false keeps the top left in place, so a pane growing as the page head scrolls away (Find areas) moves with
-    // the page and shows new ground at its foot, rather than the city sliding to keep the centre
-    const ro = new ResizeObserver(() => m.invalidateSize({ pan: false }))
+    const ro = new ResizeObserver(() => m.invalidateSize())
     ro.observe(el.current!)
     return () => {
       ro.disconnect()

@@ -67,10 +67,8 @@ export default function ListingsMap({ center, zoom, pins, active, focus, onHover
     layer.current = L.layerGroup().addTo(m)
     m.on('zoomend', () => declutter.current())
     map.current = m
-    // re-measured when its pane changes size (pinned the screen's height on wide screens, a block on top below)
-    // pan: false keeps the map's top left where it is, so as the pane grows while the page head scrolls away the map
-    // moves with the page and new ground shows at its foot, rather than everything sliding to keep the centre
-    const ro = new ResizeObserver(() => { m.invalidateSize({ pan: false }); declutter.current() })
+    // re-measured when its pane changes size (a resize; the fixed pane beside the list never changes on scroll)
+    const ro = new ResizeObserver(() => { m.invalidateSize(); declutter.current() })
     ro.observe(el.current!)
     return () => { ro.disconnect(); m.remove(); map.current = null; markers.current.clear(); made.current.clear() }
     // eslint-disable-next-line react-hooks/exhaustive-deps

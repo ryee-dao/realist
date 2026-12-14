@@ -37,35 +37,36 @@
 .f-detail { grid-row: 3; grid-column: 2; }
 .f-sidecol > .f-detail { grid-row: auto; grid-column: auto; }   /* in the column above the list (1000 to 1279px) */
 .f-over { display: contents; }   /* its sheets placed in the stage's grid until 1000px */
-.f-stage .f-rank { grid-row: 5; grid-column: 1 / -1; min-width: 0; }
 
-/* From 1000px the map is one pane across the content width, pinned 12px from the top once the page head has scrolled
-   away, its foot 12px above the screen's: at the top it fills the room under the page head, pinned the screen's height
-   less 12px above and below (--stage-above: where the stage starts on screen, kept by pages/Screener.tsx), so the
-   whole map and key are in view at every scroll. The goal and list sheets lie
-   over its left side and run down the page with the all-areas table when open, all in the page's own scroll, while
-   the map holds still behind them; it lets go only where they end, before the footer. The map takes clicks and drags
-   wherever no sheet covers it. The selected area's sheet lies over the map's right edge from 1280px and sits in the
-   column above the list between (the map is too narrow beside both); the key lies over the map's foot clear of the
-   column. The city is fitted to the uncovered part (pages/Screener.tsx sheetPad). Under 1000px the map is a block on
-   top and the sheets stack under it. */
+/* From 1000px the map is one pane across the content width, fixed on screen: where the stage lies at the top of the
+   page, down to 12px above the screen's foot (--fx-*: the stage's place, measured in pages/Screener.tsx
+   useFixedPane), and it never moves or changes size as the page scrolls. The stage keeps its place in the page; the
+   page head scrolls up and away above it, and the all-areas table, when open, and the footer slide up over it. The
+   goal and list sheets lie over the map's left side, fixed with it; taller than the map (the goal opened), their
+   column scrolls in itself. The map takes clicks and drags wherever no sheet covers it. The selected area's sheet
+   lies over the map's right edge from 1280px and sits in the column above the list between (the map is too narrow
+   beside both); the key lies over the map's foot clear of the column. The city is fitted to the uncovered part
+   (pages/Screener.tsx sheetPad). Under 1000px the map is a block on top and the sheets stack under it. */
 @media (min-width: 1000px) {
-  .f-stage { --col-w: 280px; --card-h: max(420px, calc(100vh - var(--stage-above, 150px) - 12px));
-    grid-template-columns: minmax(0, 1fr); }
-  .f-stage > .f-mapcard { display: block; grid-area: 1 / 1; position: sticky; top: 12px; z-index: 0; min-width: 0; height: var(--card-h); }
+  .f-stage { --col-w: 280px; display: block; height: var(--fx-h, 480px); }
+  .f-stage > .f-mapcard, .f-stage > .f-over { position: fixed; z-index: 1; left: var(--fx-left); top: var(--fx-top); width: var(--fx-w); height: var(--fx-h); }
+  .f-stage > .f-mapcard { display: block; }
   .f-mapcard > .f-mapbox, .f-mapcard .f-map { height: 100%; }
-  .f-mapcard > .f-mapbox { border: 1px solid var(--sheet-edge); }
+  .f-mapcard > .f-mapbox { box-sizing: border-box; border: 1px solid var(--sheet-edge); }
   .f-mapcard > .f-legend { position: absolute; left: calc(var(--col-w) + 32px); bottom: 16px; margin: 0; }
   .f-mapcard .leaflet-left { left: calc(var(--col-w) + 16px); }   /* the zoom buttons, clear of the column */
-  .f-stage > .f-over { grid-area: 1 / 1; position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px;
-    pointer-events: none; }
-  .f-over > .f-sidecol { width: var(--col-w); pointer-events: none; }
-  .f-over .f-sheet, .f-over > .f-rank { pointer-events: auto; }
+  .f-stage > .f-over { z-index: 2; display: block; pointer-events: none; }
+  .f-over > .f-sidecol { box-sizing: border-box; width: calc(var(--col-w) + 32px); max-height: 100%; padding: 16px; overflow-y: auto;
+    overscroll-behavior: contain; scrollbar-width: thin; pointer-events: none; }
+  .f-over .f-sheet { pointer-events: auto; }
   /* the list keeps its own scrolling box, about six areas at a time (styles/finder-list.css); the fifths get the same */
   .f-side .f-fifths { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+  /* the table slides up over the fixed map: opaque, with the page's ground across the gap above it */
+  .finder > .f-rank { position: relative; z-index: 3; }
+  .finder > .f-rank::before { content: ""; position: absolute; left: -1px; right: -1px; bottom: 100%; height: 15px; background: var(--water); }
 }
 @media (min-width: 1280px) {
-  .f-stage { --col-w: 300px; --card-h: max(480px, calc(100vh - var(--stage-above, 150px) - 12px)); }
+  .f-stage { --col-w: 300px; }
   .f-mapcard > .f-detail { position: absolute; top: 16px; right: 16px; width: 340px; max-height: calc(100% - 32px); overflow-y: auto; overscroll-behavior: contain; }
   /* Leaflet's credit moves clear of the selected area's sheet */
   .f-mapcard .leaflet-right { right: 372px; }

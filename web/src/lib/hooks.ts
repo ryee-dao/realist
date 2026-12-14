@@ -30,6 +30,32 @@ export function useStageTop(ref: React.RefObject<HTMLElement | null>, ready: unk
   }, [ref, ready])
 }
 
+/** A map pane held still on screen (Find areas, New listings): `ref` is the in-flow placeholder that keeps its place;
+ *  its rectangle as laid out at the top of the page, down to `inset` px above the screen's foot, is written on it as
+ *  --fx-left, --fx-top, --fx-w and --fx-h for the CSS to fix the pane at. The numbers come from the placeholder's place
+ *  in the page, not the scroll, so they never change as the page scrolls; they are worked out again only when the
+ *  window is resized or the layout around the placeholder changes size (the page head, the side navigation).
+ *  `ready` names the render the placeholder first appears in. */
+export function useFixedPane(ref: React.RefObject<HTMLElement | null>, ready: unknown, inset = 0) {
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => {
+      const r = el.getBoundingClientRect()
+      const top = Math.round(r.top + window.scrollY)
+      const set = (k: string, v: number) => { if (el.style.getPropertyValue(k) !== `${v}px`) el.style.setProperty(k, `${v}px`) }
+      set('--fx-left', Math.round(r.left + window.scrollX)); set('--fx-top', top); set('--fx-w', Math.round(r.width))
+      set('--fx-h', Math.max(300, window.innerHeight - top - inset))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    const ro = new ResizeObserver(measure)
+    ro.observe(document.body)   // the page head growing or shrinking moves the placeholder
+    ro.observe(el)              // the side navigation or the column beside it changing its width
+    return () => { window.removeEventListener('resize', measure); ro.disconnect() }
+  }, [ref, ready, inset])
+}
+
 /** Whether a media query matches, kept up to date. */
 export function useMedia(query: string): boolean {
   const [on, setOn] = useState(() => window.matchMedia(query).matches)
