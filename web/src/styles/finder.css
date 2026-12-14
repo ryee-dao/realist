@@ -18,9 +18,8 @@
 
 /* ---- Find areas (pages/Screener.tsx): the plat map ----
    Areas are shaded by fifth on the dusk ramp (--seq-*) with paper-coloured lines between them (components/SectionMap.tsx
-   `look`). On wide screens the goal and ranked list sit in a column at the left and the map card beside them is held in
-   view as the page scrolls, the key and the selected area's sheet laid over it; narrower, the sheets stack under the
-   map. */
+   `look`). From 1000px the map is pinned behind the page's sheets, which lie over it; narrower, the sheets stack under
+   the map. */
 .finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .f-lede { margin: -10px 0 0; max-width: 62ch; font-size: 17px; line-height: 1.45; color: var(--text-2); }
 
@@ -36,32 +35,39 @@
 .f-legend { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
 .f-sidecol { grid-row: 3; grid-column: 1; position: relative; z-index: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }
 .f-detail { grid-row: 3; grid-column: 2; }
+.f-sidecol > .f-detail { grid-row: auto; grid-column: auto; }   /* in the column above the list (1000 to 1279px) */
+.f-over { display: contents; }   /* its sheets placed in the stage's grid until 1000px */
+.f-stage .f-rank { grid-row: 5; grid-column: 1 / -1; min-width: 0; }
 
-/* Wide screens (1280px up): the goal and list column at the left scrolls with the page; the map card beside it is
-   sticky 12px from the top at the screen's height less 12px above and below, as on New listings and Crime, and lets go
-   at the end of the stage, before the table and the footer. The selected area's sheet sits over the map's right edge
-   (scrolling inside itself if taller), the key over its lower left; the city is fitted clear of both
-   (pages/Screener.tsx sheetPad). */
-@media (min-width: 1280px) {
-  /* the map card's height: the screen's less 12px above and below, but no taller than the room under the page head at
-     the top (--stage-top: where the stage starts, measured in pages/Screener.tsx), so the whole map and key show at once */
-  .f-stage { --card-h: max(480px, min(calc(100vh - 24px), calc(100vh - var(--stage-top, 150px) - 12px)));
-    grid-template-columns: 300px minmax(0, 1fr); }
-  .f-stage > .f-mapcard { display: block; grid-row: 1; grid-column: 2; position: sticky; top: 12px; min-width: 0; height: var(--card-h); }
-  /* the column is at least the map's height, the list (or the fifths) taking the room the goal leaves; with the goal
-     open it grows taller and scrolls with the page while the map stays */
-  .f-stage > .f-sidecol { grid-row: 1; grid-column: 1; min-height: var(--card-h); display: flex; flex-direction: column; }
-  .f-sidecol > .f-goalsheet { flex: none; }
-  .f-sidecol > .f-side { flex: 1 1 auto; min-height: 330px; display: flex; flex-direction: column; }
-  .f-side > * { flex: none; }
-  .f-side > .tv-top, .f-side > .f-fifthlist { flex: 1 1 auto; min-height: 240px; display: flex; flex-direction: column; }
-  .f-side .tv-scroll { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  .f-side .tv-toplist { flex: 1 1 0; min-height: 0; max-height: none; }
-  .f-side .f-fifths { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+/* From 1000px the map is one pane across the content width, pinned 12px from the top once the page head has scrolled
+   away, its foot 12px above the screen's: at the top it fills the room under the page head, pinned the screen's height
+   less 12px above and below (--stage-above: where the stage starts on screen, kept by pages/Screener.tsx), so the
+   whole map and key are in view at every scroll. The goal and list sheets lie
+   over its left side and run down the page with the all-areas table when open, all in the page's own scroll, while
+   the map holds still behind them; it lets go only where they end, before the footer. The map takes clicks and drags
+   wherever no sheet covers it. The selected area's sheet lies over the map's right edge from 1280px and sits in the
+   column above the list between (the map is too narrow beside both); the key lies over the map's foot clear of the
+   column. The city is fitted to the uncovered part (pages/Screener.tsx sheetPad). Under 1000px the map is a block on
+   top and the sheets stack under it. */
+@media (min-width: 1000px) {
+  .f-stage { --col-w: 280px; --card-h: max(420px, calc(100vh - var(--stage-above, 150px) - 12px));
+    grid-template-columns: minmax(0, 1fr); }
+  .f-stage > .f-mapcard { display: block; grid-area: 1 / 1; position: sticky; top: 12px; z-index: 0; min-width: 0; height: var(--card-h); }
   .f-mapcard > .f-mapbox, .f-mapcard .f-map { height: 100%; }
-  .f-mapcard > .f-map, .f-mapcard > .f-mapbox { border: 1px solid var(--sheet-edge); }
+  .f-mapcard > .f-mapbox { border: 1px solid var(--sheet-edge); }
+  .f-mapcard > .f-legend { position: absolute; left: calc(var(--col-w) + 32px); bottom: 16px; margin: 0; }
+  .f-mapcard .leaflet-left { left: calc(var(--col-w) + 16px); }   /* the zoom buttons, clear of the column */
+  .f-stage > .f-over { grid-area: 1 / 1; position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px;
+    pointer-events: none; }
+  .f-over > .f-sidecol { width: var(--col-w); pointer-events: none; }
+  .f-over .f-sheet, .f-over > .f-rank { pointer-events: auto; }
+  /* the list (or the fifths) runs its full length down the page: no box of its own here */
+  .f-side .tv-toplist, .f-side .f-fifths { max-height: none; overflow: visible; }
+  .f-side .tv-scroll::after { display: none; }
+}
+@media (min-width: 1280px) {
+  .f-stage { --col-w: 300px; --card-h: max(480px, calc(100vh - var(--stage-above, 150px) - 12px)); }
   .f-mapcard > .f-detail { position: absolute; top: 16px; right: 16px; width: 340px; max-height: calc(100% - 32px); overflow-y: auto; overscroll-behavior: contain; }
-  .f-mapcard > .f-legend { position: absolute; left: 16px; bottom: 16px; margin: 0; }
   /* Leaflet's credit moves clear of the selected area's sheet */
   .f-mapcard .leaflet-right { right: 372px; }
 }

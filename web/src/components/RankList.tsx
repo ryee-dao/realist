@@ -1,4 +1,4 @@
-// Find areas: every ranked area in a scrolling box inside the side sheet, and the "Your areas" row (pages/Screener.tsx).
+// Find areas: every ranked area in the side sheet, and the "Your areas" row (pages/Screener.tsx).
 import '../styles/finder-list.css'
 import { KeyboardEvent, ReactNode, useEffect, useRef, useState } from 'react'
 import { Area } from '../lib/data'
@@ -10,9 +10,10 @@ export interface Row { area: Area; fifth: Fifth; rank: number }
 /** the fade at the box's foot: a row brought into view clears it */
 const FADE = 40
 
-/** Every ranked area, best match first, in a box that scrolls on its own: rank, name, the goal's main figure and the
- *  median sale price. A new selection (from the map, the keyboard or a row) is brought into view inside the box only;
- *  the page never moves. Arrow keys, Home and End move the selection. `figureLabel` names the figure once, under the
+/** Every ranked area, best match first, in a box that scrolls on its own (or, beside the map on wide screens, running
+ *  down the page): rank, name, the goal's main figure and the median sale price. A new selection (from the map, the
+ *  keyboard or a row) is brought into view inside the box only; the page moves only for the keyboard where the list
+ *  runs down the page. Arrow keys, Home and End move the selection. `figureLabel` names the figure once, under the
  *  list ("Rental yield"); `onFifths` is left out where the pool is too small for fifths. */
 export function RankList({ rows, selKey, select, open, mark, figure, figureLabel, onFifths, medianWindow }: {
   rows: Row[]; selKey: string | undefined
@@ -33,7 +34,10 @@ export function RankList({ rows, selKey, select, open, mark, figure, figureLabel
     const r = rows[Math.max(0, Math.min(rows.length - 1, to))]
     if (!r) return
     select(r.area.key)
-    rowEl(r.area.key)?.querySelector<HTMLElement>('.tv-pick')?.focus({ preventScroll: true })
+    // in its own scrolling box the box brings the row into view (the effect above); running down the page (Find areas
+    // side by side, styles/finder.css) the page does
+    const own = !!box.current && box.current.scrollHeight > box.current.clientHeight
+    rowEl(r.area.key)?.querySelector<HTMLElement>('.tv-pick')?.focus({ preventScroll: own })
   }
   const words = figureLabel?.toLowerCase()
   return <div className="tv-top">
