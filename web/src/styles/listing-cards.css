@@ -1,9 +1,8 @@
 /* New listings: map with cards (pages/NewListings.tsx, components/ListingsMap.tsx) */
 .lc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-/* the map's height: from its row's top on screen to the screen's foot (--lc-above: how far below the screen's top the
-   row starts, 0 once the page head has scrolled away; kept by pages/NewListings.tsx as the page scrolls), so the whole
-   map and key are in view at every scroll, and the map is the screen's height once pinned */
-.lc-split { --lc-map-h: max(380px, calc(100vh - var(--lc-above, 0px))); }
+/* the map's height beside the list: the screen's, fixed (svh, the screen less any browser bars, which does not change as
+   a phone's bars slide away on scroll), so nothing about it changes as the page scrolls */
+.lc-split { --lc-map-h: 100vh; --lc-map-h: 100svh; }
 .lc-small { font-size: 12.5px; }
 .lc-link { border: 0; background: none; padding: 0; color: var(--brand-ink); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* the count sits beside the h1, not in it (App.tsx .title-row): the row takes the h1's type so both share one line */
@@ -30,13 +29,14 @@
 
 /* layout */
 .lc-split { display: grid; grid-template-columns: minmax(260px, 3fr) minmax(0, 7fr); gap: 14px 20px; align-items: start; }
-/* beside the list the map is the page's main surface: flush with the side navigation (over the page's left padding),
-   no frame, pinned at the screen's top once the page head has scrolled away and the screen's height (--lc-map-h), its
-   key over its foot; it lets go where the list ends, before the pager's foot and the footer, which spans under it. On
-   phones (760px) it stacks behind the List / Map switch, not pinned */
-.lc-mapcol { position: sticky; top: 0; min-width: 0; margin-left: -28px; }
-.lc-mapcol > .lc-map { border-radius: 0; background: var(--paper); }
-@media (max-width: 900px) { .lc-mapcol { margin-left: -16px; } }   /* the page's narrower padding there (styles.css .main) */
+/* beside the list the map is a sheet at the page's left edge, in line with the filters above it: the screen's height
+   (--lc-map-h), held at the screen's top as the page scrolls (sticky) and let go where the list ends, before the pager's
+   foot and the footer, which spans under it; its key at its top beside the zoom buttons, so it is in view at every
+   scroll. On phones (760px) it stacks behind the List / Map switch, not held */
+.lc-split { column-gap: 12px; }
+.lc-mapcol { position: sticky; top: 0; min-width: 0; }
+.lc-mapcol > .lc-map { border: 1px solid var(--sheet-edge); border-radius: var(--radius); background: var(--paper); }
+.lc-mapcol > .lc-legend.over { top: 10px; bottom: auto; left: 54px; max-width: calc(100% - 64px); }
 .lc-map { min-height: 380px; }
 .lc-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
@@ -223,9 +223,9 @@
   .lc-sort > span { display: none; }
   .lc-controls { align-items: center; }
   .lc-split { grid-template-columns: minmax(0, 1fr); }
-  .lc-mapcol { position: static; margin-left: 0; }
+  .lc-mapcol { position: static; }
   .lc-mapcol > .lc-map { border-radius: var(--radius); }
-  .lc-mapcol > .lc-legend.over { position: static; margin-top: 8px; padding: 0; background: none; border: 0; }
+  .lc-mapcol > .lc-legend.over { position: static; max-width: none; margin-top: 8px; padding: 0; background: none; border: 0; }
   .lc-split.view-list .lc-mapcol { display: none; }
   .lc-split.view-map .lc-list { display: none; }
 }
@@ -422,7 +422,7 @@
 /* ---- phones held sideways (short screens) ---- */
 @media (orientation: landscape) and (max-height: 500px) {
   /* the map fits the screen (sticky beside the list, or alone in Map view) */
-  .lc-split { --lc-map-h: calc(100vh - 72px); --lc-map-h: calc(100dvh - 72px); }
+  .lc-split { --lc-map-h: calc(100vh - 72px); --lc-map-h: calc(100svh - 72px); }
   .lc-map { min-height: 200px; }
   /* card summaries: the label beside the text, not above it, and slightly smaller type */
   .lc-summary { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0 10px; align-items: start; margin: 2px 0; }

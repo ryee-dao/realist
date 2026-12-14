@@ -1,6 +1,6 @@
 import '../styles/finder.css'
 import '../styles/listing-cards.css'
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Areas, City, useData } from '../lib/data'
 import { Fifth, FIFTH_MIN_POOL, FIFTH_WORDS } from '../lib/grades'
@@ -68,19 +68,6 @@ export default function NewListings({ city }: { city: City }) {
   const [f, setF] = useState<Filters>(readFilters)
   const [drawer, setDrawer] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
-  const splitRef = useRef<HTMLDivElement>(null)
-  // the map's height runs from its row's top on screen to the screen's foot (listing-cards.css --lc-above): kept in the
-  // scroll handler itself, not a frame later, so the map's foot never lifts off the screen's
-  useEffect(() => {
-    const el = splitRef.current
-    if (!el) return
-    const set = () => el.style.setProperty('--lc-above', `${Math.max(0, Math.round(el.getBoundingClientRect().top))}px`)
-    set()
-    window.addEventListener('scroll', set, { passive: true })
-    const ro = new ResizeObserver(set)
-    ro.observe(document.body)   // anything above the row growing or shrinking moves it
-    return () => { window.removeEventListener('scroll', set); ro.disconnect() }
-  }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [watchlist] = useWatchlist(city.id)
   const areaKeys = useMemo(() => areasFromParam(f.areas), [f.areas])
   const setAreas = (keys: string[]) => set({ areas: areasParam(keys) })
@@ -282,7 +269,7 @@ export default function NewListings({ city }: { city: City }) {
       {rankOn && areasDoc && <ListingGoal t={goalFifths} cityName={city.name} />}
     </section>
 
-    <div className={`lc-split view-${view}`} ref={splitRef}>
+    <div className={`lc-split view-${view}`}>
       <div className="lc-mapcol map-pane">
         {mapOn && <Suspense fallback={<div className="map lc-map" style={{ height: 'var(--lc-map-h)' }} />}>
           <ListingsMap center={city.center} zoom={city.zoom} pins={pins} active={active} focus={picked} onHover={setHover} onPick={(id) => { pick(id); openHome(id) }}
@@ -364,7 +351,11 @@ interface RowProps {
 /** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
  *  its fifth, asking against the estimate, then "Summary" ("Details" on a row with no written summary; opens in
  *  place), the listing links and "Hide". A click elsewhere on the row opens the detail panel. */
-function LedgerRow({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
+// A hover (a row's or a pin's) re-renders the page; each row draws again only when its own figures or state change, not
+// for a new callback made by that render (the callbacks are rebuilt from the same state the other props carry), so
+// moving the pointer over the list or the map, or scrolling rows under it, stays cheap
+const LedgerRow = memo(LedgerRowView, (a, b) => (Object.keys(b) as (keyof RowProps)[]).every((k) => typeof b[k] === 'function' || a[k] === b[k]))
+function LedgerRowView({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
   const [open, setOpen] = useState(false)
   const moreId = useId()
   const t = c.area ? fifths.get(c.area.key) : undefined
