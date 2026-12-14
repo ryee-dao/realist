@@ -58,6 +58,10 @@
      between them) */
   .main:has(.f-stage) > .page-head, .finder:has(> .f-stage) > :not(.f-stage) { position: relative; z-index: 1; width: min(100%, 720px);
     box-sizing: border-box; background: var(--surface); padding-inline: 18px; border: 1px solid var(--sheet-edge); border-block: 0; }
+  /* the head's sheet lies over every other sheet, and its first part (the city menu's) over its own later parts, so a
+     menu opening from it is never under the goal, list or lede */
+  .main:has(.f-stage) > .page-head { z-index: 3; }
+  .finder:has(> .f-stage) > :not(.f-stage) { z-index: 2; }
   .main:has(.f-stage) > .page-head { padding-top: 14px; padding-bottom: 10px; border-top: 1px solid var(--sheet-edge); border-radius: var(--radius) var(--radius) 0 0; }
   .finder:has(> .f-stage) > .f-lede { margin-top: 0; padding-bottom: 14px; font-size: 16px; max-width: none; }
   .finder:has(> .f-stage) > .f-lede + :not(.f-stage) { padding-bottom: 14px; }
