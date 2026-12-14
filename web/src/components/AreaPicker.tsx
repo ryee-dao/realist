@@ -1,8 +1,8 @@
-import { KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { FocusEvent, KeyboardEvent, useEffect, useRef, useState } from 'react'
 
 /** The Neighborhoods heading's area: its name, large, with a menu of the city's areas in alphabetical order and a search
  *  box over them (the city picker's pattern, components/CityPicker.tsx, with New listings' area search). Typing filters;
- *  arrows move between the box and the names, Enter picks, Escape and an outside click close. With no area open the
+ *  arrows move between the box and the names, Enter picks, Escape, an outside click and Tab out of it close. With no area open the
  *  button reads as an invitation ("Pick a neighborhood"). */
 export default function AreaPicker({ areas, current, noun, onPick }: {
   areas: { key: string; name: string; group?: string | null }[]; current: { key: string; name: string } | null
@@ -37,9 +37,11 @@ export default function AreaPicker({ areas, current, noun, onPick }: {
     else if (e.key === 'ArrowUp') { if (open) { e.preventDefault(); focusItem(at - 1) } }
     else if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); button.current?.focus() }
   }
+  // Tab out of the picker closes it, as a click outside does (focus moving within it, or to nothing, leaves it open)
+  const leave = (e: FocusEvent) => { const to = e.relatedTarget as Node | null; if (open && to && !wrap.current?.contains(to)) setOpen(false) }
   items.current.length = list.length
   return (
-    <span className={`city-pick area-pick ${open ? 'open' : ''}`} ref={wrap} onKeyDown={onKey}>
+    <span className={`city-pick area-pick ${open ? 'open' : ''}`} ref={wrap} onKeyDown={onKey} onBlur={leave}>
       <button ref={button} type="button" className={`city-btn ${current ? '' : 'invite'}`} aria-haspopup="listbox" aria-expanded={open} aria-controls="area-menu"
         aria-label={current ? `${current.name}, change ${noun}` : `Pick a ${noun}`} onClick={() => (open ? setOpen(false) : show())}>
         {current ? current.name : `Pick a ${noun}`}

@@ -28,6 +28,10 @@ assert.equal(sharePct(0.004), '<1%')
 assert.equal(sharePct(0.996), '>99%')
 assert.equal(sharePct(1), '100%')
 assert.equal(sharePct(0), '0%')
+// the price-cut share comes as a percent (0-100): the card divides by 100 and rounds it the same way
+assert.equal(sharePct(0.4 / 100), '<1%')
+assert.equal(sharePct(99.6 / 100), '>99%')
+assert.equal(sharePct(23.5 / 100), '24%')
 
 const base = { month: '2026-10', coverage: 100, activeYoY: null, newListingsYoY: null, listPrice: null, listPriceYoY: null, priceCutShareYoY: null, newShare: null }
 assert.equal(hasListingFigures(null), false)

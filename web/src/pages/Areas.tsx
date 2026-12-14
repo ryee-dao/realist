@@ -469,18 +469,18 @@ function ForSaleCard({ l }: { l: Listings }) {
     <section className="card a-forsale">
       <header className="card-head"><div><h3>Homes for sale, {monthYear(l.month)}</h3></div></header>
       <div className="fs-figs">
-        {l.active != null && <div className="fs-fig">
+        {l.active != null && <div className="fs-fig fs-total">
           <div className="fs-text"><b className="fs-num big">{num(l.active)}</b><span className="fs-label">for sale in {month}</span>
             {activeNote && <span className="fs-note">{activeNote}</span>}</div>
         </div>}
         {l.newListings != null && <div className="fs-fig">
-          {share != null && <Ring share={share} label={`${sharePct(share)} of the homes for sale in ${month} were newly listed`} />}
+          {share != null && <Ring share={share} />}
           <div className="fs-text"><b className="fs-num">{num(l.newListings)}</b><span className="fs-label">newly listed in {month}</span>
             {share != null && <span className="fs-note">{sharePct(share)} of those for sale</span>}</div>
         </div>}
         {cut != null && <div className="fs-fig">
-          <Ring share={cut / 100} label={`${cut.toFixed(0)}% of the homes for sale in ${month} had a price cut`} />
-          <div className="fs-text"><b className="fs-num">{cut.toFixed(0)}%</b><span className="fs-label">had a price cut</span>
+          <Ring share={cut / 100} />
+          <div className="fs-text"><b className="fs-num">{sharePct(cut / 100)}</b><span className="fs-label">had a price cut</span>
             {cutNote && <span className="fs-note">{cutNote}</span>}</div>
         </div>}
       </div>
@@ -489,11 +489,12 @@ function ForSaleCard({ l }: { l: Listings }) {
 }
 
 /** A small ring filled clockwise from the top to `share` (0-1), with its figure said in `label`. */
-function Ring({ share, label }: { share: number; label: string }) {
+/** A share drawn as a ring: a picture only, hidden from screen readers, since the text beside it states the figure. */
+function Ring({ share }: { share: number }) {
   const R = 15, C = 2 * Math.PI * R
   const s = Math.min(1, Math.max(0, share))
   return (
-    <svg className="fs-ring" viewBox="0 0 40 40" role="img" aria-label={label}>
+    <svg className="fs-ring" viewBox="0 0 40 40" aria-hidden="true">
       <circle cx="20" cy="20" r={R} className="fs-ring-track" />
       {s > 0 && <circle cx="20" cy="20" r={R} className="fs-ring-fill" strokeDasharray={`${C * s} ${C}`} transform="rotate(-90 20 20)" />}
     </svg>

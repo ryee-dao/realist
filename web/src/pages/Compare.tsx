@@ -1,9 +1,9 @@
 import { periods } from '../lib/period'
 import '../styles/areas.css'   // the stat bars' rows and legend keys (components/StatBar.tsx)
 import '../styles/crime.css'
-import { Fragment, ReactNode, useEffect, useMemo, useState } from 'react'
+import { Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, useData } from '../lib/data'
-import { cssVar, Theme } from '../lib/hooks'
+import { cssVar, Theme, useStageTop } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { classOf, quintiles, SCALE } from '../components/MapView'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
@@ -79,9 +79,8 @@ function classify(areas: Area[], m: Metric): Classing {
 const hasViolent = (city: City) => city.context.violentRate != null
 const NO_OPEN = 'No open incident data'
 
-/** The city's own word for its areas where it is not a neighbourhood ("district", "area"); else "neighbourhood". */
-const ownNoun = (city: City) => !!city.context.incidentTowns?.length || city.areaNoun !== 'Neighborhood'
-const nounOf = (city: City) => (ownNoun(city) ? city.areaNoun.toLowerCase() : 'neighbourhood')
+/** The city's word for its areas, lower case ("neighborhood", "district", "community area"), as the other pages use it. */
+const nounOf = (city: City) => city.areaNoun.toLowerCase()
 /** " (excl. shoplifting)" where the city's 1-year change leaves a kind out (context.crimeChangeNote). */
 const changeNote = (cx: City['context']) => (cx.crimeChangeNote ? ` (${cx.crimeChangeNote})` : '')
 
@@ -129,7 +128,7 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
   const pool = `${city.name}'s ${nounOf(city)}s`
   return (
     <aside className="crime-panel">
-      <label className="field"><span>{ownNoun(city) ? city.areaNoun : 'Neighbourhood'}</span>
+      <label className="field"><span>{city.areaNoun}</span>
         <select value={selected} onChange={(e) => onSelect(+e.target.value)}>
           {order.map(({ x, i }) => <option key={i} value={i}>{x.name}{x.group ? ` (${x.group})` : ''}</option>)}
         </select>
@@ -177,11 +176,13 @@ function Sections({ city, theme, areas, selected, onSelect }: { city: City; them
   }, [classing, metric, theme])   // eslint-disable-line react-hooks/exhaustive-deps
   const tipOf = useMemo(() => (ai: number) => (areas[ai] ? tipHtml(areas[ai], violent, changeNote(city.context)) : ''), [areas, city, violent])
   const missing = classing.cls.some((c) => c == null)
+  const splitRef = useRef<HTMLDivElement>(null)
+  useStageTop(splitRef, true)   // the pane's height: no taller than the room under the page head (crime.css)
   return (
     <>
       {/* the map with its "Map shows" switch and key: one pane, held in view while the area panel beside it scrolls
           (styles/crime.css .crime-pane) */}
-      <div className="crime-split">
+      <div className="crime-split" ref={splitRef}>
         <div className="map-pane crime-pane">
           <div className="crime-bar">
             <Segmented label="Map shows" options={options} value={metric} onChange={setMetric} />

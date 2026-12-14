@@ -3,6 +3,7 @@ import '../styles/listing-cards.css'
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Areas, City, useData } from '../lib/data'
+import { useStageTop } from '../lib/hooks'
 import { Fifth, FIFTH_MIN_POOL, FIFTH_WORDS } from '../lib/grades'
 import { ListingGoal, useListingFifths } from '../components/ListingGoal'
 import { Fifths } from '../components/Fifths'
@@ -68,6 +69,8 @@ export default function NewListings({ city }: { city: City }) {
   const [f, setF] = useState<Filters>(readFilters)
   const [drawer, setDrawer] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
+  const splitRef = useRef<HTMLDivElement>(null)
+  useStageTop(splitRef, data != null)   // the map's height: no taller than the room under the page head (listing-cards.css)
   const [watchlist] = useWatchlist(city.id)
   const areaKeys = useMemo(() => areasFromParam(f.areas), [f.areas])
   const setAreas = (keys: string[]) => set({ areas: areasParam(keys) })
@@ -269,7 +272,7 @@ export default function NewListings({ city }: { city: City }) {
       {rankOn && areasDoc && <ListingGoal t={goalFifths} cityName={city.name} />}
     </section>
 
-    <div className={`lc-split view-${view}`}>
+    <div className={`lc-split view-${view}`} ref={splitRef}>
       <div className="lc-mapcol map-pane">
         {mapOn && <Suspense fallback={<div className="map lc-map" style={{ height: 'var(--lc-map-h)' }} />}>
           <ListingsMap center={city.center} zoom={city.zoom} pins={pins} active={active} focus={picked} onHover={setHover} onPick={(id) => { pick(id); openHome(id) }}

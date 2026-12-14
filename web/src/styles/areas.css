@@ -79,13 +79,14 @@
 }
 .sb-track:hover > .sb-tip, .a-stat-btn:focus-visible .sb-tip { display: block; }   /* keyboard: the row's focus shows it */
 
-/* ---- homes for sale: three figures side by side (stacked on phones), two of them with a ring for their share ---- */
-.a-forsale { --fs-track: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); display: flex; flex-direction: column; }
+/* ---- homes for sale: three figures, two of them with a ring for their share. Laid out by the card's own width: three
+   side by side when wide, the count over the two rings when middling, stacked when narrow; words wrap rather than
+   run past a divider ---- */
+.a-forsale { --fs-track: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); display: flex; flex-direction: column; container-type: inline-size; }
 .fs-figs { flex: 1 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; }
-.fs-label, .fs-note { white-space: nowrap; }
 .fs-fig { display: flex; align-items: center; gap: 14px; padding: 12px 0; min-width: 0; }
 .fs-fig + .fs-fig { border-top: 1px solid var(--line); }
-.fs-text { display: flex; flex-direction: column; min-width: 0; }
+.fs-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: break-word; }
 .fs-num { font: 600 40px/1.05 var(--font-head); color: var(--ink); font-variant-numeric: tabular-nums; }
 .fs-num.big { font-size: 52px; }
 .fs-label { margin-top: 3px; font: 500 15px/1.25 var(--font-head); color: var(--text); }
@@ -93,8 +94,16 @@
 .fs-ring { flex: none; width: 68px; height: 68px; }
 .fs-ring-track { fill: none; stroke: var(--fs-track); stroke-width: 7; }
 .fs-ring-fill { fill: none; stroke: var(--price-3); stroke-width: 7; }
-@media (min-width: 640px) {
-  .fs-figs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto; }
+@container (min-width: 440px) and (max-width: 699.98px) {
+  .fs-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fs-total { grid-column: 1 / -1; padding-top: 4px; }
+  .fs-fig + .fs-fig { border-top: 0; }
+  .fs-total ~ .fs-fig { border-top: 1px solid var(--line); }
+  .fs-fig:not(.fs-total) { padding-right: 18px; }
+  .fs-fig:not(.fs-total) + .fs-fig { border-left: 1px solid var(--line); padding-left: 18px; }
+}
+@container (min-width: 700px) {
+  .fs-figs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); }
   .fs-fig { padding: 4px 18px; }
   .fs-fig:first-child { padding-left: 0; }
   .fs-fig + .fs-fig { border-top: 0; border-left: 1px solid var(--line); }
@@ -109,8 +118,10 @@
 .area-menu input:focus, .area-menu input:focus-visible { outline: none; border-bottom-color: var(--ink); }
 .area-menu-list { display: grid; gap: 2px; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .area-menu-list button { all: unset; box-sizing: border-box; cursor: pointer; padding: 8px 12px 8px 9px; border-radius: var(--radius); border-left: 3px solid transparent; font: 500 15px var(--font); color: var(--text); }
-.area-menu-list button:hover, .area-menu-list button:focus-visible { background: var(--surface-2); }
+.area-menu-list button:hover { background: var(--surface-2); }
 .area-menu-list button.on { background: var(--surface-2); border-left-color: var(--flag); color: var(--ink); font-weight: 600; }
+/* keyboard focus: an ink outline inside the row, apart from the hover shade and the current area's mark */
+.area-menu-list button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .area-menu-none { padding: 8px 12px; font-size: 14px; }
 
 /* ---- comparison rows (listing panel's Area tab): label | value | MiniBar against the city ---- */
