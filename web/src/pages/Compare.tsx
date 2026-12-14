@@ -1,4 +1,5 @@
 import { periods } from '../lib/period'
+import '../styles/areas.css'   // the stat bars' rows and legend keys (components/StatBar.tsx)
 import '../styles/crime.css'
 import { Fragment, ReactNode, useEffect, useMemo, useState } from 'react'
 import { Area, Areas, City, Grid, useData } from '../lib/data'
@@ -7,8 +8,9 @@ import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format
 import { classOf, quintiles, SCALE } from '../components/MapView'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
 import { Delta, NAVal, Segmented, StatTile } from '../components/bits'
+import { StatBar } from '../components/StatBar'
 import { InfoTip } from '../components/InfoTip'
-import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, changeMapShown, incidentNoneLine, noIncidentData, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, violentGraded } from '../lib/grades'
+import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, changeMapShown, incidentNoneLine, noIncidentData, incidentChange, incidentMuted, incidentsWord, percentiles, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, violentGraded } from '../lib/grades'
 
 type Metric = 'violent' | 'property' | 'change' | 'price'
 type Rate = 'violent' | 'property'
@@ -49,7 +51,7 @@ const fmtMetric = (m: Metric, v: number | null | undefined) => (m === 'price' ? 
 const pct0 = (v: number | null | undefined) => (v != null && Math.abs(v) < 0.5 ? '0%' : pct(v, 0))
 /** The year-on-year change, or "no clear change" when it is no further from the city's than an ordinary year's swing. */
 const changeText = (a: { crimeTrend?: string | null; crimeChange?: number | null }) => incidentChange(a) ?? 'N/A'
-// a rate on a small area (lib/grades.ts violentGraded / propertyGraded): its bar is drawn muted
+// a rate on a small area (lib/grades.ts violentGraded / propertyGraded): its bar is drawn hatched
 const few = (a: Area) => a.violentRate != null && !violentGraded(a)
 const fewProperty = (a: Area) => a.propertyRate != null && !propertyGraded(a)
 /** 0-4 class for the change map: significant falls and rises either side of a "no clear change" middle. */
@@ -57,12 +59,6 @@ const changeClass = (a: Area) => {
   if (a.crimeTrend === 'flat') return 2
   if (a.crimeYoY == null) return null
   return a.crimeYoY <= -20 ? 0 : a.crimeYoY < 0 ? 1 : a.crimeYoY < 20 ? 3 : 4
-}
-
-/** Value at quantile q of the non-null values. */
-function quantile(values: number[], q: number) {
-  const v = [...values].sort((a, b) => a - b)
-  return v.length ? v[Math.min(v.length - 1, Math.floor(q * (v.length - 1)))] : 0
 }
 
 /* ---------------- map and area panel ---------------- */
@@ -85,6 +81,7 @@ const NO_OPEN = 'No open incident data'
 
 /** The city's own word for its areas where it is not a neighbourhood ("district", "area"); else "neighbourhood". */
 const ownNoun = (city: City) => !!city.context.incidentTowns?.length || city.areaNoun !== 'Neighborhood'
+const nounOf = (city: City) => (ownNoun(city) ? city.areaNoun.toLowerCase() : 'neighbourhood')
 /** " (excl. shoplifting)" where the city's 1-year change leaves a kind out (context.crimeChangeNote). */
 const changeNote = (cx: City['context']) => (cx.crimeChangeNote ? ` (${cx.crimeChangeNote})` : '')
 
@@ -94,50 +91,40 @@ function tipHtml(a: Area, violent: boolean, note = '') {
   if (noIncidentData(a)) return `${head}${NO_OPEN}<br>Median ${usdCompact(a.median12)}`
   return head + (violent ? `Violent / 1k ${r1(a.violentRate)} (${incidentsWord(a.violentCount ?? 0, num)})<br>` : '') +
     `${propertyHead()} ${r1(a.propertyRate)} (${incidentsWord(a.propertyCount ?? 0, num)})<br>` +
-    `Change${escapeHtml(note)}: ${changeText(a)} · Median ${usdCompact(a.median12)}`
+    `Change${escapeHtml(note)}: ${changeText(a)}<br>Median ${usdCompact(a.median12)}`
 }
 
-function Meter({ label, value, cityValue, lo, hi, log, zero, fmt, text, cityText, color, muted, why }: {
-  muted?: boolean; color?: string; label: string; why?: string | null; value: number | null; cityValue: number | null; lo: number; hi: number; log?: boolean; zero?: boolean; fmt: (v: number | null) => string
-  text?: string; cityText?: string
+type Pos = 'violent' | 'property' | 'change' | 'price'
+const POS: Record<Pos, (a: Area) => number | null | undefined> = {
+  violent: (a) => (noIncidentData(a) ? null : a.violentRate), property: (a) => (noIncidentData(a) ? null : a.propertyRate),
+  change: (a) => (noIncidentData(a) ? null : a.crimeChange), price: (a) => a.median12,
+}
+/** Each panel figure's position among the city's areas (percentile, lowest to highest) and its lowest and highest values. */
+function usePositions(areas: Area[]) {
+  return useMemo(() => Object.fromEntries((Object.keys(POS) as Pos[]).map((id) => {
+    const vals = areas.map(POS[id]).filter((v): v is number => v != null && Number.isFinite(v))
+    return [id, { pctl: percentiles(areas, (a) => a.key, (a) => POS[id](a) ?? null), lo: Math.min(...vals), hi: Math.max(...vals) }]
+  })) as Record<Pos, { pctl: Map<string, number>; lo: number; hi: number }>, [areas])
+}
+
+/** A rate's bar: hatched on a small area with few incidents (its reason on hover), N/A with its reason where none. */
+function RateBar({ label, value, cityValue, count, few, why, pos, areaKey }: {
+  label: ReactNode; value: number | null | undefined; cityValue: number | null | undefined; count: number | null | undefined
+  few: boolean; why: string | null; pos: { pctl: Map<string, number>; lo: number; hi: number }; areaKey: string
 }) {
-  const pos = (v: number) => {
-    const t = log ? (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo)) : (v - lo) / (hi - lo)
-    return Math.max(0, Math.min(1, t)) * 100
-  }
-  const base = zero ? pos(0) : 0
-  const p = value == null ? null : pos(value)
-  return (
-    <div className="meter-row">
-      <div className="meter-top"><span>{label}</span><span>{value == null && text == null && why ? <NAVal title={why} /> : <b className={muted ? 'muted' : undefined}>{text ?? fmt(value)}</b>} <small>city {cityText ?? fmt(cityValue)}</small></span></div>
-      <div className="meter">
-        {zero && <i className="meter-zero" style={{ left: `${base}%` }} />}
-        {p != null && <i className="meter-fill" style={{ background: color, left: `${Math.min(base, p)}%`, width: `${Math.max(Math.abs(p - base), 1.5)}%` }} />}
-        {cityValue != null && <i className="meter-city" style={{ left: `${pos(cityValue)}%` }} />}
-      </div>
-    </div>
-  )
+  const tip = [few ? `Small area, only ${incidentsWord(count ?? 0, num)}` : null, value == null ? null : `Area ${r1(value)}, city ${r1(cityValue)}`].filter(Boolean).join('\n')
+  return <StatBar label={label} value={value == null && why ? <NAVal title={why} /> : r1(value)} note={`city ${r1(cityValue)}`} better="down"
+    pctl={value == null ? null : pos.pctl.get(areaKey) ?? null} rough={few} tip={tip || undefined} ends={[r1(pos.lo), r1(pos.hi)]} />
 }
 
 function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Area[]; selected: number; onSelect: (i: number) => void }) {
   const a = areas[selected]
   const cx = city.context
-  const dom = useMemo(() => {
-    const vals = (f: (x: Area) => number | null) => areas.map(f).filter((v): v is number => v != null)
-    const prices = vals((x) => x.median12).filter((v) => v > 0)
-    return {
-      violent: quantile(vals((x) => x.violentRate), 0.95),
-      property: quantile(vals((x) => x.propertyRate), 0.95),
-      change: Math.max(25, quantile(vals((x) => (x.crimeChange == null ? null : Math.abs(x.crimeChange))), 0.95)),
-      pmin: Math.min(...prices), pmax: Math.max(...prices),
-    }
-  }, [areas])
-  const cls = useMemo(() => Object.fromEntries(METRICS.map((m) => [m.id, classify(areas, m.id).cls])) as Record<Metric, (number | null)[]>, [areas])
-  const col = (m: Metric) => swatch(m, cls[m][selected])
+  const pos = usePositions(areas)
   const order = useMemo(() => areas.map((x, i) => ({ x, i })).sort((p, q) => p.x.name.localeCompare(q.x.name)), [areas])
   if (!a) return null
-  const top = (v: number, c: number | null, cap: number) => Math.max(cap * 1.1, (c ?? 0) * 1.6, v * 1.05)
-  const chg = Math.max(dom.change, Math.abs(a.crimeChange ?? 0), Math.abs(cx.crimeChange ?? 0)) * 1.1
+  const zips = zipsBeside(a.name, a.zips)
+  const chg = a.crimeChange == null ? null : pos.change.pctl.get(a.key) ?? null
   return (
     <aside className="crime-panel">
       <label className="field"><span>{ownNoun(city) ? city.areaNoun : 'Neighbourhood'}</span>
@@ -146,19 +133,28 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
         </select>
       </label>
       <div>
-        <h4>{a.name}</h4>
-        <div className="sub">{[a.residents ? `${num(a.residents)} residents` : null, zipsBeside(a.name, a.zips).length ? `ZIP ${zipsBeside(a.name, a.zips).join(', ')}` : null].filter(Boolean).join(' · ')}</div>
+        <h4><i className="a-flag" aria-hidden="true" />{a.name}</h4>
+        <div className="sub">{[a.residents ? `${num(a.residents)} residents` : null, zips.length ? `ZIP ${zips.join(', ')}` : null].filter(Boolean).join(', ')}</div>
       </div>
-      {noIncidentData(a) ? <p className="muted crime-none">{NO_OPEN}</p> : <>
-        {hasViolent(city) && <Meter color={few(a) ? 'var(--muted)' : col('violent')} label="Violent / 1k" value={a.violentRate} cityValue={cx.violentRate} lo={0} hi={top(a.violentRate ?? 0, cx.violentRate, dom.violent)} fmt={r1}
-          why={whyThin(a, a.violentCount == null ? 'rate' : 'violent')} />}
-        <Meter color={fewProperty(a) ? 'var(--muted)' : col('property')} label="Property incidents / 1k" value={a.propertyRate} cityValue={cx.propertyRate} lo={0} hi={top(a.propertyRate ?? 0, cx.propertyRate, dom.property)} fmt={r1}
-          why={whyThin(a, a.propertyCount == null ? 'rate' : 'property')} />
-        <Meter color={incidentMuted(a) ? 'var(--muted)' : col('change')} label={`Incidents, 1 yr${changeNote(cx)}`} value={a.crimeChange ?? null} cityValue={cx.crimeChange ?? null} lo={-chg} hi={chg} zero fmt={pct0}
-          text={changeText(a)} cityText={changeText(cx)} muted={incidentMuted(a)} />
-      </>}
-      <Meter color={col('price')} label="Median sale price" value={a.median12} cityValue={city.kpi.median12} lo={dom.pmin} hi={dom.pmax} log fmt={usdCompact} />
-      <div className="meter-row"><div className="meter-top"><span><InfoTip tip={BUYER_TIP}>{BUYER_LABEL}</InfoTip></span><span><b>{buyerLevel(a) ?? '–'}</b>{buyerAbove(a, cx) && <> <small>{buyerAbove(a, cx)}</small></>}</span></div></div>
+      <div className="crime-stats">
+        {noIncidentData(a) ? <p className="muted crime-none">{NO_OPEN}</p> : <>
+          {hasViolent(city) && <RateBar label="Violent / 1k" value={a.violentRate} cityValue={cx.violentRate} count={a.violentCount} few={few(a)}
+            why={whyThin(a, a.violentCount == null ? 'rate' : 'violent')} pos={pos.violent} areaKey={a.key} />}
+          <RateBar label="Property incidents / 1k" value={a.propertyRate} cityValue={cx.propertyRate} count={a.propertyCount} few={fewProperty(a)}
+            why={whyThin(a, a.propertyCount == null ? 'rate' : 'property')} pos={pos.property} areaKey={a.key} />
+          <StatBar label={`Incidents, 1 yr${changeNote(cx)}`} value={<span className={incidentMuted(a) ? 'a-unclear' : undefined}>{changeText(a)}</span>}
+            note={`city ${changeText(cx)}`} better={incidentMuted(a) ? null : 'down'} pctl={chg}
+            tip={chg == null ? undefined : `Area ${changeText(a)}, city ${changeText(cx)}`} ends={[incidentChange({ crimeChange: pos.change.lo })!, incidentChange({ crimeChange: pos.change.hi })!]} />
+        </>}
+        <StatBar label="Median sale price" value={usdCompact(a.median12)} note={`city ${usdCompact(city.kpi.median12)}`} better={null}
+          pctl={a.median12 == null ? null : pos.price.pctl.get(a.key) ?? null} ends={[usdCompact(pos.price.lo), usdCompact(pos.price.hi)]} />
+        <StatBar label={<InfoTip tip={BUYER_TIP}>{BUYER_LABEL}</InfoTip>} value={buyerLevel(a) ?? '–'} note={buyerAbove(a, cx) || undefined} better={null} pctl={null} />
+      </div>
+      <div className="sb-legend crime-legend">
+        <span><i className="sb-key-mid" aria-hidden="true" />{city.name} middle</span>
+        {!noIncidentData(a) && <span><i className="sb-key-one rough" aria-hidden="true" />Rests on few incidents</span>}
+        <span>Bars show where it sits among {city.name}'s {nounOf(city)}s, lowest to highest.</span>
+      </div>
     </aside>
   )
 }
@@ -225,18 +221,21 @@ export default function ComparePage({ city, theme }: { city: City; theme: Theme 
       <div className="tiles crime-tiles">
         {hasViolent(city) && <StatTile label="Violent per 1,000" value={r1(cx.violentRate)}>
           <span className="muted">{num(violentTotal)} incidents, 12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
-          {cx.violentNote && <span className="muted"> · {cx.violentNote}</span>}
+          {cx.violentNote && <span className="muted tile-note">{cx.violentNote}</span>}
         </StatTile>}
         <StatTile label={<InfoTip tip={PROPERTY_DEF}>{propertyHead()}</InfoTip>} value={r1(cx.propertyRate)}>
           <span className="muted">{num(propertyTotal)} incidents, 12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
         </StatTile>
-        <StatTile label="Incidents, 1 year" value={changeText(cx)}><span className="muted">{cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? `12 months to ${monthLabel(cx.crimeChangeThrough)} vs the 12 before` : 'vs the year before'}{cx.crimeChangeNote ? ` · ${cx.crimeChangeNote}` : ''}</span></StatTile>
+        <StatTile label="Incidents, 1 year" value={changeText(cx)}>
+          <span className="muted">{cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? `12 months to ${monthLabel(cx.crimeChangeThrough)} vs the 12 before` : 'vs the year before'}</span>
+          {cx.crimeChangeNote && <span className="muted tile-note">{cx.crimeChangeNote}</span>}
+        </StatTile>
         <StatTile label={`Median sale price, ${periods(city).tag12}`} value={usd(city.kpi.median12)}><Delta value={city.kpi.median12YoY ?? null} suffix={periods(city).dated ? periods(city).vsYear : 'vs prior 12'} /></StatTile>
       </div>
 
       <section className="card">
         <header className="card-head">
-          <div><h3>Reported incidents by {ownNoun(city) ? city.areaNoun.toLowerCase() : 'neighbourhood'}</h3>{incidentNoneLine(cx) && <p>{incidentNoneLine(cx)}</p>}</div>
+          <div><h3>Reported incidents by {nounOf(city)}</h3>{incidentNoneLine(cx) && <p>{incidentNoneLine(cx)}</p>}</div>
         </header>
         {!data ? <div className="loading">Loading…</div>
           : <Sections city={city} theme={theme} areas={areas} selected={sel} onSelect={setSelected} />}
