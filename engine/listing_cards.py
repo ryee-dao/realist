@@ -66,9 +66,9 @@ from . import runlog
 # under $100k), most of its shift is the fit's level and price slope rather than the photos, and its own range is
 # untested. Turn on only after a pre-registered test on fresh homes.
 SHOW_PHOTO_ESTIMATE = False
-# The written headline (listing_summary's headline pass) stays off the cards until its output has been stress-tested;
-# the site shows its plain headline built from fields meanwhile.
-SHOW_HEADLINE = False
+# The written headline (listing_summary's headline pass) goes on the cards: on since 2026-12-14 by the owner's
+# decision after the v5 stress test. A listing with no written headline shows the site's plain one built from fields.
+SHOW_HEADLINE = True
 from .listing_analysis import AreaIndex, _publishable, infer_type, normalize_address, staging_label_text
 from .schema import MULTI, ROLL_PRICE, SINGLE
 

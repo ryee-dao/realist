@@ -1318,9 +1318,12 @@ class HeadlineTests(unittest.TestCase):
                     stack.enter_context(p)
                 return lc.build(root, "philadelphia", now=NOW + timedelta(days=days), summary_dir=summaries)
 
-    def test_headline_off_by_default(self):
-        self.assertFalse(lc.SHOW_HEADLINE)
-        doc = self.build()
+    def test_headline_on_by_default(self):
+        self.assertTrue(lc.SHOW_HEADLINE)
+        self.assertEqual(self.build()["cards"][0]["headline"], "Three units, sold as-is")
+
+    def test_headline_off(self):
+        doc = self.build(show=False)
         self.assertNotIn("headline", doc["cards"][0])
         self.assertEqual(doc["summary"]["withHeadline"], 0)
 

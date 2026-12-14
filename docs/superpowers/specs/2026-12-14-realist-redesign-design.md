@@ -181,6 +181,10 @@ record's floor area is always printed on the line, so a smaller gap is still vis
 - Stress test before it reaches the page: an independent reviewer (a fresh agent that did not build the pass, per the owner's stress-test rule) reads a sample of at least 100 written headlines
   across cities against their fact lists and descriptions, counts wrong, misleading and judging ones, and the pass
   ships only at zero wrong and zero judging; misleading ones lead to a rule change and a re-run.
+- 2026-12-14, owner's decision: written headlines are turned on with the v5 rules (HOA as a small part) although
+  the third judged sample did not meet that bar (150 written: 141 right, 7 misleading, 2 wrong, 0 judging). The
+  known gaps (wrong home word for condo units, a part stated as the whole, a number cut from its limit, needless
+  withholding) are the next rule round.
 
 ### 5. Lot drawing
 

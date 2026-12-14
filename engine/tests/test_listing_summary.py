@@ -942,10 +942,12 @@ class HeadlineRun(unittest.TestCase):
     def run_city(self, be, **kw):
         return ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None, **kw)
 
-    def test_the_pass_is_off_by_default(self):
-        self.assertFalse(ls.HEADLINE_PASS)
+    def test_the_pass_is_on_by_default(self):
+        self.assertTrue(ls.HEADLINE_PASS)
+
+    def test_the_pass_switched_off_writes_nothing(self):
         be = self.backend()
-        r = self.run_city(be)
+        r = self.run_city(be, headlines=False)
         self.assertEqual((getattr(be, "headline_messages", []), r["headlined"]), ([], 0))
         self.assertFalse(any("headlineVersion" in v for v in ls.load_store(self.cache, "nyc").values()))
 
@@ -983,7 +985,7 @@ class HeadlineRun(unittest.TestCase):
             self.run_city(self.backend(), headlines=True)
         self.rows[9]["description"] = self.TEXT + " New windows."
         self.write_rows()
-        self.run_city(FakeBackend(facts_from_text))
+        self.run_city(FakeBackend(facts_from_text), headlines=False)
         rec = ls.load_store(self.cache, "nyc")["9 TEST ST"]
         self.assertFalse({"headline", "headlineVersion"} & set(rec))
 

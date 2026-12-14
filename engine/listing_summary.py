@@ -1160,9 +1160,9 @@ HEADLINE_VERSION = "fact-headline-v5"   # v2: deal-first lead, stress-test rule 
 HEADLINE_WORDS, HEADLINE_CHARS = 6, 48
 HEADLINE_MAX = 100               # listings a run, all places together (about 5 calls; the job runs about hourly)
 HEADLINE_DAYS = 30               # listing_cards.DESCRIPTION_DAYS: an older listing's headline could never be shown
-# The scheduled job writes no headline until its output has been stress-tested: off, a run only counts what it would
-# ask (``--dry-run``); ``--headlines`` turns the pass on for one run by hand.
-HEADLINE_PASS = False
+# On since 2026-12-14 by the owner's decision, after the v5 stress test (150 written: 141 right, 7 misleading, 2 wrong).
+# Off, a run only counts what it would ask (``--dry-run``); ``--headlines`` turns the pass on for one run by hand.
+HEADLINE_PASS = True
 # The terms that mark a problem or a restrictive sale term (MUST_TERMS by name, plus occupancy by tenants, squatters
 # or a lease, which the safety net's "occupied" leaves ambiguous: owner-occupied stays neutral). A home whose facts
 # or safety net hold one gets a headline that says one, so a problem home never reads clean. Neutral terms
