@@ -1,6 +1,6 @@
 // Run with: node src/lib/listingsCard.test.mjs   (Node 22.18+ strips the TypeScript types in listingsCard.ts)
 import assert from 'node:assert/strict'
-import { countChange, hasListingFigures, monthName, monthYear, pointsChange, sharePct } from './listingsCard.ts'
+import { countChange, hasListingFigures, isThin, monthName, monthYear, pointsChange, sharePct, withCaveat } from './listingsCard.ts'
 
 assert.equal(monthName('2026-10'), 'October')
 assert.equal(monthYear('2026-01'), 'January 2026')
@@ -37,5 +37,13 @@ const base = { month: '2026-10', coverage: 100, activeYoY: null, newListingsYoY:
 assert.equal(hasListingFigures(null), false)
 assert.equal(hasListingFigures({ ...base, active: null, newListings: null, priceCutShare: null }), false)
 assert.equal(hasListingFigures({ ...base, active: 3, newListings: null, priceCutShare: null }), true)
+
+// figures on few homes are shown, marked a small sample
+assert.equal(isThin({ ...base, active: 9, newListings: 3, priceCutShare: null, thin: ['newShare'] }, 'newShare'), true)
+assert.equal(isThin({ ...base, active: 9, newListings: 3, priceCutShare: null, thin: ['newShare'] }, 'activeYoY'), false)
+assert.equal(isThin({ ...base, active: 90, newListings: 3, priceCutShare: null }, 'newShare'), false)
+assert.equal(withCaveat('Up 67% in a year', true), 'Up 67% in a year (small sample)')
+assert.equal(withCaveat('Up 67% in a year', false), 'Up 67% in a year')
+assert.equal(withCaveat(null, true), null)
 
 console.log('listingsCard: all assertions passed')

@@ -1,11 +1,11 @@
 import '../styles/finder.css'
 import '../styles/areas.css'
-import { Fragment, ReactNode, startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, ReactNode, startTransition, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { StatBar } from '../components/StatBar'
 import AreaPicker from '../components/AreaPicker'
 import { caveatOf, type Direction } from '../lib/statBar'
 import { Area, Areas, City, Listings, useData } from '../lib/data'
-import { countChange, hasListingFigures, monthName, monthYear, pointsChange, sharePct } from '../lib/listingsCard'
+import { countChange, hasListingFigures, isThin, monthName, monthYear, pointsChange, sharePct, withCaveat } from '../lib/listingsCard'
 import { Theme, cssVar } from '../lib/hooks'
 import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { rentLines, rentMuted, rentValue, yieldHead, yieldOn, yieldRange, yieldRentLine } from '../lib/rent'
@@ -156,7 +156,7 @@ export default function AreasPage({ city, theme }: { city: City; theme: Theme })
           {!data ? <div className="loading">Loading areas…</div> : sel ? <AreaProfile area={sel} data={data} city={city} P={P}
             tableBtn={tableBtn} /> : (
             <section className="card">
-              <header className="card-head"><div><h3>Pick an area</h3><p>Pick one above or select a circle on the map to see its price trend, sales volume and how it compares with the city.</p></div></header>
+              <header className="card-head"><div><h3>Pick an area</h3><p>Pick one above or select a circle on the map to see its price trend, sales volume, and how it compares with the city.</p></div></header>
               <dl className="kv">
                 <dt>Areas tracked</dt><dd>{areas.length}</dd>
                 <dt>Highest median</dt><dd>{top(areas, 1)}</dd>
@@ -459,12 +459,17 @@ function AreaProfile({ area, data, city, P, tableBtn }: { area: Area; data: Area
 
 /** The open area's listing figures for the month (Zillow, by ZIP code, shared out by where the area's sales are): homes
  *  for sale at some point in the month, those newly listed that month with their share of the homes for sale, and the
- *  share of homes for sale whose asking price was cut. Two rings for the two shares, never one pie: they overlap. */
+ *  share of homes for sale whose asking price was cut. Two rings for the two shares, never one pie: they overlap. A
+ *  figure resting on few homes is shown marked: "(small sample)" in its words, its ring hatched and its number muted,
+ *  as the stat bars mark low confidence. */
 function ForSaleCard({ l }: { l: Listings }) {
   const month = monthName(l.month)
   const share = l.newShare ?? null
   const cut = l.priceCutShare
-  const activeNote = countChange(l.activeYoY), cutNote = pointsChange(l.priceCutShareYoY)
+  const shareThin = isThin(l, 'newShare'), cutThin = isThin(l, 'priceCutShare')
+  const activeNote = withCaveat(countChange(l.activeYoY), isThin(l, 'activeYoY'))
+  const cutNote = withCaveat(pointsChange(l.priceCutShareYoY), !cutThin && isThin(l, 'priceCutShareYoY'))   // once a figure
+  const anyThin = (l.thin ?? []).some((f) => (f === 'activeYoY' ? l.activeYoY : f === 'newShare' ? share : f === 'priceCutShare' ? cut : l.priceCutShareYoY) != null)
   return (
     <section className="card a-forsale">
       <header className="card-head"><div><h3>Homes for sale, {monthYear(l.month)}</h3></div></header>
@@ -474,29 +479,34 @@ function ForSaleCard({ l }: { l: Listings }) {
             {activeNote && <span className="fs-note">{activeNote}</span>}</div>
         </div>}
         {l.newListings != null && <div className="fs-fig">
-          {share != null && <Ring share={share} />}
+          {share != null && <Ring share={share} rough={shareThin} />}
           <div className="fs-text"><b className="fs-num">{num(l.newListings)}</b><span className="fs-label">newly listed in {month}</span>
-            {share != null && <span className="fs-note">{sharePct(share)} of those for sale</span>}</div>
+            {share != null && <span className="fs-note">{withCaveat(`${sharePct(share)} of those for sale`, shareThin)}</span>}</div>
         </div>}
         {cut != null && <div className="fs-fig">
-          <Ring share={cut / 100} />
-          <div className="fs-text"><b className="fs-num">{sharePct(cut / 100)}</b><span className="fs-label">had a price cut</span>
+          <Ring share={cut / 100} rough={cutThin} />
+          <div className="fs-text"><b className={`fs-num ${cutThin ? 'rough' : ''}`}>{sharePct(cut / 100)}</b>
+            <span className="fs-label">of homes for sale had a price cut{cutThin && <span className="fs-caveat"> (small sample)</span>}</span>
             {cutNote && <span className="fs-note">{cutNote}</span>}</div>
         </div>}
       </div>
+      {anyThin && <div className="sb-legend fs-legend"><span><i className="sb-key-one rough" aria-hidden="true" />Low confidence</span></div>}
     </section>
   )
 }
 
-/** A small ring filled clockwise from the top to `share` (0-1), with its figure said in `label`. */
-/** A share drawn as a ring: a picture only, hidden from screen readers, since the text beside it states the figure. */
-function Ring({ share }: { share: number }) {
+/** A share drawn as a ring filled clockwise from the top to `share` (0-1): a picture only, hidden from screen readers,
+ *  since the text beside it states the figure. `rough`: hatched, for a share resting on few homes. */
+function Ring({ share, rough = false }: { share: number; rough?: boolean }) {
   const R = 15, C = 2 * Math.PI * R
   const s = Math.min(1, Math.max(0, share))
+  const id = `fs-hatch${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   return (
     <svg className="fs-ring" viewBox="0 0 40 40" aria-hidden="true">
+      {rough && <defs><pattern id={id} width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="3" height="3" className="fs-ring-hatch-bg" /><rect width="1.6" height="3" className="fs-ring-hatch" /></pattern></defs>}
       <circle cx="20" cy="20" r={R} className="fs-ring-track" />
-      {s > 0 && <circle cx="20" cy="20" r={R} className="fs-ring-fill" strokeDasharray={`${C * s} ${C}`} transform="rotate(-90 20 20)" />}
+      {s > 0 && <circle cx="20" cy="20" r={R} className="fs-ring-fill" style={rough ? { stroke: `url(#${id})` } : undefined} strokeDasharray={`${C * s} ${C}`} transform="rotate(-90 20 20)" />}
     </svg>
   )
 }

@@ -31,6 +31,16 @@ export function sharePct(s: number): string {
   return `${s > 0 && p === 0 ? '<1' : s < 1 && p === 100 ? '>99' : p}%`
 }
 
+/** Figures the engine marks as resting on few homes (shown, marked a small sample). */
+export type ThinFigure = 'activeYoY' | 'newShare' | 'priceCutShare' | 'priceCutShareYoY'
+
+/** Whether a figure rests on few homes (engine/analytics.py listing_figures `thin`). */
+export const isThin = (l: Listings, f: ThinFigure) => !!l.thin?.includes(f)
+
+/** A note with the small-sample words after it where the figure rests on few homes: "Up 67% in a year (small sample)". */
+export const withCaveat = (note: string | null, thin: boolean): string | null =>
+  note == null ? null : thin ? `${note} (small sample)` : note
+
 /** Whether the card has anything to show. */
 export const hasListingFigures = (l: Listings | null | undefined): l is Listings =>
   !!l && (l.active != null || l.newListings != null || l.priceCutShare != null)

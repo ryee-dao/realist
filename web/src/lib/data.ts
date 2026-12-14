@@ -97,6 +97,8 @@ export interface Listings {
   listPrice: number | null; listPriceYoY: number | null          // median list price, sales-weighted across ZIPs
   priceCutShare: number | null; priceCutShareYoY: number | null  // % of listings with a price cut; YoY in percentage points
   newShare?: number | null                                       // newly listed over for sale (0-1), from unrounded counts
+  /** Figures resting on few homes, shown but marked a small sample (engine/analytics.py listing_figures). */
+  thin?: ('activeYoY' | 'newShare' | 'priceCutShare' | 'priceCutShareYoY')[]
   series?: { months: string[]; active: number[] | null; listPrice: (number | null)[] } | null   // citywide only, latest 13 months
 }
 export interface Grid {

@@ -2,7 +2,8 @@ import '../styles/finder.css'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
 import { cssVar, Theme } from '../lib/hooks'
-import { monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
+import { andList, monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
+import { isThin, sharePct } from '../lib/listingsCard'
 import { incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Fifth, FIFTH_MIN_POOL, FIFTH_WORDS, FIFTHS, fifthStyle, useRamp, WEAK_BELOW } from '../lib/grades'
 import { goalFifthTip, goalLabel, effectiveWeights, Factor, factorsFor, goalPool, goalRank, goalScope, IDS, parseWeights, raw, Weights } from '../lib/goal'
 import { useGoal } from '../lib/useGoal'
@@ -133,7 +134,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const dw = useDeferredValue(w), dmust = useDeferredValue(must), dbudget = useDeferredValue(budget), dmin = useDeferredValue(minSales)
   const shown = FACTORS_HERE.filter((f) => offered(f.id))
   // ranks in the incident-data view cover only the covered towns' areas: said so wherever the rank shows
-  const amongTowns = incPool && city.context.incidentTowns?.length ? `among ${city.context.incidentTowns.join(' and ')}` : null
+  const amongTowns = incPool && city.context.incidentTowns?.length ? `among ${andList(city.context.incidentTowns)}` : null
   const ew = useMemo(() => effectiveWeights(dw, offered), [dw, offered])
 
   // percentile of each area within the pool, per factor (lib/goal.ts goalPool)
@@ -237,7 +238,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   // the page's one sentence under the heading: what is ranked, and from what (the footer's sales count)
   const noun = city.areaNoun.toLowerCase()
   const from = [`${city.rows.toLocaleString('en-US')} ${city.name} home sales`, offered('yield') && 'rents', (offered('crime') || offered('property')) && 'police incident reports'].filter(Boolean) as string[]
-  const lede = `See where to buy, ${noun} by ${noun}: every one ranked for your goal from ${from.length > 1 ? `${from.slice(0, -1).join(', ')} and ${from[from.length - 1]}` : from[0]}.`
+  const lede = `See where to buy, ${noun} by ${noun}: every one ranked for your goal from ${andList(from)}.`
   // the table opens under the map, out of sight on a wide screen: bring it into view
   const toggleTable = () => { const open = !tableOpen; setTableOpen(open); if (open) requestAnimationFrame(() => tableRef.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })) }
 
@@ -443,8 +444,8 @@ function ListingLine({ l }: { l: Listings }) {
   const parts = [
     l.active != null && `${num(l.active)} for sale`,
     l.newListings != null && `${num(l.newListings)} newly listed`,
-    l.priceCutShare != null && `${l.priceCutShare.toFixed(0)}% with a price cut`,
-  ].filter(Boolean)
+    l.priceCutShare != null && `${sharePct(l.priceCutShare / 100)} with a price cut${isThin(l, 'priceCutShare') ? ' (small sample)' : ''}`,
+  ].filter((p): p is string => !!p)
   if (!parts.length) return null
-  return <p className="f-listings">Listings, {monthLabel(l.month)}: {parts.join(', ')}</p>
+  return <p className="f-listings">Listings, {monthLabel(l.month)}: {andList(parts)}</p>
 }

@@ -94,6 +94,12 @@
 .fs-ring { flex: none; width: 68px; height: 68px; }
 .fs-ring-track { fill: none; stroke: var(--fs-track); stroke-width: 7; }
 .fs-ring-fill { fill: none; stroke: var(--price-3); stroke-width: 7; }
+/* a figure on few homes: its ring hatched (pages/Areas.tsx Ring), its number muted, "(small sample)" in its words */
+.fs-ring-hatch { fill: var(--price-3); }
+.fs-ring-hatch-bg { fill: var(--surface); }
+.fs-num.rough { color: var(--text-2); }
+.fs-caveat { color: var(--muted); font-weight: 400; }
+.fs-legend { margin-top: 10px; padding-bottom: 0; border-bottom: 0; }
 @container (min-width: 440px) and (max-width: 699.98px) {
   .fs-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fs-total { grid-column: 1 / -1; padding-top: 4px; }
