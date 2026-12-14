@@ -117,8 +117,6 @@ export const GRADED: { id: Graded; label: string; value: (a: GradeArea) => numbe
   { id: 'violentRate', label: 'Violent incidents (fewer is higher)', value: (a) => (a.violentRate == null ? null : -a.violentRate) },
   { id: 'propertyRate', label: 'Property incidents (fewer is higher)', value: (a) => (a.propertyRate == null ? null : -a.propertyRate) },
 ]
-/** The core measures an Areas standing lists as missing when the area has no figure for them. */
-const CORE_IDS: Graded[] = ['change5y', 'sales12', 'yield']
 /** Floor for a filled (solid) violent grade, in incidents a year; below it the grade is drawn hollow (rough). */
 export const VIOLENT_MIN = 50
 /** An incident grade is solid where the area's own count OR its expected count reaches the floor: max(own, expected)
@@ -145,7 +143,7 @@ const BAND_CAP: Record<string, string> = { A: 'Top 20%', B: 'Top 40%', C: 'Middl
 /** Shown in a grade's place where the figure is too thin to grade (a change below GROWTH_SURE): the figure is shown,
  *  its grade is not. */
 export const NA = 'N/A'
-export interface Standing { pctl: Partial<Record<Graded, number>>; missing: Graded[] }
+export interface Standing { pctl: Partial<Record<Graded, number>> }
 
 /** A 5-year (or 1-year) change's percentile pulled toward the city middle by how much of it is likely real (engine
  *  change5yWeight / change1yWeight, w = real spread² ÷ (real spread² + the area's noise²)): 50 + w × (p − 50). A thin
@@ -219,17 +217,15 @@ export const hollowTip = (a: GradeArea & { change1ySales?: number | null; change
  *  than chance in that change: every weight is near 0 and every grade N/A. */
 export const SPREAD_FLOOR_SD = 0.0101
 
-/** Each area's percentile on every graded measure within the city (the grade squares), and which core measures it has
- *  no figure for. The 5-year and 1-year changes' percentiles are shrunk toward 50 by their weights (shrunkGrowth). */
+/** Each area's percentile on every graded measure within the city (the grade squares). The 5-year and 1-year changes' percentiles are shrunk toward 50 by their weights (shrunkGrowth). */
 export function areaStandings(areas: GradeArea[]): Map<string, Standing> {
   const out = new Map<string, Standing>()
   const byKey = new Map(areas.map((a) => [a.key, a]))
-  for (const a of areas) out.set(a.key, { pctl: {}, missing: [] })
+  for (const a of areas) out.set(a.key, { pctl: {} })
   for (const g of GRADED) percentiles(areas, (a) => a.key, g.value).forEach((p, k) => {
     out.get(k)!.pctl[g.id] = g.id === 'change5y' ? shrunkGrowth(p, byKey.get(k)!.change5yWeight)
       : g.id === 'change1y' ? shrunkGrowth(p, byKey.get(k)!.change1yWeight) : p
   })
-  out.forEach((s) => { s.missing = CORE_IDS.filter((id) => s.pctl[id] == null) })
   return out
 }
 

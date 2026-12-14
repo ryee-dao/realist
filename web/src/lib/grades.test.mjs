@@ -178,23 +178,18 @@ assert.equal(gradeOf(80), 'A'); assert.equal(gradeOf(39.9), 'D'); assert.equal(g
   assert.equal(yieldNotes({ yield: 5, under50kShare: 0, apartmentShare: 51 }).length, 1)
 }
 
-// 10. the Areas page's per-measure percentiles; `missing` lists the core measures (5-yr change, homes sold, yield)
-// with no figure
+// 10. the Areas page's per-measure percentiles; a measure with no figure gets none
 {
   const mk = (key, v, extra = {}) => ({ key, change5y: v, sales12: v, yield: v, violentRate: -v, ...extra })
   const areas = Array.from({ length: 20 }, (_, i) => mk(`a${i}`, i + 1, { medianYoY: (i * 37) % 11 - 5 }))
   areas.push({ key: 'thin', change5y: null, sales12: 3, yield: null, violentRate: 1 })
   const st = areaStandings(areas)
   assert.ok(st.get('a19').pctl.violentRate != null)        // violent incidents get their own grade
-  assert.deepEqual(st.get('thin').missing, ['change5y', 'yield'])
   const gap = areaStandings([...areas, { key: 'nogrowth', change5y: null, sales12: 99, yield: 99, violentRate: 1 }])
-  assert.deepEqual(gap.get('nogrowth').missing, ['change5y'])
   assert.equal(gap.get('nogrowth').pctl.change5y, undefined)
-  assert.deepEqual(gap.get('a19').missing, [])
 }
 
-// 10b. a noisy 5-yr change is pulled toward the middle by its weight (engine change5yWeight), not dropped; it does not
-// count as missing
+// 10b. a noisy 5-yr change is pulled toward the middle by its weight (engine change5yWeight), not dropped
 {
   assert.equal(shrunkGrowth(90, 0.5), 70)
   assert.equal(shrunkGrowth(10, 0.25), 40)
@@ -207,7 +202,6 @@ assert.equal(gradeOf(80), 'A'); assert.equal(gradeOf(39.9), 'D'); assert.equal(g
   const raw = 2.5                                           // the lowest of 20: percentile (1 − 0.5) / 20
   assert.equal(st.get('thinlow').pctl.change5y, Math.round((50 + 0.1 * (raw - 50)) * 10) / 10)
   assert.equal(st.get('surelow').pctl.change5y, 7.5)
-  assert.deepEqual(st.get('thinlow').missing, [])
   assert.equal(growthSure({ change5y: 3, change5yWeight: GROWTH_SURE }), true)
   assert.equal(growthSure({ change5y: 3, change5yWeight: 0.69 }), false)
   assert.equal(growthSure({ change5y: null, change5yWeight: 1 }), false)
