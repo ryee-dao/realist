@@ -52,13 +52,10 @@
 .sb-val .na-val { font-size: 16px; }
 .sb-note { margin-top: 2px; font: 400 13.5px/1.25 var(--font-head); color: var(--muted); }
 
-/* five segments, filled to the area's fifth in --sb-fill; hatched where rough; a tick at the city's middle */
-.sb-track { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; height: 16px; }
-.sb-track > i { background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); }
-.sb-track > i.on { background: var(--sb-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-fill) 60%, var(--ink)); }
-/* dark: the darkest blues sit close to a filled track, so the empty segments are outlined instead */
-:root[data-theme="dark"] .sb-track > i:not(.on) { background: none; box-shadow: inset 0 0 0 1px var(--sheet-edge); }
-.sb-track.rough > i.on { background: repeating-linear-gradient(135deg, var(--sb-fill) 0 4px, var(--surface) 4px 8px); }
+/* filled from the left to the area's position in --sb-fill; hatched where rough; a tick at the city's middle */
+.sb-track { position: relative; display: block; height: 16px; background: color-mix(in srgb, var(--sheet-edge) 55%, var(--surface)); }
+.sb-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--sb-fill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sb-fill) 60%, var(--ink)); }
+.sb-track.rough > .sb-fill { background: repeating-linear-gradient(135deg, var(--sb-fill) 0 4px, var(--surface) 4px 8px); }
 .sb-mid { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
 .sb-track::before { content: ""; position: absolute; inset: -6px 0; }   /* easier to land on than a 16px strip */
 .sb-ends { display: flex; justify-content: space-between; margin-top: 5px; font: 400 13px/1.2 var(--font-head); color: var(--muted); }

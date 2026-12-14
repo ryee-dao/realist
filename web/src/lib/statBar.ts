@@ -11,8 +11,9 @@ export function barStep(pctl: number | null): Step | null {
   return pctl >= 80 ? 5 : pctl >= 60 ? 4 : pctl >= 40 ? 3 : pctl >= 20 ? 2 : 1
 }
 
-/** A bar's fill: neutral blue by step where no direction is better; otherwise green (the better end) to red. */
+/** A bar's fill: one neutral blue where no direction is better (the fill length shows the position); otherwise green
+ *  (the better end) to red by step. */
 export function barColour(step: Step, better: Direction): string {
-  if (better == null) return `var(--price-${step})`
+  if (better == null) return 'var(--price-3)'
   return `var(--inc-${better === 'up' ? 6 - step : step})`
 }

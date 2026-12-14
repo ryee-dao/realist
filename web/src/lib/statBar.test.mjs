@@ -11,9 +11,9 @@ assert.equal(barStep(50), 3)
 assert.equal(barStep(79.9), 4)
 assert.equal(barStep(85), 5)
 
-// colour: neutral blue where no direction is better, green to red where one is
-assert.equal(barColour(5, null), 'var(--price-5)')
-assert.equal(barColour(1, null), 'var(--price-1)')
+// colour: one neutral blue where no direction is better (position shows in the fill length), green to red where one is
+assert.equal(barColour(5, null), 'var(--price-3)')
+assert.equal(barColour(1, null), 'var(--price-3)')
 assert.equal(barColour(5, 'up'), 'var(--inc-1)')     // high and higher is better: green
 assert.equal(barColour(1, 'up'), 'var(--inc-5)')
 assert.equal(barColour(5, 'down'), 'var(--inc-5)')   // high and lower is better: red
