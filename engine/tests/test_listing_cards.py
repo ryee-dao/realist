@@ -1279,6 +1279,19 @@ class NonHomeTests(unittest.TestCase):
         self.assertEqual(doc["summary"]["cards"], len(self.IN))
         self.assertEqual(set(doc["_details"]), {c["detail"] for c in doc["cards"]})
 
+    def test_tags_past_the_snapshot(self):
+        """A home known only from its stored tags (no longer in listings.json): a non-home stays out, a home keeps its card."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": []})
+            write(root, "philadelphia/listing-tags.json", {"listings": [
+                {"url": f"https://x/{k}", "urls": [f"https://x/{k}"], "inSnapshot": False, "type": k,
+                 "address": f"{i + 1} Main Street, Philadelphia, PA 19125", "date": "2026-11-20", "price": 40000,
+                 "source": "Weichert", "signals": {}} for i, k in enumerate(("Lots and Land", "Townhouse"))]})
+            doc = lc.build(root, "philadelphia", now=NOW)
+        self.assertEqual([c["url"] for c in doc["cards"]], ["https://x/Townhouse"])
+        self.assertEqual(doc["cards"][0]["facts"]["type"], "Townhouse")
+
 
 class HeadlineTests(unittest.TestCase):
     """The written headline (listing_summary's headline pass): on the card only while SHOW_HEADLINE is on, under the

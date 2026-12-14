@@ -4013,6 +4013,11 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 "inSnapshot": True, "signals": home_signals(home),
                 "description": desc.get(home["url"], {"words": 0}), "compare": areas.compare(home, city)}
         record = stored_record(cache, home, by_key)
+        if record is not None and home.get("type") and record.get("type") != home["type"] and not dry_run:
+            # the publisher's type, kept so the record still says it past the snapshot (listing_cards.NON_HOME_TYPES);
+            # a record stored before records kept one learns it here, while its home is still listed
+            record["type"] = home["type"]
+            changed = True
         subject = photo_subject(home, closed, record)
         # Stored tags are shown even when they were made from another reading of the home (another publisher's
         # gallery, or a home known here only from the listing seed); the tagging queue above re-tags a home whose
@@ -4029,7 +4034,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
         # past the 7-day snapshot but inside the 30-day retention window: kept from the analysis store
         if url not in listed and address_key(record) not in listed and core_key(record) not in listed and not dry_run:
             row = {k_: record.get(k_) for k_ in ("url", "address", "date", "price", "source")}
-            listings.append({**row, "urls": [url], "photoCount": None, "hasDescription": None, "inSnapshot": False,
+            listings.append({**row, **({"type": record["type"]} if record.get("type") else {}), "urls": [url], "photoCount": None, "hasDescription": None, "inSnapshot": False,
                              "signals": signal_names(record.get("signals")), "description": {},
                              "compare": areas.compare(row, city),
                              "photo": _compact_photo(record, city, site_crops, record.get("facts") or {},

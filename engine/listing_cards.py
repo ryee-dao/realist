@@ -1901,8 +1901,9 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
     for t in tags_doc.get("listings") or []:
         if t.get("inSnapshot") is False and not set([t.get("url")] + list(t.get("urls") or [])) & seen:
             rows.append({"url": t["url"], "address": t.get("address"), "date": t.get("date"), "price": t.get("price"),
-                         "source": t.get("source"), "inSnapshot": False})
-    # not homes (NON_HOME_TYPES): left out here, after `seen` is taken, so their stored tags cannot bring them back
+                         "source": t.get("source"), "inSnapshot": False, **({"type": t["type"]} if t.get("type") else {})})
+    # not homes (NON_HOME_TYPES): left out here, after `seen` is taken and the stored-tag rows (which carry the type
+    # listing_analysis keeps on its records) have joined, so their stored tags cannot bring them back
     rows = [r for r in rows if not non_home(r)]
     if parcels is not None and (parcels.cfg or {}).get("by_address"):
         asked = []    # no recorded sale to price from (condos only with the condo data), or no pin from the

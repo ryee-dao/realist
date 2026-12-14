@@ -472,6 +472,26 @@ class CropAndRetentionTests(unittest.TestCase):
         return la.analyse_city(root, "philadelphia", backend=LocatingBackend(outputs), loader=lambda u: (JPEG, "jpg"),
                                cropper=la.pillow_cropper(FakeImage), now=now, log=lambda *_: None, **kw)
 
+    def test_record_keeps_publisher_type_past_the_snapshot(self):
+        """The stored record learns the publisher's type while the home is listed (also a record stored before records
+        carried one), and the kept tag past the snapshot still says it, so listing_cards can leave a non-home out."""
+        rows = [dict(r, type="Lots and Land") if r["url"] == "https://a.test/1" else r for r in CityRunTests().rows()]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, cache = Path(tmp), Path(tmp, "store")
+            self.run_city(root, rows[:1], [ok(good_tags(1))], self.now, cache_dir=cache)
+            store = json.loads(Path(cache, "philadelphia.json").read_text())
+            self.assertEqual(store["results"]["https://a.test/1"]["type"], "Lots and Land")
+            store["results"]["https://a.test/1"].pop("type")          # a record stored before records kept the type
+            Path(cache, "philadelphia.json").write_text(json.dumps(store))
+            self.run_city(root, rows[:1], [], self.now, cache_dir=cache, limit=0)
+            store = json.loads(Path(cache, "philadelphia.json").read_text())
+            self.assertEqual(store["results"]["https://a.test/1"]["type"], "Lots and Land")
+            later = datetime(2026, 12, 13, tzinfo=timezone.utc)
+            doc, _ = self.run_city(root, rows[2:], [], later, cache_dir=cache, limit=0)
+            kept = {r["url"]: r for r in doc["listings"]}["https://a.test/1"]
+            self.assertFalse(kept["inSnapshot"])
+            self.assertEqual(kept["type"], "Lots and Land")
+
     def test_thirty_day_retention_and_takedown(self):
         rows = CityRunTests().rows()
         with tempfile.TemporaryDirectory() as tmp:
