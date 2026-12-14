@@ -891,6 +891,25 @@ SUMMARY_PROBLEMS = {
 }
 
 
+def _text_filters(s, names):
+    """(reason, the words) for the first filter a card text fails, else (None, []): a place name of ``names`` (the
+    street, neighbourhood or city), an opinion, area-judgement, people or advice word, talk of what the listing does
+    not say, contact details or a call to action. Shared by the card summary and the headline."""
+    low = s.lower()
+    bad = [n for n in names if re.search(r"\b" + re.escape(n.lower()) + r"\b", low)]
+    if bad:
+        return "repeats the address", bad
+    bad = [m.group(0) for rx in (_OPINION, _ADVICE, _SELLER) for m in rx.finditer(s)]
+    if bad:
+        return "opinion, advice or people", bad
+    bad = [m.group(0) for m in _ABSENT.finditer(s)]
+    if bad:
+        return "about what is missing", bad
+    if _CONTACT.search(s) or not _publishable(s, sensitive=False):
+        return "contact or call to action", []
+    return None, []
+
+
 def check_summary_detail(summary, text, home, facts):
     """(summary, None, []) when the model's card summary passes every check, else (None, reason, the words that
     failed it). The summary may only restate kept facts and the row's own fields: every number in the description or
@@ -916,18 +935,9 @@ def check_summary_detail(summary, text, home, facts):
         run = next(" ".join(fw[i:i + COPY_RUN]) for i in range(len(fw) - COPY_RUN + 1)
                    if " " + " ".join(fw[i:i + COPY_RUN]) + " " in hay)
         return None, "copied words", [run]
-    low = s.lower()
-    bad = [n for n in places_of(home) if re.search(r"\b" + re.escape(n.lower()) + r"\b", low)]
-    if bad:
-        return None, "repeats the address", bad
-    bad = [m.group(0) for rx in (_OPINION, _ADVICE, _SELLER) for m in rx.finditer(s)]
-    if bad:
-        return None, "opinion, advice or people", bad
-    bad = [m.group(0) for m in _ABSENT.finditer(s)]
-    if bad:
-        return None, "about what is missing", bad
-    if _CONTACT.search(s) or not _publishable(s, sensitive=False):
-        return None, "contact or call to action", []
+    why, bad = _text_filters(s, places_of(home))
+    if why:
+        return None, why, bad
     fact_text = " ".join(f["text"] for f in facts or [])
     fact_low = _norm(fact_text)
     bad = []
@@ -1103,29 +1113,41 @@ def rewrite_message(group, labels, problems=None):
     return json.dumps({"listings": rows}, ensure_ascii=False, separators=(",", ":"))
 
 
-def rewrite(group, asker, log=print):
-    """Sentence summaries for listings whose own summary failed, from their checked facts only. ``group`` is
-    [(home, text, facts)]; the text is used for the checks, never sent. One batched call, then one re-ask with the
-    reason for those that failed. Returns {index: {"summary": text or None, "why": reason or None, "raw": [answers]}}
-    (raw answers for review only, never stored). A listing that fails both gets no summary: never a stiff list."""
-    out = {i: {"summary": None, "why": "unanswered", "raw": []} for i in range(len(group))}
+def _two_tries(group, asker, field, sent, check, problem, **kind):
+    """The second pass's and the headline pass's asking: one batched call for ``group``, then one re-ask with the
+    reason (``problem``) for those whose answer failed ``check``. ``sent`` is what the asker gets for a group item,
+    ``kind`` the asker's flag. Returns {index: {field: text or None, "why": reason or None, "raw": [answers]}}. A
+    listing whose re-ask was never answered (the call budget ran out, or the call failed) is "unanswered", so it is
+    tried again next run rather than marked as tried."""
+    out = {i: {field: None, "why": "unanswered", "raw": []} for i in range(len(group))}
     todo, problems = list(range(len(group))), {}
-    for _ in range(2):
-        got = asker.ask([(group[i][0], group[i][2]) for i in todo], problems={j: problems.get(i) for j, i in enumerate(todo)},
-                        rewrite=True)
+    for attempt in range(2):
+        got = asker.ask([sent(group[i]) for i in todo], problems={j: problems.get(i) for j, i in enumerate(todo)}, **kind)
         for j, i in enumerate(todo):
             if j not in got:
+                if attempt:
+                    out[i][field], out[i]["why"] = None, "unanswered"
                 continue
-            raw = got[j]["summary"]
+            raw = got[j][field]
             out[i]["raw"].append(raw)
-            s, why, words = check_rewrite_detail(raw, group[i][2], group[i][0], group[i][1])
-            out[i]["summary"], out[i]["why"] = s, why
-            if not s:
-                problems[i] = rewrite_problem(why, words)
-        todo = [i for i in todo if not out[i]["summary"] and out[i]["why"] not in ("empty", "unanswered")]
+            value, why, words = check(raw, group[i])
+            out[i][field], out[i]["why"] = value, why
+            if not value:
+                problems[i] = problem(why, words)
+        todo = [i for i in todo if not out[i][field] and out[i]["why"] not in ("empty", "unanswered")]
         if not todo:
             break
     return out
+
+
+def rewrite(group, asker, log=print):
+    """Sentence summaries for listings whose own summary failed, from their checked facts only. ``group`` is
+    [(home, text, facts)]; the text is used for the checks, never sent. One batched call, then one re-ask with the
+    reason for those that failed (``_two_tries``). Returns {index: {"summary": text or None, "why": reason or None,
+    "raw": [answers]}} (raw answers for review only, never stored). A listing that fails both gets no summary: never a
+    stiff list."""
+    return _two_tries(group, asker, "summary", lambda g: (g[0], g[2]),
+                      lambda raw, g: check_rewrite_detail(raw, g[2], g[0], g[1]), rewrite_problem, rewrite=True)
 
 
 # The headline pass: a small call that sees only the home word and the checked facts (never the description) and
@@ -1136,12 +1158,29 @@ HEADLINE_VERSION = "fact-headline-v1"
 HEADLINE_WORDS, HEADLINE_CHARS = 6, 48
 HEADLINE_MAX = 100               # listings a run, all places together (about 5 calls; the job runs about hourly)
 HEADLINE_DAYS = 30               # listing_cards.DESCRIPTION_DAYS: an older listing's headline could never be shown
-# The must-not-miss terms that mark a problem or a restrictive sale term: a headline for a home the safety net found
-# one of these in must carry at least one of them, so a problem home never reads clean. Neutral terms (renovation,
-# corner, zoning, meters, rents, historic ...) are left out.
-HEADLINE_MUST = ("as_is", "cash_only", "financing_limited", "no_repairs_or_inspections", "estate_sale", "distressed_sale",
-                 "disclosed_damage", "tenant_occupied", "fire_water", "structural", "gut_shell", "lien", "violation",
-                 "condemned", "no_access", "unpermitted", "court", "repairs_needed", "unrenovated")
+# The scheduled job writes no headline until its output has been stress-tested: off, a run only counts what it would
+# ask (``--dry-run``); ``--headlines`` turns the pass on for one run by hand.
+HEADLINE_PASS = False
+# The terms that mark a problem or a restrictive sale term (MUST_TERMS by name, plus occupancy by tenants, squatters
+# or a lease, which the safety net's "occupied" leaves ambiguous: owner-occupied stays neutral). A home whose facts
+# or safety net hold one gets a headline that says one, so a problem home never reads clean. Neutral terms
+# (renovation, corner, zoning, meters, rents, historic ...) are left out.
+HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
+    "as_is", "cash_only", "financing_limited", "no_repairs_or_inspections", "estate_sale", "distressed_sale",
+    "disclosed_damage", "tenant_occupied", "fire_water", "structural", "gut_shell", "lien", "violation", "condemned",
+    "no_access", "unpermitted", "court", "repairs_needed", "unrenovated")},
+    "occupancy": re.compile(r"\btenan(?:t|ts|cy|cies)\b|\bsquatters?\b|\bleas(?:e|es|ed|ing)\b|\bcurrently (?:rented|occupied)\b|"
+                            r"\bmonth[- ]to[- ]month\b|\boccupied by (?!(?:the )?(?:owners?|sellers?)\b)|"
+                            r"(?<!owner )(?<!owner-)(?<!seller )(?<!seller-)\boccupied\b(?! by (?:the )?(?:owners?|sellers?)\b)",
+                            re.I)}
+HEADLINE_MUST = tuple(HEADLINE_TERMS)
+# A mild term never stands in for a severe one: "dated kitchen" does not tell a buyer about fire damage.
+HEADLINE_MILD = frozenset({"unrenovated"})
+# What a headline must say for a term: the fact patterns, except that a bare "no repairs" reads as a clean home.
+_HEADLINE_SAYS = {**HEADLINE_TERMS, "no_repairs_or_inspections": re.compile(
+    r"\bseller will (?:not|make no) (?:make )?(?:any )?repairs?\b|\binspections? (?:are |is )?for informational purposes\b|"
+    r"\bno (?:seller )?(?:inspections|certifications)\b", re.I)}
+_MISSED_SKIP = frozenset(HEADLINE_MUST) | {"occupied"}   # a safety-net miss of one of these: no headline at all
 HEADLINE_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["listings"],
     "properties": {"listings": {"type": "array", "items": {
@@ -1149,40 +1188,111 @@ HEADLINE_SCHEMA = {
         "properties": {"id": {"type": "string"}, "headline": {"type": "string"}}}}}}
 HEADLINE_INSTRUCTIONS = """You write a short headline for each home for sale on a public housing-research site, naming what kind of deal the home is, from its already-checked facts only. Return only the JSON object the response schema requires.
 
-The message is JSON: {"listings": [{"id", "home", "facts", "must"?, "problem"?}]}. "home" is what the home is, in plain words (house, row house, condo, co-op, multi-unit building, home). "facts" are the listing's checked facts, most important first. "must", when present, lists facts that state a problem or a sale term: the headline must say at least one of them in its own words. "problem", when present, says why your earlier headline for this listing was rejected and which words to avoid: write a new one that avoids them. Each listing is separate: use only its own "home" and "facts".
+The message is JSON: {"listings": [{"id", "home", "facts", "must"?, "problem"?}]}. "home" is what the home is, in plain words (house, row house, condo, co-op, multi-unit building, home). "facts" are the listing's checked facts, most important first. "must", when present, lists facts that state a problem or a sale term: the headline must say the most serious of them in that fact's own words. "problem", when present, says why your earlier headline for this listing was rejected and which words to avoid: write a new one that avoids them. Each listing is separate: use only its own "home" and "facts".
 
 For every listing return {"id": its id copied exactly, "headline": "..."}.
 
-Write one phrase of at most 6 words naming what kind of deal the home is: a problem or a sale term first (damage, needs work, as-is, cash only, estate, auction, short sale, tenants, no access), then what was redone, then units, parking and other features. Sentence case, no full stop. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
+Write one phrase of at most 6 words naming what kind of deal the home is: a problem or a sale term first (damage, needs work, as-is, cash only, estate, auction, short sale, tenants, no access), then what was redone, then units, parking and other features. Sentence case, no punctuation at the end. Examples: "Three units, sold as-is", "Sold as-is, needs work", "Renovated row house, garage parking".
 
 Rules:
-- Use the facts' own words. Add only the home word and small joining words (a, the, with, and, also, of, in, on, for, to, by, as, sold). Add no other word: no adjective, adverb, synonym, reason or time word of your own.
-- Every number exactly as a fact gives it, and no other number.
-- Never drop or add a limit (up to, about, partly, only, all, new), never strengthen or soften a fact, never turn a stated fact into a possibility.
+- Copy each fact's words together and in their order, shortened only by leaving words off its start or end. Join two facts with a comma, "and" or "with". Never move a word or a number from one fact to another, and never mix two facts' words into one phrase.
+- You may add the home word. Add no other word: no adjective, adverb, synonym, reason or time word of your own.
+- Never drop a "not", "no" or "never" a fact has, never drop or add a limit (up to, about, partly, only, all, new), and never strengthen or soften a fact.
 - Neutral: no verdict, advice, opinion or selling words, nothing about the area or about people, never a street, neighbourhood or city name.
-- If no headline can be written from the facts without adding words, return the headline \"\"."""
+- If no headline can be written from the facts this way, return the headline \"\"."""
 
 HEADLINE_PROBLEMS = {
-    "a sentence": "It was a sentence. Write one short phrase with no full stop.",
+    "a sentence": "It was a sentence or ended in punctuation. Write one short phrase with nothing at the end.",
     "too long": "Too long: at most 6 words and 48 characters.",
     "claim not in facts": "It made a claim (as-is, tenant, vacant, legal, permit, estate and the like) no fact makes. "
                           "Leave it out.",
-    "must-not-miss term absent": "It left out the problem or sale term. Say at least one of the \"must\" facts in its own words.",
+    "added words": "It used words that are not together in one fact, or moved words or numbers from one fact to another. "
+                   "Copy each fact's own words together and in order.",
+    "a fact negated": "It dropped a fact's \"not\", \"no\" or \"never\", which turns the fact around. Keep the fact whole.",
+    "reads as clean": "\"No repairs\" on its own reads as a home that needs none. Say \"seller will make no repairs\" or "
+                      "leave it out.",
+    "must-not-miss term absent": "It left out the problem or sale term. Say the most serious of the \"must\" facts in "
+                                 "its own words.",
 }
+
+_HEADLINE_ARTICLES = {"a", "an", "the"}
+_HEADLINE_JOINS = {"and", "with", "also", "plus"}     # join two facts' phrases; never inside a phrase
+_NEGATIONS = {"not", "no", "never", "non", "without", "isn't", "aren't", "wasn't", "weren't", "doesn't", "don't"}
+
+
+def _headline_tokens(text):
+    return [t for t in _norm(text).split() if t not in _HEADLINE_ARTICLES]
+
+
+def _headline_runs(s, home):
+    """The headline's phrases: split on commas and joining words, and around the home word and the home type's own
+    words (which a headline may add)."""
+    home_words = set(_norm(home_word(home)).split()) | set(_norm(str((home or {}).get("type") or "")).split())
+    runs = []
+    for part in re.split(r"[,;:]", s):
+        cur = []
+        for t in _headline_tokens(part):
+            if t in _HEADLINE_JOINS or t in home_words:
+                if cur:
+                    runs.append(cur)
+                cur = []
+            else:
+                cur.append(t)
+        if cur:
+            runs.append(cur)
+    return runs
+
+
+def _unsupported_runs(s, used, home):
+    """(phrases no single fact holds, phrases every fact holding them negates): each phrase of the headline must sit,
+    word for word (by root) and in order, inside one fact, so a word or number never moves from one fact to another;
+    a phrase of numbers alone is never enough; a phrase the fact gives right after "not", "no" or "never" is the fact
+    turned around."""
+    facts = [_headline_tokens(f["text"]) for f in used]
+    added, negated = [], []
+    for run in _headline_runs(s, home):
+        roots, phrase = [_root(t) for t in run], " ".join(run)
+        if all(t.isdigit() or t in _NUMBER_WORDS or t in _TENS for t in run):
+            added.append(phrase)
+            continue
+        found = []
+        for toks in facts:
+            froots = [_root(t) for t in toks]
+            found += [toks[max(0, k - 2):k] for k in range(len(toks) - len(run) + 1) if froots[k:k + len(run)] == roots]
+        if not found:
+            added.append(phrase)
+        elif all(set(before) & _NEGATIONS for before in found):
+            negated.append(phrase)
+    return added, negated
+
+
+def headline_must(facts, covered=()):
+    """The HEADLINE_MUST terms of a listing: those the safety net found covered, or that a fact states."""
+    text = " ".join(str(f.get("text") or "") for f in facts or [] if isinstance(f, dict))
+    return tuple(n for n in HEADLINE_MUST if n in set(covered or ()) or HEADLINE_TERMS[n].search(text)
+                 or HEADLINE_TERMS[n].search(_norm(text)))
+
+
+def _required(must):
+    """The terms a headline must say one of: the severe ones when there are any, else the mild ones."""
+    severe = tuple(n for n in must if n not in HEADLINE_MILD)
+    return severe or tuple(must)
 
 
 def check_headline_detail(headline, facts, home, must=()):
-    """(headline, None, []) when a written headline passes, else (None, reason, the words that failed it): one phrase (no
-    full stop), at most HEADLINE_WORDS words and HEADLINE_CHARS characters, every number in ``facts`` (as digits or
-    words), every claim word in them, no street, area or city name and none of the card summary's opinion,
-    area-judgement, people, advice, contact or jargon words, every other word one of the facts' words (by root), the
-    home word (or the home's own type) or JOIN_WORDS, and when ``must`` names MUST_TERMS, at least one of them said."""
+    """(headline, None, []) when a written headline passes, else (None, reason, the words that failed it). One phrase
+    (no full stop or punctuation at the end), at most HEADLINE_WORDS words and HEADLINE_CHARS characters, every number
+    and claim word in ``facts``, none of the card summary's filters (``_text_filters``: places, opinion, people,
+    advice, contact) and no jargon. Each phrase between commas and joining words sits word for word inside one fact
+    (or is the home word or the home's own type), never turned around by a "not", "no" or "never" the fact has
+    (``_unsupported_runs``). No bare "no repairs". When ``must`` names terms, it says one of the most serious
+    (``_required``)."""
     used = rewrite_facts(facts, home)
     s = re.sub(r"\s+", " ", str(headline or "")).strip()
     if not s or not used:
         return None, "empty", []
     s = s[0].upper() + s[1:]
-    if re.search(r"[.!?;](?:\s|$)", s):
+    if re.search(r"[.!?;…](?:\s|$)|…|[,:;\-–—]$", s):
         return None, "a sentence", []
     if len(s) > HEADLINE_CHARS or len(s.split()) > HEADLINE_WORDS:
         return None, "too long", []
@@ -1194,27 +1304,21 @@ def check_headline_detail(headline, facts, home, must=()):
     bad = sorted(_claims_missing(s, fact_text + " " + str((home or {}).get("type") or "")))
     if bad:
         return None, "claim not in facts", bad
-    names = places_of(home) + list(CITY_NAMES.get((home or {}).get("_city") or "", ()))
-    bad = [n for n in names if re.search(r"\b" + re.escape(n.lower()) + r"\b", s.lower())]
-    if bad:
-        return None, "repeats the address", bad
-    bad = [m.group(0) for rx in (_OPINION, _ADVICE, _SELLER) for m in rx.finditer(s)]
-    if bad:
-        return None, "opinion, advice or people", bad
-    bad = [m.group(0) for m in _ABSENT.finditer(s)]
-    if bad:
-        return None, "about what is missing", bad
-    if _CONTACT.search(s) or not _publishable(s, sensitive=False):
-        return None, "contact or call to action", []
+    why, bad = _text_filters(s, places_of(home) + list(CITY_NAMES.get((home or {}).get("_city") or "", ())))
+    if why:
+        return None, why, bad
     bad = jargon(s)
     if bad:
         return None, "jargon", bad
-    words = set(_words(fact_text)) | set(_words(home_word(home))) | set(_words((home or {}).get("type")))
-    roots = {_root(w) for w in words}
-    bad = [w for w in _words(s) if not w.isdigit() and w not in words and _root(w) not in roots and w not in JOIN_WORDS]
-    if bad:
-        return None, "added words", sorted(set(bad))
-    if must and not any(MUST_TERMS[n].search(s) or MUST_TERMS[n].search(_norm(s)) for n in must if n in MUST_TERMS):
+    added, negated = _unsupported_runs(s, used, home)
+    if added:
+        return None, "added words", added
+    if negated:
+        return None, "a fact negated", negated
+    if re.search(r"(?<!make )\bno repairs?\b", _norm(s)):
+        return None, "reads as clean", ["no repairs"]
+    required = _required(must)
+    if required and not any(_HEADLINE_SAYS[n].search(s) or _HEADLINE_SAYS[n].search(_norm(s)) for n in required):
         return None, "must-not-miss term absent", []
     return s, None, []
 
@@ -1230,7 +1334,14 @@ def headline_problem(why, words):
 def _must_facts(facts, home, must):
     """The facts sent that state one of the ``must`` terms (the words the headline must say)."""
     return [f["text"] for f in rewrite_facts(facts, home) if any(
-        MUST_TERMS[n].search(f["text"]) or MUST_TERMS[n].search(_norm(f["text"])) for n in must if n in MUST_TERMS)]
+        HEADLINE_TERMS[n].search(f["text"]) or HEADLINE_TERMS[n].search(_norm(f["text"])) for n in must)]
+
+
+def _sayable(facts, home, must):
+    """True when every ``must`` term is stated by a fact the call is sent (not past the REWRITE_FACTS cap, not left
+    out for naming a place): otherwise no headline could pass, and the listing is not asked."""
+    sent = [f["text"] for f in rewrite_facts(facts, home)]
+    return all(any(HEADLINE_TERMS[n].search(t) or HEADLINE_TERMS[n].search(_norm(t)) for t in sent) for n in must)
 
 
 def headline_message(group, labels, problems=None):
@@ -1250,27 +1361,11 @@ def headline_message(group, labels, problems=None):
 
 def headline(group, asker, log=print):
     """Headlines for ``group`` ([(home, facts, must)]) from their checked facts only. One batched call, then one re-ask
-    with the reason for those that failed; a listing that fails both gets none (the plain headline shows). Returns
-    {index: {"headline": text or None, "why": reason or None, "raw": [answers]}} (raw answers for review only, never
-    stored)."""
-    out = {i: {"headline": None, "why": "unanswered", "raw": []} for i in range(len(group))}
-    todo, problems = list(range(len(group))), {}
-    for _ in range(2):
-        got = asker.ask([group[i] for i in todo], problems={j: problems.get(i) for j, i in enumerate(todo)},
-                        headline=True)
-        for j, i in enumerate(todo):
-            if j not in got:
-                continue
-            raw = got[j]["headline"]
-            out[i]["raw"].append(raw)
-            h, why, words = check_headline_detail(raw, group[i][1], group[i][0], group[i][2])
-            out[i]["headline"], out[i]["why"] = h, why
-            if not h:
-                problems[i] = headline_problem(why, words)
-        todo = [i for i in todo if not out[i]["headline"] and out[i]["why"] not in ("empty", "unanswered")]
-        if not todo:
-            break
-    return out
+    with the reason for those that failed (``_two_tries``); a listing that fails both gets none (the plain headline
+    shows). Returns {index: {"headline": text or None, "why": reason or None, "raw": [answers]}} (raw answers for
+    review only, never stored)."""
+    return _two_tries(group, asker, "headline", lambda g: g,
+                      lambda raw, g: check_headline_detail(raw, g[1], g[0], g[2]), headline_problem, headline=True)
 
 
 def check_facts(items, text, home=None):
@@ -1387,6 +1482,9 @@ class Asker:
         if self.shared is not None:
             self.shared["left"] -= 1
         started = time.monotonic()
+        # the ledger tells headline calls' cost apart; the AI health record keeps them under "summary", the only
+        # summary component the repair job knows (engine/ai_health.py COMPONENTS), read by the same ai_answers code
+        task = "headline" if headline else "summary"
         try:
             out = (self.backend.headline(headline_message(group, labels, problems)) if headline
                    else self.backend.rewrite(rewrite_message(group, labels, problems)) if rewrite
@@ -1394,7 +1492,7 @@ class Asker:
         except UsageLimit as exc:
             ai_health.note("summary", None, ("ai", "usage_limit"))
             if self.ledger:
-                ledger_append(self.ledger, {"at": self.now.isoformat(), "backend": "claude", "task": "summary",
+                ledger_append(self.ledger, {"at": self.now.isoformat(), "backend": "claude", "task": task,
                                             "calls": 1, "limitHit": True, "resetsAt": exc.resets_at,
                                             "message": str(exc)[:200]}, self.now)
             raise
@@ -1409,7 +1507,7 @@ class Asker:
         self.usd += out.get("total_cost_usd") or 0
         self.seconds.append(seconds)
         if self.ledger:
-            ledger_append(self.ledger, {"at": self.now.isoformat(), "backend": "claude", "task": "summary", "calls": 1,
+            ledger_append(self.ledger, {"at": self.now.isoformat(), "backend": "claude", "task": task, "calls": 1,
                                         "input": u.get("input_tokens", 0) + u.get("cache_read_input_tokens", 0)
                                         + u.get("cache_creation_input_tokens", 0), "output": u.get("output_tokens", 0),
                                         "usd": out.get("total_cost_usd") or 0,
@@ -1725,7 +1823,9 @@ def headline_pending(homes, results, today=None):
     """[(home, facts, must)] for the headline pass: a current record (same description and PROMPT_VERSION) with facts
     that HEADLINE_VERSION has not tried yet, newest list date first; with ``today``, only listings within HEADLINE_DAYS
     of their list date (an older one's headline is never shown). ``must`` is the HEADLINE_MUST terms the safety net
-    found covered, or that a fact states."""
+    found covered, or that a fact states (``headline_must``). Left out, so no headline is ever stored: a listing whose
+    safety net missed a problem or sale term (its facts do not say it, so no headline could), and one with a term no
+    fact the call is sent states (``_sayable``)."""
     todo = []
     for h in homes:
         r = _current(results, h)
@@ -1734,11 +1834,12 @@ def headline_pending(homes, results, today=None):
             continue
         if today is not None and (_posted(h) or date.min) < today - timedelta(days=HEADLINE_DAYS):
             continue
-        covered = set(((r.get("safetyNet") or {}) if isinstance(r.get("safetyNet"), dict) else {}).get("covered") or [])
-        fact_text = " ".join(str(f.get("text") or "") for f in r["facts"] if isinstance(f, dict))
-        must = tuple(n for n in HEADLINE_MUST if n in covered or MUST_TERMS[n].search(fact_text)
-                     or MUST_TERMS[n].search(_norm(fact_text)))
-        todo.append((h, r["facts"], must))
+        net = r.get("safetyNet") if isinstance(r.get("safetyNet"), dict) else {}
+        if set(net.get("missed") or []) & _MISSED_SKIP:
+            continue
+        must = headline_must(r["facts"], net.get("covered") or [])
+        if _sayable(r["facts"], h, must):
+            todo.append((h, r["facts"], must))
     return _newest_first(todo)
 
 
@@ -1871,7 +1972,7 @@ class CityRun:
 
     def __init__(self, root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
                  listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
-                 rewrite_only=False, shared=None, version_left=None, headline_left=None):
+                 rewrite_only=False, shared=None, version_left=None, headline_left=None, headlines=None):
         root, now = Path(root), now or datetime.now(timezone.utc)
         self.city, self.backend, self.batch, self.dry_run, self.log, self.keys = city, backend, batch, dry_run, log, keys
         self.reask_max, self.max_calls = reask_max, max_calls
@@ -1923,6 +2024,7 @@ class CityRun:
         self.headline_left = headline_left if headline_left is not None else {"left": HEADLINE_MAX}
         self.headline_tried, self.rewrite_only, self.now = set(), rewrite_only, now
         self.headline_open = True   # ``schedule`` opens it only once no place has anything else waiting
+        self.headline_on = HEADLINE_PASS if headlines is None else headlines   # off: a dry run still counts it
         report["planned"] = len(todo)
         report["versionPlanned"] = min(len(vtodo), self.version_left["left"])
         ledger = self.cache_dir / "usage-ledger.jsonl"
@@ -1954,7 +2056,7 @@ class CityRun:
 
     def headline_waiting(self):
         """True while this place may write headlines now (``headline_open``, within the run's cap)."""
-        return self.headline_open and self.headline_left["left"] > 0 and bool(self.headlines())
+        return self.headline_on and self.headline_open and self.headline_left["left"] > 0 and bool(self.headlines())
 
     def version_waiting(self):
         """True while this place may ask a listing of its version queue now (``version_open``, within the run's cap)."""
@@ -2139,7 +2241,7 @@ class CityRun:
 
 def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS, batch=BATCH, cache_dir=None,
                    listings_root=None, dry_run=False, now=None, log=print, keys=None, reask_max=REASK_MAX,
-                   deadline=None, rewrite_only=False, version_reasks=VERSION_REASK_MAX):
+                   deadline=None, rewrite_only=False, version_reasks=VERSION_REASK_MAX, headlines=None):
     """Ask for the fact lists ``city`` still needs. Returns a report; unless ``dry_run`` the store is updated after
     every batch. ``keys`` limits the run to those listing keys. The report's ``items`` carry each asked listing's key,
     kept and dropped facts and safety-net results for review; never written anywhere by this module. ``deadline``
@@ -2152,7 +2254,7 @@ def summarise_city(root, city, *, backend=None, limit=None, max_calls=MAX_CALLS,
     ``version_reasks`` of them (``versionAsked``; ``versionLeft`` still waiting after the run)."""
     run = CityRun(root, city, backend=backend, limit=limit, max_calls=max_calls, batch=batch, cache_dir=cache_dir,
                   listings_root=listings_root, dry_run=dry_run, now=now, log=log, keys=keys, reask_max=reask_max,
-                  rewrite_only=rewrite_only, version_left={"left": version_reasks})
+                  rewrite_only=rewrite_only, version_left={"left": version_reasks}, headlines=headlines)
     while run.can_call(deadline) and run.step():
         pass
     return run.finish()
@@ -2218,6 +2320,8 @@ def main(argv=None, make_backend=SummaryCLI):
     parser.add_argument("--rewrite-only", action="store_true",
                         help="only the second pass: sentence summaries from the facts of listings whose own summary "
                              "failed (no description is asked again)")
+    parser.add_argument("--headlines", action="store_true",
+                        help="write headlines this run (the headline pass; off in scheduled runs: HEADLINE_PASS)")
     parser.add_argument("--dry-run", action="store_true", help="count what would be asked; call nothing, write nothing")
     args = parser.parse_args(argv)
     if ((args.limit is not None and args.limit < 0) or args.max_calls < 0 or args.reask_max < 0
@@ -2241,7 +2345,7 @@ def main(argv=None, make_backend=SummaryCLI):
                              batch=args.batch, cache_dir=args.cache_dir, listings_root=args.listings,
                              dry_run=args.dry_run, log=lambda m: print(m, flush=True), reask_max=args.reask_max,
                              rewrite_only=args.rewrite_only, shared=shared, version_left=version_left,
-                             headline_left=headline_left)
+                             headline_left=headline_left, headlines=True if args.headlines else None)
     cache_dir = args.cache_dir or args.output / "analysis"
     ai_health.reset()   # this run's calls only (engine/ai_health.py): saved below, also on a crash
     try:

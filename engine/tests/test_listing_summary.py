@@ -319,7 +319,8 @@ class SummaryAccuracy(unittest.TestCase):
 
 
 class FakeHeadlineAsker:
-    """Answers the headline pass from a function of (home, facts, problem); records what each call was given."""
+    """Answers the headline pass from a function of (home, facts, problem); records what each call was given. An
+    answer of None leaves the listing unanswered (a spent budget or a failed call)."""
 
     def __init__(self, answer):
         self.answer, self.calls = answer, []
@@ -327,17 +328,34 @@ class FakeHeadlineAsker:
     def ask(self, group, checks=None, depth=0, problems=None, rejected=None, rewrite=False, headline=False):
         assert headline and not rewrite
         self.calls.append((group, dict(problems or {})))
-        return {j: {"headline": self.answer(home, facts, (problems or {}).get(j))}
-                for j, (home, facts, _) in enumerate(group)}
+        out = {j: self.answer(home, facts, (problems or {}).get(j)) for j, (home, facts, _) in enumerate(group)}
+        return {j: {"headline": h} for j, h in out.items() if h is not None}
 
 
-class Headline(unittest.TestCase):
+def fact_list(*texts, kind="feature"):
+    return [{"text": t, "kind": kind} for t in texts]
+
+
+class HeadlineChecks(unittest.TestCase):
+    """``check_headline_detail``, one scenario per test. ``must`` is built from the facts as ``headline_pending``
+    builds it unless given."""
     FACTS = [{"text": "Sold as-is", "kind": "issue"}, {"text": "Three units", "kind": "terms"},
              {"text": "New roof 2023", "kind": "update"}, {"text": "Garage", "kind": "feature"}]
     HOME = {"address": "1641 Conlyn St, Philadelphia, PA 19141", "_places": ["Germantown", "Philadelphia"],
             "_city": "philadelphia", "type": "Townhouse"}
 
-    def test_check_headline_detail(self):
+    def check(self, h, facts=None, must=None):
+        facts = self.FACTS if facts is None else facts
+        must = ls.headline_must(facts) if must is None else must
+        return ls.check_headline_detail(h, facts, self.HOME, must)
+
+    def assertRejected(self, h, facts=None, why=None):
+        got = self.check(h, facts)
+        self.assertIsNone(got[0], h)
+        if why:
+            self.assertEqual(got[1], why, h)
+
+    def test_brief_cases(self):
         ok = lambda h, must=(): ls.check_headline_detail(h, self.FACTS, self.HOME, must)
         self.assertEqual(ok("Three units, sold as-is")[0], "Three units, sold as-is")
         self.assertEqual(ok("Three units with a new roof and a garage too")[1], "too long")
@@ -347,96 +365,271 @@ class Headline(unittest.TestCase):
         self.assertEqual(ok("Townhouse with garage", must=("as_is",))[1], "must-not-miss term absent")
         self.assertEqual(ok("Townhouse sold as-is", must=("as_is",))[0], "Townhouse sold as-is")
 
-    def test_headline_filters_keep_their_own_reasons(self):
-        ok = lambda h: ls.check_headline_detail(h, self.FACTS, self.HOME)[1:]
-        self.assertEqual(ok("Charming townhouse with garage"), ("opinion, advice or people", ["Charming"]))
-        self.assertEqual(ok("Germantown townhouse with garage"), ("repeats the address", ["Germantown"]))
-        self.assertEqual(ok("Townhouse with garage, call now")[0], "contact or call to action")
-        self.assertEqual(ok("Townhouse with sturdy garage"), ("added words", ["sturdy"]))
-        self.assertEqual(ok("Garage townhouse, new roof 2024"), ("number not in facts", ["2024"]))
-        self.assertEqual(ok("New roof 2023, garage"), (None, []))
-        self.assertEqual(ok("")[0], "empty")
+    def test_unhyphenated_as_is_passes(self):
+        self.assertEqual(self.check("Sold as is, three units")[0], "Sold as is, three units")
 
-    def test_headline_must_names_problems_and_sale_terms_only(self):
-        self.assertTrue(set(ls.HEADLINE_MUST) <= set(ls.MUST_TERMS))
+    def test_facts_joined_by_and_or_with_pass(self):
+        self.assertEqual(self.check("Garage and new roof 2023", must=())[1], None)
+
+    def test_trailing_comma_rejected(self):
+        self.assertRejected("Three units, sold as-is,", why="a sentence")
+
+    def test_ellipsis_rejected(self):
+        self.assertRejected("Three units, sold as-is…", why="a sentence")
+
+    def test_opinion_keeps_its_reason(self):
+        self.assertEqual(self.check("Charming townhouse with garage")[1:], ("opinion, advice or people", ["Charming"]))
+
+    def test_place_keeps_its_reason(self):
+        self.assertEqual(self.check("Germantown townhouse, sold as-is")[1:], ("repeats the address", ["Germantown"]))
+
+    def test_contact_keeps_its_reason(self):
+        self.assertEqual(self.check("Sold as-is, call now")[1], "contact or call to action")
+
+    def test_an_added_word_is_named(self):
+        self.assertEqual(self.check("Sold as-is with sturdy garage")[1:], ("added words", ["sturdy garage"]))
+
+    def test_number_not_in_facts(self):
+        self.assertEqual(self.check("Sold as-is, new roof 2024")[1:], ("number not in facts", ["2024"]))
+
+    def test_claim_not_in_facts(self):
+        self.assertRejected("Sold as-is, three units", facts=fact_list("Three units", "Garage"), why="claim not in facts")
+
+    def test_word_moved_to_another_fact(self):
+        self.assertRejected("Sold as-is with new garage", why="added words")
+
+    def test_year_moved_to_another_fact(self):
+        self.assertRejected("Units sold as-is 2023", why="added words")
+
+    def test_a_lone_number_is_rejected(self):
+        self.assertRejected("Sold as-is, garage, 2023", why="added words")
+
+    def test_negated_fact_cannot_be_flipped(self):
+        self.assertRejected("New roof, two units", facts=fact_list("Roof is not new", "Two units"))
+
+    def test_negated_word_on_its_own_is_rejected(self):
+        self.assertRejected("Two units, new", facts=fact_list("Roof is not new", "Two units"), why="a fact negated")
+
+    def test_not_sold_as_is_cannot_become_sold_as_is(self):
+        self.assertRejected("Two units sold as-is", facts=fact_list("Not sold as-is", "Two units"))
+
+    def test_not_sold_as_is_split_by_comma(self):
+        self.assertRejected("Two units, sold as-is", facts=fact_list("Not sold as-is", "Two units"))
+
+    def test_number_from_another_fact(self):
+        facts = fact_list("HOA $210 a month", "Rent $1,450 a month", "Two units")
+        self.assertRejected("Two units, rent $210 a month", facts=facts)
+
+    def test_swapped_years(self):
+        self.assertRejected("Roof 2019, furnace 2023", facts=fact_list("Furnace 2019", "Roof 2023"))
+
+    def test_words_mixed_between_facts(self):
+        facts = [{"text": "Fire damage in basement", "kind": "issue"}, {"text": "New kitchen", "kind": "update"}]
+        self.assertRejected("New basement, fire kitchen", facts=facts)
+
+    def test_bare_no_repairs_does_not_satisfy_must(self):
+        facts = [{"text": "Seller will make no repairs", "kind": "terms"}, {"text": "Needs a new roof", "kind": "issue"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertRejected("No repairs, two units", facts=facts)
+
+    def test_full_no_repairs_phrase_passes(self):
+        facts = [{"text": "Seller will make no repairs", "kind": "terms"}, {"text": "Two units", "kind": "terms"}]
+        self.assertEqual(self.check("Seller will make no repairs", facts=facts)[1], None)
+
+    def test_mild_term_does_not_cover_a_severe_one(self):
+        facts = [{"text": "Fire damage", "kind": "issue"}, {"text": "Dated kitchen", "kind": "issue"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertRejected("Two units, dated kitchen", facts=facts, why="must-not-miss term absent")
+
+    def test_severe_term_said_passes(self):
+        facts = [{"text": "Fire damage", "kind": "issue"}, {"text": "Dated kitchen", "kind": "issue"},
+                 {"text": "Two units", "kind": "terms"}]
+        self.assertEqual(self.check("Fire damage, two units", facts=facts)[1], None)
+
+    def test_squatters_are_must_not_miss(self):
+        self.assertRejected("Three units", facts=fact_list("Occupied by squatters", "Three units"),
+                            why="must-not-miss term absent")
+
+
+class HeadlineMust(unittest.TestCase):
+    def test_must_names_problems_and_sale_terms_only(self):
         for name in ("as_is", "cash_only", "estate_sale", "distressed_sale", "tenant_occupied", "fire_water",
                      "structural", "gut_shell", "lien", "violation", "condemned", "no_access", "unpermitted", "court",
-                     "repairs_needed", "unrenovated"):
+                     "repairs_needed", "unrenovated", "occupancy"):
             self.assertIn(name, ls.HEADLINE_MUST)
         for name in ("renovation", "corner", "zoning", "meters", "historic", "rents"):
             self.assertNotIn(name, ls.HEADLINE_MUST)
 
-    def test_headline_message_has_no_description(self):
+    def test_tenant_squatter_and_lease_occupancy_count(self):
+        for text in ("Occupied by tenants", "Occupied by squatters", "Leases expire June 2027", "Delivered occupied",
+                     "Tenants pay $1,200"):
+            self.assertIn("occupancy", ls.headline_must(fact_list(text)), text)
+
+    def test_owner_occupied_stays_neutral(self):
+        for text in ("Owner occupied", "Owner-occupied", "Occupied by the owner"):
+            self.assertEqual(ls.headline_must(fact_list(text)), (), text)
+
+    def test_covered_terms_count(self):
+        self.assertEqual(ls.headline_must(fact_list("Three units"), covered=["as_is", "corner"]), ("as_is",))
+
+
+class HeadlinePending(unittest.TestCase):
+    FACTS = HeadlineChecks.FACTS
+    HOME = HeadlineChecks.HOME
+    TEXT = "Sold as-is. Three units with a garage and a new roof in 2023, on a corner lot."
+
+    def record(self, **kw):
+        return {"hash": ls.text_hash(self.TEXT), "facts": self.FACTS, "promptVersion": ls.PROMPT_VERSION,
+                "date": "2026-12-01", "safetyNet": {"covered": ["as_is", "corner"], "missed": []}, **kw}
+
+    def homes(self, *pairs):
+        return [dict(self.HOME, key=k, description=self.TEXT, date=d) for k, d in pairs]
+
+    def test_newest_first_and_tried_version_skipped(self):
+        homes = self.homes(("A", "2026-12-01"), ("B", "2026-12-05"), ("C", "2026-12-03"), ("D", "2026-12-04"))
+        results = {"A": self.record(), "B": self.record(headlineVersion=ls.HEADLINE_VERSION, headline="Garage"),
+                   "C": self.record(headlineVersion="fact-headline-v0"), "D": self.record(facts=[])}
+        todo = ls.headline_pending(homes, results)
+        self.assertEqual([h["key"] for h, _, _ in todo], ["C", "A"])
+        self.assertEqual(todo[0][2], ("as_is",))                               # covered problems only, not "corner"
+
+    def test_headline_for_follows_the_description(self):
+        home = self.homes(("B", "2026-12-05"))[0]
+        results = {"B": self.record(headlineVersion=ls.HEADLINE_VERSION, headline="Garage")}
+        self.assertEqual(ls.headline_for(results, home), "Garage")
+        self.assertIsNone(ls.headline_for(results, dict(home, description="Changed text, now with a pool.")))
+
+    def test_older_than_the_window_is_not_asked(self):
+        homes = self.homes(("A", "2026-12-01"), ("C", "2026-12-03"))
+        results = {"A": self.record(), "C": self.record()}
+        self.assertEqual([h["key"] for h, _, _ in ls.headline_pending(homes, results, today=date(2027, 1, 2))], ["C"])
+
+    def test_a_missed_problem_term_skips_the_listing(self):
+        results = {"A": self.record(facts=fact_list("Three units"), safetyNet={"covered": [], "missed": ["as_is"]})}
+        self.assertEqual(ls.headline_pending(self.homes(("A", "2026-12-01")), results), [])
+
+    def test_a_must_fact_past_the_fact_cap_skips_the_listing(self):
+        facts = [{"text": f"Fee {i} is ${i}0", "kind": "terms"} for i in range(1, 7)] + fact_list("Sold as-is")
+        results = {"A": self.record(facts=facts, safetyNet={"covered": [], "missed": []})}
+        self.assertEqual(ls.headline_pending(self.homes(("A", "2026-12-01")), results), [])
+
+    def test_a_must_fact_naming_a_place_skips_the_listing(self):
+        facts = fact_list("Sold as-is in Germantown", "Three units")
+        results = {"A": self.record(facts=facts, safetyNet={"covered": [], "missed": []})}
+        self.assertEqual(ls.headline_pending(self.homes(("A", "2026-12-01")), results), [])
+
+    def test_a_covered_term_no_fact_states_skips_the_listing(self):
+        results = {"A": self.record(facts=fact_list("Three units"), safetyNet={"covered": ["as_is"], "missed": []})}
+        self.assertEqual(ls.headline_pending(self.homes(("A", "2026-12-01")), results), [])
+
+
+class HeadlineAsking(unittest.TestCase):
+    FACTS = HeadlineChecks.FACTS
+    HOME = HeadlineChecks.HOME
+
+    def test_message_has_no_description(self):
         home = dict(self.HOME, description="Sold strictly as-is. Stunning home, three units, a SECRET WORD here.")
         msg = json.loads(ls.headline_message([(home, self.FACTS, ("as_is",))], ["ABCD"], {"ABCD": "It was a sentence."}))
         self.assertEqual(msg, {"listings": [{"id": "ABCD", "home": "row house", "must": ["Sold as-is"],
                                              "problem": "It was a sentence.",
                                              "facts": ["Sold as-is", "New roof 2023", "Three units", "Garage"]}]})
         self.assertNotIn("SECRET", json.dumps(msg))
-        self.assertNotIn("must", json.loads(ls.headline_message([(home, self.FACTS, ())], ["ABCD"]))["listings"][0])
 
-    def record(self, **kw):
-        return {"hash": ls.text_hash(self.TEXT), "facts": self.FACTS, "promptVersion": ls.PROMPT_VERSION,
-                "date": "2026-12-01", "safetyNet": {"covered": ["as_is", "corner"], "missed": []}, **kw}
+    def test_message_without_must(self):
+        self.assertNotIn("must", json.loads(ls.headline_message([(self.HOME, self.FACTS, ())], ["ABCD"]))["listings"][0])
 
-    TEXT = "Sold as-is. Three units with a garage and a new roof in 2023, on a corner lot."
-
-    def test_headline_pending_skips_tried_version(self):
-        homes = [dict(self.HOME, key=k, description=self.TEXT, date=d)
-                 for k, d in (("A", "2026-12-01"), ("B", "2026-12-05"), ("C", "2026-12-03"), ("D", "2026-12-04"))]
-        results = {"A": self.record(), "B": self.record(headlineVersion=ls.HEADLINE_VERSION, headline="Garage"),
-                   "C": self.record(headlineVersion="fact-headline-v0"), "D": self.record(facts=[])}
-        todo = ls.headline_pending(homes, results)
-        self.assertEqual([h["key"] for h, _, _ in todo], ["C", "A"])           # newest first; tried and no-fact left out
-        self.assertEqual(todo[0][2], ("as_is",))                               # covered problems only, not "corner"
-        self.assertEqual(ls.headline_for(results, homes[1]), "Garage")
-        self.assertIsNone(ls.headline_for(results, dict(homes[1], description="Changed text, now with a pool.")))
-        # older than the publishing window: not asked (it could never be shown)
-        self.assertEqual([h["key"] for h, _, _ in ls.headline_pending(homes, results, today=date(2027, 1, 2))], ["C"])
-
-    def test_headline_reask_once_then_dropped(self):
+    def test_reask_once_then_dropped(self):
         asker = FakeHeadlineAsker(lambda home, facts, problem: "A charming home.")
         got = ls.headline([(self.HOME, self.FACTS, ())], asker)
         self.assertEqual((got[0]["headline"], got[0]["why"], len(got[0]["raw"])), (None, "a sentence", 2))
-        self.assertEqual(len(asker.calls), 2)
         self.assertTrue(asker.calls[1][1][0].startswith("It was a sentence"))
-        asker = FakeHeadlineAsker(lambda home, facts, problem: "Three units" if problem else "Three units, new garage")
+
+    def test_must_missed_twice_is_dropped(self):
+        asker = FakeHeadlineAsker(lambda home, facts, problem: "Three units" if problem else "Three units, garage")
         got = ls.headline([(self.HOME, self.FACTS, ("as_is",))], asker)
         self.assertEqual((got[0]["headline"], got[0]["why"]), (None, "must-not-miss term absent"))
+
+    def test_reask_that_passes_is_kept(self):
         asker = FakeHeadlineAsker(lambda home, facts, problem: "Three units, sold as-is" if problem else "Three units")
         got = ls.headline([(self.HOME, self.FACTS, ("as_is",))], asker)
         self.assertEqual((got[0]["headline"], got[0]["raw"]), ("Three units, sold as-is", ["Three units", "Three units, sold as-is"]))
 
-    def test_headline_cap(self):
+    def test_no_reask_left_counts_as_unanswered(self):
+        asker = FakeHeadlineAsker(lambda home, facts, problem: None if problem else "Three units")
+        got = ls.headline([(self.HOME, self.FACTS, ("as_is",))], asker)
+        self.assertEqual((got[0]["headline"], got[0]["why"]), (None, "unanswered"))   # not marked: tried next run
+
+
+class HeadlineRun(unittest.TestCase):
+    TEXT = HeadlinePending.TEXT
+
+    def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root, cache = Path(tmp.name), Path(tmp.name) / "store"
-        rows = [{"key": f"{i} TEST ST", "url": f"https://example.test/{i}", "address": f"{i} Test St",
-                 "date": f"2026-12-{i + 1:02d}", "description": self.TEXT} for i in range(10)]
-        (root / "nyc").mkdir()
-        (root / "nyc" / "listings.json").write_text(json.dumps({"rows": rows}))
-        ls.save_store(cache, "nyc", {r["key"]: self.record(date=r["date"]) for r in rows})
+        self.root, self.cache = Path(tmp.name), Path(tmp.name) / "store"
+        self.rows = [{"key": f"{i} TEST ST", "url": f"https://example.test/{i}", "address": f"{i} Test St",
+                      "date": f"2026-12-{i + 1:02d}", "description": self.TEXT} for i in range(10)]
+        (self.root / "nyc").mkdir()
+        self.write_rows()
+        ls.save_store(self.cache, "nyc", {r["key"]: HeadlinePending.record(HeadlinePending(), date=r["date"],
+                                                                           rewriteVersion=ls.REWRITE_VERSION)
+                                          for r in self.rows})
+
+    def write_rows(self):
+        (self.root / "nyc" / "listings.json").write_text(json.dumps({"rows": self.rows}))
+
+    def backend(self):
         be = FakeBackend(facts_from_text)
         be.headlines = lambda m: {"listings": [{"id": r["id"], "headline": "Three units, sold as-is"} for r in m["listings"]]}
+        return be
+
+    def run_city(self, be, **kw):
+        return ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None, **kw)
+
+    def test_the_pass_is_off_by_default(self):
+        self.assertFalse(ls.HEADLINE_PASS)
+        be = self.backend()
+        r = self.run_city(be)
+        self.assertEqual((getattr(be, "headline_messages", []), r["headlined"]), ([], 0))
+        self.assertFalse(any("headlineVersion" in v for v in ls.load_store(self.cache, "nyc").values()))
+
+    def test_dry_run_counts_while_off(self):
         with mock.patch.object(ls, "HEADLINE_MAX", 3):
-            r = ls.summarise_city(root, "nyc", backend=be, cache_dir=cache, now=NOW, log=lambda m: None)
+            r = self.run_city(None, dry_run=True)
+        self.assertEqual(r["headlinePlanned"], 3)
+
+    def test_cap_newest_first(self):
+        be = self.backend()
+        with mock.patch.object(ls, "HEADLINE_MAX", 3):
+            r = self.run_city(be, headlines=True)
         self.assertEqual(sum(len(m["listings"]) for m in be.headline_messages), 3)
         self.assertEqual((r["headlinePlanned"], r["headlined"], r["headlineFailed"]), (3, 3, {}))
-        store = ls.load_store(cache, "nyc")
+        store = ls.load_store(self.cache, "nyc")
         done = sorted(k for k, v in store.items() if v.get("headlineVersion") == ls.HEADLINE_VERSION)
-        self.assertEqual(done, ["7 TEST ST", "8 TEST ST", "9 TEST ST"])          # the newest three
+        self.assertEqual(done, ["7 TEST ST", "8 TEST ST", "9 TEST ST"])
         self.assertEqual(store["9 TEST ST"]["headline"], "Three units, sold as-is")
+
+    def test_headline_calls_have_their_own_ledger_task(self):
         with mock.patch.object(ls, "HEADLINE_MAX", 3):
-            r = ls.summarise_city(root, "nyc", backend=None, cache_dir=cache, now=NOW, log=lambda m: None, dry_run=True)
-        self.assertEqual(r["headlinePlanned"], 3)
-        # a description change clears the headline with the record
-        rows[9]["description"] = self.TEXT + " New windows."
-        (root / "nyc" / "listings.json").write_text(json.dumps({"rows": rows}))
-        be = FakeBackend(facts_from_text)
-        with mock.patch.object(ls, "HEADLINE_MAX", 0):
-            ls.summarise_city(root, "nyc", backend=be, cache_dir=cache, now=NOW, log=lambda m: None)
-        self.assertNotIn("headline", ls.load_store(cache, "nyc")["9 TEST ST"])
-        self.assertNotIn("headlineVersion", ls.load_store(cache, "nyc")["9 TEST ST"])
+            self.run_city(self.backend(), headlines=True)
+        tasks = [json.loads(x)["task"] for x in (self.cache / "usage-ledger.jsonl").read_text().splitlines()]
+        self.assertEqual(tasks, ["headline"])
+
+    def test_the_command_flag_turns_the_pass_on(self):
+        be = self.backend()
+        with mock.patch.object(ls, "HEADLINE_MAX", 2), contextlib.redirect_stdout(io.StringIO()):
+            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--city", "nyc", "--headlines"],
+                    make_backend=lambda **kw: be)
+        self.assertEqual(sum(len(m["listings"]) for m in be.headline_messages), 2)
+
+    def test_a_description_change_clears_the_headline(self):
+        with mock.patch.object(ls, "HEADLINE_MAX", 1):
+            self.run_city(self.backend(), headlines=True)
+        self.rows[9]["description"] = self.TEXT + " New windows."
+        self.write_rows()
+        self.run_city(FakeBackend(facts_from_text))
+        rec = ls.load_store(self.cache, "nyc")["9 TEST ST"]
+        self.assertFalse({"headline", "headlineVersion"} & set(rec))
 
 
 class SafetyNet(unittest.TestCase):
