@@ -61,9 +61,8 @@
     pointer-events: none; }
   .f-over > .f-sidecol { width: var(--col-w); pointer-events: none; }
   .f-over .f-sheet, .f-over > .f-rank { pointer-events: auto; }
-  /* the list (or the fifths) runs its full length down the page: no box of its own here */
-  .f-side .tv-toplist, .f-side .f-fifths { max-height: none; overflow: visible; }
-  .f-side .tv-scroll::after { display: none; }
+  /* the list keeps its own scrolling box, about six areas at a time (styles/finder-list.css); the fifths get the same */
+  .f-side .f-fifths { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 }
 @media (min-width: 1280px) {
   .f-stage { --col-w: 300px; --card-h: max(480px, calc(100vh - var(--stage-above, 150px) - 12px)); }
