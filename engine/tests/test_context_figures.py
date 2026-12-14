@@ -110,12 +110,14 @@ class ListingFloorTests(unittest.TestCase):
         return {"month": "2026-10", "active": str(active), "active_prev": "", "new": "", "new_prev": "", "price": "", "price_prev": "",
                 "cut": "0.3", "cut_prev": "0.2"}
 
-    def test_price_cut_share_needs_50_listings(self):
+    def test_price_cut_share_under_50_listings_is_shown_as_a_small_sample(self):
         f = analytics.listing_figures({"A": 1}, {"A": self.rec(49)})
         self.assertEqual(f["active"], 49)
-        self.assertIsNone(f["priceCutShare"])
-        self.assertIsNone(f["priceCutShareYoY"])
-        self.assertEqual(analytics.listing_figures({"A": 1}, {"A": self.rec(50)})["priceCutShare"], 30.0)
+        self.assertAlmostEqual(f["priceCutShare"], 30.0)
+        self.assertIn("priceCutShare", f["thin"])
+        g = analytics.listing_figures({"A": 1}, {"A": self.rec(50)})
+        self.assertEqual(g["priceCutShare"], 30.0)
+        self.assertNotIn("priceCutShare", g.get("thin", []))
 
 
 class ListingCardGuardTests(unittest.TestCase):
@@ -136,17 +138,25 @@ class ListingCardGuardTests(unittest.TestCase):
         f = analytics.listing_figures({"A": 1}, {"A": self.rec(60, cut="0.27459")})
         self.assertAlmostEqual(f["priceCutShare"], 27.459)                        # the page shows 27%, never 28%
 
-    def test_no_change_on_a_year_ago_base_under_20_homes(self):
+    def test_change_on_a_year_ago_base_under_20_homes_is_a_small_sample(self):
         # Eastwick: its ZIPs held 15 homes for sale a year ago; the area is shown 25 now
-        self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(25, 15)})["activeYoY"])
-        self.assertAlmostEqual(analytics.listing_figures({"A": 1}, {"A": self.rec(25, 20)})["activeYoY"], 25.0)
+        f = analytics.listing_figures({"A": 1}, {"A": self.rec(25, 15)})
+        self.assertAlmostEqual(f["activeYoY"], (25 / 15 - 1) * 100)
+        self.assertIn("activeYoY", f["thin"])
+        g = analytics.listing_figures({"A": 1}, {"A": self.rec(25, 20)})
+        self.assertAlmostEqual(g["activeYoY"], 25.0)
+        self.assertNotIn("thin", g)
+
+    def test_no_change_without_a_year_ago_count_or_on_a_zero_base(self):
+        self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(25)})["activeYoY"])
+        self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(25, 0)})["activeYoY"])
 
     def test_the_base_is_the_zips_own_count_not_the_shared_out_one(self):
         # the area has a tenth of its ZIP's sales: 4 of the ZIP's 40 homes a year ago are shared to it, but the base is 40
         f = analytics.listing_figures({"A": 1}, {"A": self.rec(50, 40)}, {"A": 10})
         self.assertAlmostEqual(f["activeYoY"], 25.0)
         g = analytics.listing_figures({"A": 10}, {"A": self.rec(50, 19)}, {"A": 10})
-        self.assertIsNone(g["activeYoY"])
+        self.assertIn("activeYoY", g["thin"])
 
     def test_newly_listed_share_from_unrounded_counts(self):
         # shared out: 100 * 0.13 = 13 for sale and 42.25 * 0.13 = 5.4925 newly listed, 5 shown; 5.4925 / 13 = 42.25%
@@ -160,24 +170,36 @@ class ListingCardGuardTests(unittest.TestCase):
         self.assertEqual((f["active"], f["newListings"]), (200, 30))
         self.assertAlmostEqual(f["newShare"], 0.3)                                # not 30 / 200 = 15%
 
-    def test_no_newly_listed_share_under_10_homes_for_sale_or_above_all_of_them(self):
-        self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(9, new=3)})["newShare"])
+    def test_newly_listed_share_under_10_homes_for_sale_is_a_small_sample_and_none_above_all_of_them(self):
+        f = analytics.listing_figures({"A": 1}, {"A": self.rec(9, new=3)})
+        self.assertAlmostEqual(f["newShare"], 3 / 9)
+        self.assertIn("newShare", f["thin"])
         self.assertAlmostEqual(analytics.listing_figures({"A": 1}, {"A": self.rec(10, new=3)})["newShare"], 0.3)
         self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(10, new=11)})["newShare"])
+
+    def test_the_price_cut_floor_counts_every_zip_for_sale_not_only_those_with_newly_listed(self):
+        # A: 30 for sale with a newly listed count; B: 30 for sale without one. 60 for sale in all: not a small sample
+        f = analytics.listing_figures({"A": 1, "B": 1}, {"A": self.rec(30, new=5, cut="0.2"), "B": self.rec(30, cut="0.2")})
+        self.assertAlmostEqual(f["priceCutShare"], 20.0)
+        self.assertNotIn("thin", f)
         self.assertIsNone(analytics.listing_figures({"A": 1}, {"A": self.rec(10)})["newShare"])
 
     def test_price_cut_minimum_on_the_unrounded_count(self):
-        # 49.6 homes for sale shows as 50, but falls short of the 50-listing minimum
+        # 49.6 homes for sale shows as 50, but falls short of the 50-listing minimum: a small sample
         f = analytics.listing_figures({"A": 496}, {"A": self.rec(100, cut="0.3")}, {"A": 1000})
         self.assertEqual(f["active"], 50)
-        self.assertIsNone(f["priceCutShare"])
+        self.assertEqual(f["thin"], ["priceCutShare"])
 
-    def test_price_cut_change_needs_50_listings_in_both_months(self):
+    def test_price_cut_change_without_50_listings_in_both_months_is_a_small_sample(self):
         f = analytics.listing_figures({"A": 1}, {"A": self.rec(60, 40, cut="0.3", cut_prev="0.2")})
         self.assertAlmostEqual(f["priceCutShare"], 30.0)
-        self.assertIsNone(f["priceCutShareYoY"])                                  # 40 for sale a year ago
+        self.assertEqual(f["priceCutShareYoY"], 10.0)
+        self.assertEqual(f["thin"], ["priceCutShareYoY"])                         # 40 for sale a year ago
+        g = analytics.listing_figures({"A": 1}, {"A": self.rec(40, 60, cut="0.3", cut_prev="0.2")})
+        self.assertEqual(sorted(g["thin"]), ["priceCutShare", "priceCutShareYoY"])   # 40 for sale now
         g = analytics.listing_figures({"A": 1}, {"A": self.rec(60, 50, cut="0.3", cut_prev="0.2")})
         self.assertEqual(g["priceCutShareYoY"], 10.0)
+        self.assertNotIn("thin", g)
         h = analytics.listing_figures({"A": 1}, {"A": self.rec(60, cut="0.3", cut_prev="0.2")})
         self.assertIsNone(h["priceCutShareYoY"])                                  # no year-ago count at all
 

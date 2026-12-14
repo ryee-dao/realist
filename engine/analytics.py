@@ -464,9 +464,10 @@ def repeat_growth(pairs, periods, min_pairs=RS_MIN_PAIRS, min_half=RS_MIN_HALF):
 
 LISTINGS_MIN_COVERAGE = 0.6   # share of an area's sales that must lie in ZIP codes with listing figures
 LISTINGS_YOY_COVERAGE = 0.8   # share of that covered weight that must have a year-earlier figure too
-CUT_MIN_LISTINGS = 50         # a price-cut share resting on fewer listings than this is left out (it swings by 10+ points)
-ACTIVE_YOY_MIN_PREV = 20      # no change in homes for sale when the ZIPs held fewer than this a year ago (their own counts)
-NEW_SHARE_MIN_ACTIVE = 10     # no newly listed share when fewer homes than this are shown for sale
+# Below these the figure is still given but marked a small sample (`thin`), and the page says so
+CUT_MIN_LISTINGS = 50         # a price-cut share resting on fewer listings than this (it swings by 10+ points)
+ACTIVE_YOY_MIN_PREV = 20      # a change in homes for sale when the ZIPs held fewer than this a year ago (their own counts)
+NEW_SHARE_MIN_ACTIVE = 10     # a newly listed share when fewer homes than this are shown for sale
 LISTING_FIELDS = (("active", "active", True), ("new", "newListings", True), ("price", "listPrice", False), ("cut", "priceCutShare", False))
 
 
@@ -484,11 +485,13 @@ def listing_figures(zips, listings, zip_sales=None):
     out over the ZIPs that have both months, and only when they hold 80% of that weight. The price-cut share is a
     percentage and its change is in percentage points.
 
-    The change in homes for sale and the price-cut share are left unrounded, so the page rounds each once. That change
-    is left out when the ZIPs' own counts a year ago total under 20. `newShare` (0-1, unrounded) is newly listed over
-    for sale from the unrounded counts, both summed over only the ZIPs that have both; none under 10 homes shown for sale
-    or where newly listed exceeds them. The price-cut share needs 50 homes for sale (unrounded), and its change 50 in
-    both months.
+    The change in homes for sale and the price-cut share are left unrounded, so the page rounds each once. `newShare`
+    (0-1, unrounded) is newly listed over for sale from the unrounded counts, both summed over only the ZIPs that have
+    both; none where newly listed exceeds them. A figure resting on few homes is kept and named in `thin` (present only
+    when not empty), so the page marks it a small sample: the change in homes for sale when the ZIPs' own counts a year
+    ago total under 20, the newly listed share under 10 homes shown for sale, the price-cut share under 50 homes for
+    sale (unrounded), and its change without 50 in both months. A change with no year-ago count, or a zero one, is
+    left out.
     """
     total = sum(zips.values())
     if not total or not listings:
@@ -504,6 +507,7 @@ def listing_figures(zips, listings, zip_sales=None):
         return sum(_num(listings[z][key]) * n for z, n in pool.items()) / sum(pool.values())
 
     raw = {}                      # unrounded levels: the shares and floors below are worked out from these
+    thin = []                     # figures resting on few homes: shown, marked a small sample
     for field, name, apportion in LISTING_FIELDS:
         have = {z: n for z, n in zips.items() if z in listings and _num(listings[z].get(field)) is not None}
         if sum(have.values()) / total < LISTINGS_MIN_COVERAGE:
@@ -517,9 +521,11 @@ def listing_figures(zips, listings, zip_sales=None):
             raw[f"{field}_prev"] = b
             if field == "cut":
                 yoy = round((a - b) * 100, 1)
-            elif field == "active":       # left unrounded: the page rounds it once; none on a thin year-ago base
+            elif field == "active":       # left unrounded: the page rounds it once; a small sample on a thin base
                 base = sum(_num(listings[z]["active_prev"]) for z in both)
-                yoy = (a / b - 1) * 100 if b and base >= ACTIVE_YOY_MIN_PREV else None
+                yoy = (a / b - 1) * 100 if b and base else None
+                if yoy is not None and base < ACTIVE_YOY_MIN_PREV:
+                    thin.append("activeYoY")
             else:
                 yoy = pct_change(a, b)
         raw[field] = now
@@ -530,12 +536,21 @@ def listing_figures(zips, listings, zip_sales=None):
         both = {z: n for z, n in zips.items() if z in listings and _num(listings[z].get("active")) is not None
                 and _num(listings[z].get("new")) is not None}
         act, new = level("active", both, "active", True), level("new", both, "new", True)
-    out["newShare"] = (new / act if act is not None and new is not None and act > 0 and new <= act
-                       and out["active"] >= NEW_SHARE_MIN_ACTIVE else None)
-    if (act or 0) < CUT_MIN_LISTINGS:
+    out["newShare"] = new / act if act is not None and new is not None and act > 0 and new <= act else None
+    if out["newShare"] is not None and out["active"] < NEW_SHARE_MIN_ACTIVE:
+        thin.append("newShare")
+    # the price-cut floors count every ZIP's homes for sale; with no count to rest on, no share
+    act, prev = raw.get("active"), raw.get("active_prev")
+    if not act:
         out["priceCutShare"] = out["priceCutShareYoY"] = None
-    elif (raw.get("active_prev") or 0) < CUT_MIN_LISTINGS:
+    if out["priceCutShareYoY"] is not None and not prev:
         out["priceCutShareYoY"] = None
+    if out["priceCutShare"] is not None and act < CUT_MIN_LISTINGS:
+        thin.append("priceCutShare")
+    if out["priceCutShareYoY"] is not None and min(act, prev) < CUT_MIN_LISTINGS:
+        thin.append("priceCutShareYoY")
+    if thin:
+        out["thin"] = thin
     return out
 
 
