@@ -65,20 +65,20 @@ function seed(): { w: Weights | null; must: Factor[]; inc: boolean } {
   return { w, must, inc: (q.get('inc') ?? h.get('inc')) === '1' }
 }
 const SEED = seed()
-/** Where sheets sit over the map (styles/finder.css, from 1000px): the goal and list column over its left, the selected
- *  area's sheet over its right (from 1280px) and the key over its foot. The room each covers, measured, so the city is
- *  fitted clear of them; null where the sheets stack under the map. */
-function sheetPad(stage: HTMLElement | null): { left: number; right: number; top: number; bottom: number } | null {
-  const rect = (sel: string) => stage?.querySelector(sel)?.getBoundingClientRect() ?? null
-  const map = rect('.f-mapbox')
-  if (!map) return null
-  const across = (r: DOMRect | null) => !!r && r.left < map.right && r.right > map.left && r.top < map.bottom
-  const side = rect('.f-sidecol'), detail = rect('.f-mapcard .f-detail'), key = rect('.f-legend')
-  const sideOver = across(side) && side!.bottom > map.top, detailOver = across(detail) && detail!.bottom > map.top
-  if (!sideOver && !detailOver) return null
-  const keyOver = across(key) && key!.bottom > map.top
-  return { left: sideOver ? Math.round(side!.right - map.left) + 16 : 16, right: detailOver ? Math.round(map.right - detail!.left) + 16 : 16,
-    top: 16, bottom: keyOver ? Math.max(16, Math.round(map.bottom - key!.top) + 8) : 16 }
+/** Where sheets sit over the map (styles/finder.css, from 1000px, where the map is the page's fixed background): the
+ *  goal and list column at the left, the selected area's sheet at the right (from 1280px) and the page head above the
+ *  stage at the top. The room each covers, measured with the page at its top, so the city is fitted into the open
+ *  middle; null where the sheets stack under the map. `edges`: where the column ends and the right sheet starts, from
+ *  the map's left and right (the street tiles fade toward the ground beyond them). */
+function sheetPad(stage: HTMLElement | null): { pad: { left: number; right: number; top: number; bottom: number }; edges: { left: number; right: number } } | null {
+  const box = stage?.querySelector<HTMLElement>('.f-mapbox')
+  if (!stage || !box || getComputedStyle(box).position !== 'fixed') return null
+  const rect = (sel: string) => stage.querySelector(sel)?.getBoundingClientRect() ?? null
+  const map = box.getBoundingClientRect(), side = rect('.f-sidecol'), detail = rect('.f-mapcard .f-detail')
+  if (!side) return null
+  const top = stage.getBoundingClientRect().top + window.scrollY - map.top   // where the stage starts with the page at its top
+  const left = Math.round(side.right - map.left), right = detail && detail.width > 0 && detail.left > side.right ? Math.round(map.right - detail.left) : 0
+  return { pad: { left: left + 24, right: right + 24, top: Math.max(16, Math.round(top) + 16), bottom: 48 }, edges: { left, right } }
 }
 
 /** Where the newest prices are too old to rank areas for a buyer (lib/period.ts), the page is a dated comparison. */
@@ -98,23 +98,24 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   const ramp = useRamp(theme)
   const detailRef = useRef<HTMLElement>(null)
   const tableRef = useRef<HTMLElement>(null)
-  // the sheets' room over the map, re-measured when the stage changes size (a resize or a turn across the breakpoint)
+  // the sheets' room over the map and where the tiles fade (finder.css --fade-l, --fade-r), re-measured when the stage
+  // changes size (a resize or a turn across the breakpoint), not on scroll: the map holds still
   const stageRef = useRef<HTMLDivElement>(null)
   const [pad, setPad] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null)
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    // where the stage starts on screen, 12px at least: from 1000px the map's height runs from there to 12px above the
-    // screen's foot (finder.css --stage-above), so it fills the screen below the page head at the top and the screen
-    // once pinned. Kept in the scroll handler itself, not a frame later, so the map's foot never lifts
-    const above = () => el.style.setProperty('--stage-above', `${Math.max(12, Math.round(el.getBoundingClientRect().top))}px`)
-    const measure = () => { above(); setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p }) }
+    const measure = () => {
+      const m = sheetPad(el)
+      el.style.setProperty('--fade-l', `${m?.edges.left ?? 0}px`)
+      el.style.setProperty('--fade-r', `${m?.edges.right ?? 0}px`)
+      setPad((old) => { const p = m?.pad ?? null; return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p })
+    }
     measure()
-    window.addEventListener('scroll', above, { passive: true })
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     if (el.parentElement) ro.observe(el.parentElement)   // the band above the stage grows (e.g. "Your areas" appears)
-    return () => { window.removeEventListener('scroll', above); ro.disconnect() }
+    return () => ro.disconnect()
   }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
   const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
@@ -306,13 +307,12 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
       <p className="f-lede">{lede}</p>
       <YourAreas list={watchlist} nameOf={(k) => data.areas.find((x) => x.key === k)?.name ?? k} remove={toggleWatch} href={listingsHref(city.id, [], { watch: true })} />
 
-      {/* wide screens: the goal and ranked list in a column at the left, the map card beside them held in view as the
-          page scrolls, with its key and the selected area's sheet over it; narrower, the map on top and the sheets under
-          it (styles/finder.css; .f-mapcard is display: contents there) */}
+      {/* from 1000px the map is the page's fixed background and the sheets scroll over it: the goal, list and key in a
+          column at the left, the selected area's sheet at the right; narrower, the map on top and the sheets under it
+          (styles/finder.css; .f-over and .f-mapcard are display: contents) */}
       <div className="f-stage" ref={stageRef}>
 
-        {/* laid over the map from 1000px (styles/finder.css): the goal in its own small sheet, the ranked list in the
-            sheet under it and the all-areas table when open, running down the page over the pinned map */}
+        {/* the goal and list sheets and the all-areas table when open */}
         <div className="f-over">
         <div className="f-sidecol">
           <section className={`f-sheet f-goalsheet f-controls ${tuning ? 'open' : ''}`} aria-label="Your goal">
@@ -435,7 +435,7 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
         <div className="f-mapcard">
           <div className="f-mapbox">
             {grid ? <SectionMap city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} className="f-map"
-                look={{ plat: true, pad: pad ?? undefined }}
+                look={{ plat: true, pad: pad ?? undefined, fade: true }}
                 selected={sel ? data.areas.indexOf(sel.area) : null} marked={markedIdx}
                 onSelect={(ai) => { const a = data.areas[ai]; if (a && scored.some((s) => s.area.key === a.key)) setPicked(a.key) }} />
               : <div className="map f-map loading">{gridError ? 'The map could not be loaded. Check your connection and reload the page.' : 'Loading the map…'}</div>}

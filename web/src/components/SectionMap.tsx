@@ -24,8 +24,10 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
   className?: string; height?: number
   /** The plat look (Find areas): thin paper-coloured lines between areas, the selected area in the survey flag, and
    *  the city fitted into the room the sheets beside it leave (`pad`: pixels kept clear at the left, right, top and bottom; the city
-   *  is fitted again when it changes, as when the layout crosses a breakpoint). */
-  look?: { plat: true; pad?: { left: number; right: number; top?: number; bottom?: number } }
+   *  is fitted again when it changes, as when the layout crosses a breakpoint). `fade`: a veil between the street tiles and
+   *  the areas, held still over the map as it is moved, for the page's CSS to fade the streets toward the ground
+   *  (.map-fade, styles/finder.css). */
+  look?: { plat: true; pad?: { left: number; right: number; top?: number; bottom?: number }; fade?: boolean }
 }) {
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
@@ -54,10 +56,17 @@ export default function SectionMap({ city, theme, grid, fillOf, tipOf, selected,
     marks.current = L.layerGroup().addTo(m)
     outline.current = L.layerGroup().addTo(m)
     map.current = m
+    if (look?.fade) {
+      // over the tiles (200) and under the areas (400); kept over the map's box as the map is dragged or zoomed
+      const pane = m.createPane('fade')
+      pane.style.zIndex = '250'; pane.style.pointerEvents = 'none'
+      const veil = L.DomUtil.create('div', 'map-fade', pane)
+      const keep = () => { const s = m.getSize(); L.DomUtil.setPosition(veil, m.containerPointToLayerPoint([0, 0])); veil.style.width = `${s.x}px`; veil.style.height = `${s.y}px` }
+      m.on('move zoomend viewreset resize', keep)
+      keep()
+    }
     // a map in a pane that changes size (pinned beside the page on wide screens, a block on top below) is re-measured
-    // pan: false keeps the top left in place, so a pane growing as the page head scrolls away (Find areas) moves with
-    // the page and shows new ground at its foot, rather than the city sliding to keep the centre
-    const ro = new ResizeObserver(() => m.invalidateSize({ pan: false }))
+    const ro = new ResizeObserver(() => m.invalidateSize())
     ro.observe(el.current!)
     return () => {
       ro.disconnect()
