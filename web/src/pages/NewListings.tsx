@@ -349,10 +349,10 @@ interface RowProps {
 }
 
 /** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
- *  its fifth, asking against the estimate, then "Summary" ("Details" on a row with no written summary; opens in
- *  place), "Detailed view" (the detail panel) and "More" (the listing links and Hide). A click elsewhere on the row
- *  opens or closes the summary, as does a click in the opened summary (not on a link or button, nor one that ends a
- *  text selection); the toggle is the keyboard's way. */
+ *  its fifth, asking against the estimate, then "Detailed view" (the detail panel) and "More" (the listing links and
+ *  Hide). A click elsewhere on the row opens or closes the summary in place, as does a click in the opened summary
+ *  (not on a link or button, nor one that ends a text selection). The keyboard's way is a "Show summary" ("Show
+ *  details" on a row with no written summary) button, hidden until it has focus. */
 /** "More" on a row: "See listing 1", "See listing 2", ... (each a new tab, as the panel's listing links) and then Hide,
  *  in a small menu with the city menu's look and keys: arrows move, Escape and a click outside close it, focus goes
  *  back to the button. Drawn over the page (fixed, from the button's place) so no row, the list's edge or the map
@@ -447,8 +447,8 @@ function LedgerRowView({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifth
         <span className="muted lc-small lc-listed" title={c.date ? `Listed ${shortDate(c.date)}` : undefined}>{c.date ? `Listed ${listedAgo(daysSince(c.date))}` : 'List date not given'}</span>
       </div>
       <div className="g-act">
-        {more && <button type="button" className="lg-more-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
-          {c.summary ? 'Summary' : 'Details'}<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>}
+        {more && <button type="button" className="lg-act-btn lg-sum-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
+          {`${open ? 'Hide' : 'Show'} ${c.summary ? 'summary' : 'details'}`}</button>}
         <button type="button" className="lg-act-btn" onClick={() => onOpen(c.id)}>Detailed view</button>
         <RowMenu c={c} hidden={isHidden} onHide={() => toggleHide(c.id)} />
       </div>

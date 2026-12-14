@@ -99,14 +99,13 @@
 .lg-pos { display: inline-flex; align-items: center; gap: 6px; }
 .lg-pos i { width: 8px; height: 8px; border-radius: 50%; background: var(--pos); }
 .lc-listed { white-space: nowrap; }
-.g-act { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-.lg-more-btn { font: 400 15px var(--font-head); color: var(--text); background: none; border: 0; padding: 0 2px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-  text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; white-space: nowrap; }
-.lg-more-btn:hover { text-decoration-color: currentColor; }
-/* "Detailed view" and "More": quiet text buttons under the summary toggle */
+.g-act { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+/* "Detailed view" and "More": quiet text buttons. Before them, "Show summary": the keyboard's way to open the row
+ *  (a mouse clicks the row), out of sight until it has focus, then shown in place */
 .lg-act-btn { font: 500 13.5px var(--font); color: var(--brand-ink); background: none; border: 0; padding: 0 2px; min-height: 32px; cursor: pointer; white-space: nowrap;
   text-decoration: underline; text-underline-offset: 3px; }
-.lg-act-btn:focus-visible, .lg-more-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.lg-sum-btn:not(:focus) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lg-act-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .lg-menu-btn[aria-expanded="true"] { text-decoration-thickness: 2px; }
 /* the "More" menu (pages/NewListings.tsx RowMenu): the city menu's look, drawn over the page */
 .lg-menu { position: fixed; z-index: 1200; min-width: 180px; display: grid; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); }
@@ -127,7 +126,7 @@
   .lg-head { display: none; }
   .lg-grid { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 14px; grid-template-areas: "lot ask" "home home" "area area" "est est" "act act"; grid-template-rows: auto; }
   .lg-k { display: inline; font: 400 13px var(--font-head); color: var(--muted); }
-  .g-act { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; }
+  .g-act { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 4px 20px; }
   .lg-act-btn { min-height: 40px; }
   .lg-more { padding-left: 16px; }
 }
