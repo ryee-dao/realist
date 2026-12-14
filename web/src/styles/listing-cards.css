@@ -1,7 +1,9 @@
 /* New listings: map with cards (pages/NewListings.tsx, components/ListingsMap.tsx) */
 .lc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-/* the map's height (a block on top on phones; beside the list, the fixed pane's height, below) */
-.lc-split { --lc-map-h: 60vh; }
+/* the map's height: from its row's top on screen to the screen's foot (--lc-above: how far below the screen's top the
+   row starts, 0 once the page head has scrolled away; kept by pages/NewListings.tsx as the page scrolls), so the whole
+   map and key are in view at every scroll, and the map is the screen's height once pinned */
+.lc-split { --lc-map-h: max(380px, calc(100vh - var(--lc-above, 0px))); }
 .lc-small { font-size: 12.5px; }
 .lc-link { border: 0; background: none; padding: 0; color: var(--brand-ink); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 /* the count sits beside the h1, not in it (App.tsx .title-row): the row takes the h1's type so both share one line */
@@ -28,21 +30,13 @@
 
 /* layout */
 .lc-split { display: grid; grid-template-columns: minmax(260px, 3fr) minmax(0, 7fr); gap: 14px 20px; align-items: start; }
-/* beside the list (761px up, screens over 500px tall) the map is the page's main surface, flush with the side
-   navigation (over the page's left padding), no frame, and fixed on screen: where its column lies at the top of the
-   page, down to the screen's foot (--fx-*: the column's place, measured in pages/NewListings.tsx useFixedPane). It
-   never moves or changes size as the page scrolls: the page head scrolls up and away above it, the list scrolls
-   beside it, and the footer slides up over it. Its key lies over its foot. On phones (760px) it stacks behind the
-   List / Map switch */
-.lc-mapcol { min-width: 0; margin-left: -28px; }
-.lc-mappane { position: relative; }   /* the key's frame */
-.lc-mappane > .lc-map { border-radius: 0; background: var(--paper); }
+/* beside the list the map is the page's main surface: flush with the side navigation (over the page's left padding),
+   no frame, pinned at the screen's top once the page head has scrolled away and the screen's height (--lc-map-h), its
+   key over its foot; it lets go where the list ends, before the pager's foot and the footer, which spans under it. On
+   phones (760px) it stacks behind the List / Map switch, not pinned */
+.lc-mapcol { position: sticky; top: 0; min-width: 0; margin-left: -28px; }
+.lc-mapcol > .lc-map { border-radius: 0; background: var(--paper); }
 @media (max-width: 900px) { .lc-mapcol { margin-left: -16px; } }   /* the page's narrower padding there (styles.css .main) */
-@media (min-width: 761px) and (min-height: 501px) {
-  .lc-mapcol { height: var(--fx-h, 480px); --lc-map-h: var(--fx-h, 480px); }
-  .lc-mappane { position: fixed; z-index: 1; left: var(--fx-left); top: var(--fx-top); width: var(--fx-w); height: var(--fx-h); }
-  .lc-mappane > .lc-map { min-height: 0; }
-}
 .lc-map { min-height: 380px; }
 .lc-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 
@@ -221,6 +215,7 @@
 .lc-bar-track i.sold { background: var(--brand); }
 
 @media (max-width: 760px) {
+  .lc-split { --lc-map-h: 60vh; }
   .lc-toggle, .lc-drawer-btn { display: inline-flex; }
   .lc-drawer-btn.on { border-color: var(--brand); color: var(--brand-ink); }
   .lc-filters { display: none; order: 0; flex-basis: 100%; }
@@ -228,9 +223,9 @@
   .lc-sort > span { display: none; }
   .lc-controls { align-items: center; }
   .lc-split { grid-template-columns: minmax(0, 1fr); }
-  .lc-mapcol { margin-left: 0; }
-  .lc-mappane > .lc-map { border-radius: var(--radius); }
-  .lc-mappane > .lc-legend.over { position: static; margin-top: 8px; padding: 0; background: none; border: 0; }
+  .lc-mapcol { position: static; margin-left: 0; }
+  .lc-mapcol > .lc-map { border-radius: var(--radius); }
+  .lc-mapcol > .lc-legend.over { position: static; margin-top: 8px; padding: 0; background: none; border: 0; }
   .lc-split.view-list .lc-mapcol { display: none; }
   .lc-split.view-map .lc-list { display: none; }
 }

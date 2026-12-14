@@ -1,7 +1,7 @@
 import '../styles/finder.css'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Area, Areas, City, Grid, Listings, useData } from '../lib/data'
-import { cssVar, Theme, useFixedPane, useMedia } from '../lib/hooks'
+import { cssVar, Theme, useMedia } from '../lib/hooks'
 import { andList, monthLabel, num, pct, usd, usdCompact, zipsBeside } from '../lib/format'
 import { isThin, sharePct } from '../lib/listingsCard'
 import { incidentNoneLine, noIncidentData, NO_OPEN_DATA, gradeHollow, hollowStyle, hollowTip, propertyHead, PROPERTY_DEF, gradeTip, incidentsWord, Thin, whyThin, Graded, SPREAD_FLOOR_SD, gradeOf, gradeStyle, Fifth, FIFTH_MIN_POOL, FIFTH_WORDS, FIFTHS, fifthStyle, useRamp, WEAK_BELOW } from '../lib/grades'
@@ -101,18 +101,20 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
   // the sheets' room over the map, re-measured when the stage changes size (a resize or a turn across the breakpoint)
   const stageRef = useRef<HTMLDivElement>(null)
   const [pad, setPad] = useState<{ left: number; right: number; top: number; bottom: number } | null>(null)
-  // from 1000px the stage holds the place of the map pane, fixed on screen where the stage lies at the top of the page,
-  // down to 12px above the screen's foot (styles/finder.css)
-  useFixedPane(stageRef, data != null, 12)
   useEffect(() => {
     const el = stageRef.current
     if (!el) return
-    const measure = () => setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p })
+    // where the stage starts on screen, 12px at least: from 1000px the map's height runs from there to 12px above the
+    // screen's foot (finder.css --stage-above), so it fills the screen below the page head at the top and the screen
+    // once pinned. Kept in the scroll handler itself, not a frame later, so the map's foot never lifts
+    const above = () => el.style.setProperty('--stage-above', `${Math.max(12, Math.round(el.getBoundingClientRect().top))}px`)
+    const measure = () => { above(); setPad((old) => { const p = sheetPad(el); return p?.left === old?.left && p?.right === old?.right && p?.top === old?.top && p?.bottom === old?.bottom ? old : p }) }
     measure()
+    window.addEventListener('scroll', above, { passive: true })
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     if (el.parentElement) ro.observe(el.parentElement)   // the band above the stage grows (e.g. "Your areas" appears)
-    return () => ro.disconnect()
+    return () => { window.removeEventListener('scroll', above); ro.disconnect() }
   }, [data != null])   // eslint-disable-line react-hooks/exhaustive-deps
   const [byFifth, setByFifth] = useState(false)   // the ranked list, or every area's chip grouped by fifth
   const [tableOpen, setTableOpen] = useState(false)   // the full table, one tap away
@@ -309,8 +311,8 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
           it (styles/finder.css; .f-mapcard is display: contents there) */}
       <div className="f-stage" ref={stageRef}>
 
-        {/* laid over the map from 1000px, fixed with it (styles/finder.css): the goal in its own small sheet, the ranked
-            list in the sheet under it */}
+        {/* laid over the map from 1000px (styles/finder.css): the goal in its own small sheet, the ranked list in the
+            sheet under it and the all-areas table when open, running down the page over the pinned map */}
         <div className="f-over">
         <div className="f-sidecol">
           <section className={`f-sheet f-goalsheet f-controls ${tuning ? 'open' : ''}`} aria-label="Your goal">
@@ -386,6 +388,48 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
             {scored.length > 0 && <button className="lc-link f-tablebtn" aria-expanded={tableOpen} onClick={toggleTable}>{tableOpen ? 'Hide the table' : `See all ${scored.length} areas in a table`}</button>}
           </section>
         </div>
+
+          {tableOpen && <section className="card f-rank" ref={tableRef}>
+            <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} of your areas` : `${scored.length} areas ranked`}</h3></div>
+              {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Your areas ({watchlist.length})</button>}
+            </header>
+            {scored.length === 0 ? <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p> : (
+              <div className="table-scroll f-table">
+                <table className="data compact">
+                  <thead><tr>
+                    <th className="f-star-h" title="Your areas" aria-label="Save">★</th>
+                    <SortHead id="rank" label="#" sort={sort} onSort={onSort} />
+                    <SortHead id="name" label={city.areaNoun} sort={sort} onSort={onSort} />
+                    <SortHead id="score" label="Fifth, score" sort={sort} onSort={onSort} />
+                    {active.map((f) => f.id === 'property'
+                      ? <SortHeadTip key={f.id} id={f.id} label={propertyHead()} tip={PROPERTY_DEF} sort={sort} onSort={onSort} num className="f-inc-h" />
+                      : <SortHead key={f.id} id={f.id} label={f.id === 'crime' ? 'Violent / 1k' : f.id === 'yield' ? 'Gross yield' : f.short} sort={sort} onSort={onSort} num className={f.id === 'crime' ? 'f-inc-h' : undefined} />)}
+                  </tr></thead>
+                  <tbody>
+                    {listed.map((s) => {
+                      const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(', ')
+                      return (
+                        <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => openArea(s.area.key)}>
+                          <td className="f-star-c">{starButton(s.area)}</td>
+                          <td className="rank">{s.rank}</td>
+                          <td className="f-name" title={`${s.area.name}${sub ? `, ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
+                          <td><span className="f-ts"><Fifths fifth={s.fifth} n={scored.length} tip={fifthTip(s)} words={false} /><b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
+                          {active.map((f) => {
+                            const v = value(s.area, f.id)
+                            return (
+                              <td key={f.id} className="num">
+                                {v == null ? (INC.includes(f.id) && noIncidentData(s.area) ? <span className="f-nodata">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id)}</span>}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>}
         </div>
 
         <div className="f-mapcard">
@@ -412,48 +456,6 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
 
         </div>
       </div>
-
-      {tableOpen && <section className="card f-rank" ref={tableRef}>
-        <header className="card-head"><div><h3>{showOnlyWatch ? `${listed.length} of your areas` : `${scored.length} areas ranked`}</h3></div>
-          {watchlist.length > 0 && <button className={`ghost small f-watchchip ${showOnlyWatch ? 'on' : ''}`} aria-pressed={showOnlyWatch} onClick={() => setWatchOnly(!watchOnly)}>★ Your areas ({watchlist.length})</button>}
-        </header>
-        {scored.length === 0 ? <p className="muted">Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor.</p> : (
-          <div className="table-scroll f-table">
-            <table className="data compact">
-              <thead><tr>
-                <th className="f-star-h" title="Your areas" aria-label="Save">★</th>
-                <SortHead id="rank" label="#" sort={sort} onSort={onSort} />
-                <SortHead id="name" label={city.areaNoun} sort={sort} onSort={onSort} />
-                <SortHead id="score" label="Fifth, score" sort={sort} onSort={onSort} />
-                {active.map((f) => f.id === 'property'
-                  ? <SortHeadTip key={f.id} id={f.id} label={propertyHead()} tip={PROPERTY_DEF} sort={sort} onSort={onSort} num className="f-inc-h" />
-                  : <SortHead key={f.id} id={f.id} label={f.id === 'crime' ? 'Violent / 1k' : f.id === 'yield' ? 'Gross yield' : f.short} sort={sort} onSort={onSort} num className={f.id === 'crime' ? 'f-inc-h' : undefined} />)}
-              </tr></thead>
-              <tbody>
-                {listed.map((s) => {
-                  const sub = [s.area.group, zipsBeside(s.area.name, s.area.zips).join(' ')].filter(Boolean).join(', ')
-                  return (
-                    <tr key={s.area.key} className={`click ${s.area.key === sel?.area.key ? 'sel' : ''}`} onClick={() => openArea(s.area.key)}>
-                      <td className="f-star-c">{starButton(s.area)}</td>
-                      <td className="rank">{s.rank}</td>
-                      <td className="f-name" title={`${s.area.name}${sub ? `, ${sub}` : ''}`}><b>{s.area.name}</b>{s.missing.length > 0 && <span className="f-inc" title={`No ${s.missing.map((f) => missingWord(s.area, f)).join(', ')}`}>*</span>}{sub && <span className="muted f-name-sub"> {sub}</span>}</td>
-                      <td><span className="f-ts"><Fifths fifth={s.fifth} n={scored.length} tip={fifthTip(s)} words={false} /><b>{s.score}</b><span className="mini"><i style={{ width: `${s.score}%` }} /></span></span></td>
-                      {active.map((f) => {
-                        const v = value(s.area, f.id)
-                        return (
-                          <td key={f.id} className="num">
-                            {v == null ? (INC.includes(f.id) && noIncidentData(s.area) ? <span className="f-nodata">{NO_OPEN_DATA}</span> : THIN[f.id] ? <NAVal title={whyThin(s.area, THIN[f.id]!)} /> : <span className="f-nodata">no data</span>) : <span className="f-cell">{v}{gradeBox(s, f.id)}</span>}
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>}
 
     </div>
   )

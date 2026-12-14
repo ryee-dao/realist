@@ -90,11 +90,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .main { min-height: 100vh; min-height: 100dvh; }
 .footer { margin-top: auto; padding-top: 29px; border-top: 0; position: relative; }
 .footer::before { content: ""; position: absolute; top: 12px; left: 0; right: 0; border-top: 1px solid var(--line); }
-/* the footer passes over a map held fixed on screen (Find areas, New listings): above it, on the page's ground out to
-   the page's edges and foot */
-.footer { z-index: 3; }
-.footer::after { content: ""; position: absolute; z-index: -1; inset: 0 -28px -40px; background: var(--water); }
-@media (max-width: 900px) { .footer::after { inset: 0 -16px -16px; } }
 .footnote { color: var(--muted); font-size: 12.5px; max-width: 90ch; margin: 0; }
 .loading { padding: 60px 0; text-align: center; color: var(--muted); }
 .notice { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 12px 16px; }
