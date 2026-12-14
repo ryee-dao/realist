@@ -15,6 +15,7 @@ import { safeUrl } from '../lib/safeUrl'
 import { clearCount, Inconsistency, lessClearCount, listingLabel, oddHead, pairCrops, pairedOnly, shownFindings } from '../lib/findings'
 import { MiniBar, Tip } from './MiniBar'
 import { cardTags, LISTING_SAYS, TagChips } from './listingTags'
+import { typeLabel } from '../lib/headline'
 
 /** <city>/listing-detail/<name>.json, written by engine/listing_cards.py and loaded on first open. */
 export interface Detail {
@@ -150,7 +151,7 @@ function Overview({ c, detail, loaded }: { c: Card; detail: Detail | null; loade
     ['Beds', f.beds != null ? String(f.beds) : null, recordDiffers(c, 'beds')], ['Baths', f.baths != null ? String(f.baths) : null, recordDiffers(c, 'baths')],
     ['Size', f.sqft ? `${f.sqft.toLocaleString('en-US')} sq ft` : null, recordDiffers(c, 'sqft')],
     ['$/sq ft', f.sqft && c.price ? `$${Math.round(c.price / f.sqft)}` : null, null],
-    ['Built', detail?.record?.yearBuilt ? String(detail.record.yearBuilt) : null, null], ['Type', f.homeType ?? f.type ?? null, recordDiffers(c, 'type')],
+    ['Built', detail?.record?.yearBuilt ? String(detail.record.yearBuilt) : null, null], ['Type', f.homeType ?? f.type ? typeLabel(f) : null, recordDiffers(c, 'type')],
   ] as [string, string | null, string | null][]).filter((x): x is [string, string, string | null] => x[1] != null)
   // photo findings are in their own tab
   const tags = cardTags(c)

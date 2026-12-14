@@ -352,8 +352,8 @@ interface RowProps {
 }
 
 /** Left to right: the lot drawing, asking price, headline over the address, facts and city-record line, the area and
- *  its fifth, asking against the estimate, then "Summary" (opens in place), the listing links and "Hide". A click
- *  elsewhere on the row opens the detail panel. */
+ *  its fifth, asking against the estimate, then "Summary" ("Details" on a row with no written summary; opens in
+ *  place), the listing links and "Hide". A click elsewhere on the row opens the detail panel. */
 function LedgerRow({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifthTip, naTip, daysSince, hiddenSet, toggleHide, photoCity, onOpen, priced, compared }: RowProps) {
   const [open, setOpen] = useState(false)
   const moreId = useId()
@@ -396,7 +396,7 @@ function LedgerRow({ c, lot, lotBox, on, onHover, city, fifths, rankN, fifthTip,
       </div>
       <div className="g-act">
         {more && <button type="button" className="lg-more-btn" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen(!open)}>
-          Summary<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>}
+          {c.summary ? 'Summary' : 'Details'}<svg aria-hidden="true" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6"><path d={open ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} /></svg></button>}
         <ListingLinks c={c} className="lg-links" bare />
         <button className="lc-link lg-hide" onClick={() => toggleHide(c.id)}>{isHidden ? 'Unhide' : 'Hide'}</button>
       </div>

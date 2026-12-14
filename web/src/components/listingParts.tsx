@@ -2,11 +2,12 @@
 import { InfoTip } from './InfoTip'
 import { CSSProperties, useState } from 'react'
 import { usdCompact } from '../lib/format'
+import { typeLabel } from '../lib/headline'
 import { dataPath, safeUrl } from '../lib/safeUrl'
 import { clearCount, isPhotoLabelNote, ODD_MSG, photoLabelNote } from '../lib/findings'
 import { placeTip } from './bits'
 import { cardTags, DescTag, LISTING_SAYS } from './listingTags'
-import { recordLine, sqftDiffers } from '../lib/recordLine'
+import { basedOn, recordLine, sqftDiffers } from '../lib/recordLine'
 import type { Reason } from '../lib/reasons'
 
 
@@ -222,7 +223,7 @@ const HALF_BATH = 'City records often leave out half baths'
 export function FactsLine({ c }: { c: Card }) {
   const fx = c.facts
   const items = [fx.beds != null ? `${fx.beds} bd` : null, fx.baths != null ? `${fx.baths} ba` : null,
-    fx.sqft ? `${fx.sqft.toLocaleString('en-US')} sq ft` : null, fx.homeType ?? fx.type ?? null].filter(Boolean)
+    fx.sqft ? `${fx.sqft.toLocaleString('en-US')} sq ft` : null, typeLabel(fx)].filter(Boolean)
   return items.length ? <div className="lc-facts">{items.join(', ')}</div> : null
 }
 /** One line under the facts on how they compare with the city record (lib/recordLine.ts): every field the record
@@ -252,15 +253,6 @@ export function ReasonLine({ r }: { r: Reason }) {
     {r.tip ? <InfoTip tip={r.tip} className="lc-sold-why" label={`${r.text} ${r.tip}`}>{r.text}</InfoTip> : r.text}</p>
 }
 
-/** "Based on the city record: 3 bd, 1,114 sq ft": only when the listing and the record differ. */
-export function basedOn(e: Estimate): string | null {
-  const cmp = e.compare
-  if (!cmp?.differ.length) return null
-  const r = cmp.record
-  const bits = [r.beds != null && `${r.beds} bd`, cmp.differ.includes('baths') && r.baths != null && `${r.baths} ba`,
-    r.sqft && `${r.sqft.toLocaleString('en-US')} sq ft`, cmp.differ.includes('type') && r.type && String(r.type).toLowerCase()].filter(Boolean)
-  return bits.length ? `Based on the city record: ${bits.join(', ')}` : null
-}
 
 /** The yellow "!" warning marker (same look and hover/tap behaviour as the few-sales marker on the Market page). */
 export function WarnMark({ tip = LOW_MSG }: { tip?: string }) {

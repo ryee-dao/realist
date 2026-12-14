@@ -1,6 +1,10 @@
-// Run with: node src/lib/recordLine.test.mjs   (Node 22.18+ strips the TypeScript types in recordLine.ts)
+// Run with: node src/lib/recordLine.test.mjs   (Node 22.18+ strips the TypeScript types; the hook below lets
+// recordLine.ts import its neighbours without the .ts extension, as Vite does)
 import assert from 'node:assert/strict'
-import { recordLine, recordsCompared, sqftDiffers } from './recordLine.ts'
+import { register } from 'node:module'
+register('data:text/javascript,' + encodeURIComponent(
+  'export async function resolve(s, c, next) { try { return await next(s, c) } catch (e) { if (s.startsWith(".") && !/\\.[a-z]+$/.test(s)) return next(s + ".ts", c); throw e } }'))
+const { basedOn, recordLine, recordsCompared, sqftDiffers } = await import('./recordLine.ts')
 
 const cmp = (listing, record, differ) => ({ facts: listing, estimate: { compare: { listing, record, differ } } })
 
@@ -54,5 +58,13 @@ assert.deepEqual(recordLine(cmp({ beds: 3, baths: 4, sqft: 1000 }, { beds: '3', 
 assert.equal(recordsCompared([{ facts: {} }, { facts: {}, estimate: { kind: 'model', value: 1 } }]), false)
 assert.equal(recordsCompared([]), false)
 assert.equal(recordsCompared([{ facts: {} }, cmp({ beds: 3 }, { beds: '3' }, [])]), true)
+
+// the estimate's note: it is always built from the city record, so any floor-area difference is said, as on the record line
+const est = (listing, record, differ) => ({ kind: 'model', value: 1, compare: { listing, record, differ } })
+assert.equal(basedOn(est({ sqft: 1504, beds: 3 }, { sqft: 1500, beds: '3' }, [])), 'Based on the city record: 3 bd, 1,500 sq ft')
+assert.equal(basedOn(est({ sqft: 2000, beds: 3 }, { sqft: 1500, beds: '3' }, ['sqft'])), 'Based on the city record: 3 bd, 1,500 sq ft')
+assert.equal(basedOn(est({ sqft: 1500, beds: 3 }, { sqft: 1500, beds: '3' }, [])), null)
+assert.equal(basedOn(est({ beds: 4 }, { beds: '3', sqft: 1500 }, ['beds'])), 'Based on the city record: 3 bd, 1,500 sq ft')
+assert.equal(basedOn({ kind: 'model', value: 1 }), null)
 
 console.log('recordLine tests passed')
