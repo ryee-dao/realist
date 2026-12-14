@@ -65,7 +65,8 @@
 .page-head .page-name { font-weight: 500; color: var(--muted); font-size: 0.72em; }
 .city-pick { position: relative; display: inline-flex; }
 .city-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--radius); padding: 0 6px; margin: 0 -6px; }
-.city-btn:hover, .city-pick.open .city-btn { background: var(--surface); }
+/* a faint ink tint, not a white block: the page behind is the water colour */
+.city-btn:hover, .city-pick.open .city-btn { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .city-btn:focus-visible { outline: 2px solid var(--ink); }
 .city-btn svg { color: var(--ink); transition: transform 0.15s; }
 .city-pick.open .city-btn svg { transform: rotate(180deg); }

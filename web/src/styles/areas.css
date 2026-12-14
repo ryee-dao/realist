@@ -75,7 +75,9 @@
 .a-head h2 .city-btn { font: inherit; color: inherit; }
 .a-head h2 .city-btn.invite { color: var(--text-2); }
 .area-menu { width: min(340px, calc(100vw - 32px)); gap: 6px; font: 400 15px var(--font); }
-.area-menu input { width: 100%; box-sizing: border-box; }
+/* the search field: a line under the text that darkens on focus, in place of a boxed field and focus ring */
+.area-menu input { width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid var(--sheet-edge); border-radius: 0; background: transparent; padding: 8px 9px; font: inherit; color: var(--text); }
+.area-menu input:focus, .area-menu input:focus-visible { outline: none; border-bottom-color: var(--ink); }
 .area-menu-list { display: grid; gap: 2px; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .area-menu-list button { all: unset; box-sizing: border-box; cursor: pointer; padding: 8px 12px 8px 9px; border-radius: var(--radius); border-left: 3px solid transparent; font: 500 15px var(--font); color: var(--text); }
 .area-menu-list button:hover, .area-menu-list button:focus-visible { background: var(--surface-2); }
