@@ -86,6 +86,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] "Change / Done" button opens and closes the tuning panel (`aria-expanded`) (Screener.tsx:221)
 - [ ] "<n> hidden by must-haves" with a hover list of the hidden areas and why (first 40, then "and N more") (Screener.tsx:222, 176)
 - [ ] Goal buttons: Rental income, Buy and hold, Homebuyer, Balanced, plus "Custom" while weights match none; choosing a goal clears all must-haves (Screener.tsx:226, lib/goal.ts:33-36, components/GoalWeights.tsx:8-11)
+- [ ] Slider labels show the long factor name on wide screens and the short name on narrow ones (GoalWeights.tsx:22)
 - [ ] Max price ($) text box, digits only, placeholder "No limit" (Screener.tsx:229)
 - [ ] Min sales / yr menu: 12, 30 (default), 60, 120, 250 (Screener.tsx:231)
 - [ ] One 0 to 5 slider per factor offered, with "ignored" or "weight N" and a hover hint; factors: Rental yield, 5-yr growth, 1-yr growth, Lower price, Active market, Fewer violent incidents, Fewer property incidents (GoalWeights.tsx:14-30, lib/goal.ts:23-29); shows long label wide and short label narrow (GoalWeights.tsx:24)
@@ -144,6 +145,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] "★ Your areas (N)" chip filters the table to starred areas (Screener.tsx:348)
 - [ ] Empty message "Nothing fits. Raise the price limit, lower the sales minimum, or weight at least one factor." (Screener.tsx:350)
 - [ ] Sortable columns: star, #, area name, Tier · score (with a score bar), then one column per weighted factor (Violent / 1k, property with definition popover, Gross yield, others); click sorts, second click reverses (Screener.tsx:353-361, 179)
+- [ ] Table star column header has title "Your areas" and aria label "Save"; the name cell has a hover title "<name> · <group ZIPs>" (Screener.tsx:354, 369)
 - [ ] Row shows name, group and ZIPs, "*" with a hover note when data is missing; click selects the row (Screener.tsx:366-370)
 - [ ] Cell grade squares with popovers; growth cells add the range detail (Screener.tsx:375)
 
@@ -222,9 +224,11 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] External arrow link to the publisher's listing, new tab, title "Open on <source>" (NewListings.tsx:375). Note for later tasks: the Global Constraints say the listings pages do not name source sites; this link and the "<source> ↗" links below name them today
 - [ ] Area line: tier square (popover naming the goal) or N/A square (popover with reason), then a link to `#/<city>/areas?area=<key>` titled "<noun>: <name>. Detailed view"; shown under the address on a phone and right-aligned on wider screens (NewListings.tsx:358-363, 376, 381)
 - [ ] Facts line "2 bd · 1 ba · 1,114 sq ft · Single family", with the city record's value where it differs: a "City record: ..." chip with differing figures bold, half-bath note and "Not in the city record" popovers (components/listingParts.tsx:200-255, NewListings.tsx:377)
-- [ ] `?diff=inline|line|chip` (in the query or after the hash) overrides how record differences are drawn; default chip (listingParts.tsx:225-236)
+- [ ] `?diff=inline|line|chip` (in the query or after the hash) overrides how record differences are drawn; default chip (listingParts.tsx:225-236). Developer display switch, may be removed with its modes
+- [ ] `?tint=single|redgreen` (in the query or after the hash, read once at load) overrides the estimate chip tint mode: "single" is one amber tone with an up or down arrow, "redgreen" is red above the range and green below. Developer display switch, may be removed with its modes (components/listingParts.tsx:98-104)
 - [ ] Estimate chip (right side) with popover breakdown: estimate and range, rough-estimate note, "Based on the city record", gap "Asking N% over/under the estimate", photo-adjusted figure, "Typical home" base and the parts that move it (area, size, etc., at least 3%, top 5), condo basis (city value and recent condo sales adjustment) (NewListings.tsx:429-437, listingParts.tsx:341-380)
 - [ ] Chip is plain inside the usual range, tinted with an up or down marker outside it, hollow when rough; screen-reader label states estimate, roughness and position (listingParts.tsx:93-137)
+- [ ] Chip tint strength has three steps by how far asking sits beyond the range edge: up to 10% of the estimate, 10 to 25%, over 25% (listingParts.tsx:105-114, 133)
 - [ ] "No estimate" chip with the reason in a popover, only where the place has estimates (priced) (NewListings.tsx:203, 380, 431-433)
 - [ ] Range bar: the usual range as a band, asking price as a marker, ends labelled, label "8 in 10 similar homes sold between X and Y" (NewListings.tsx:385, listingParts.tsx:169-191)
 - [ ] Condo basis line "City's assessed value, adjusted to recent condo sales" (NewListings.tsx:386)
@@ -234,6 +238,8 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] Footer of the card: source link(s) "<source> ↗" to each publisher listing; "Hide / Unhide" button (NewListings.tsx:392-395)
 - [ ] Hidden homes stay out of the list unless "show" is chosen, then they appear dimmed (NewListings.tsx:125, 364)
 - [ ] Cards carry `data-id`, `on` class for hover or picked (NewListings.tsx:364)
+- [ ] Crop thumbnails on a card have the title "<label>. Crop of a <credit> photo; opens the listing."; the "+N" link has "More crops of <credit> photos; opens the listing."; the external arrow has aria label "Open the publisher's listing" (NewListings.tsx:375, 421-423)
+- [ ] The "Filters (N)" count counts the areas filter as one however many areas are chosen, and the watchlist toggle as one (NewListings.tsx:222)
 
 ### Detail panel (`components/ListingPanel.tsx`; `?home=<id>`)
 - [ ] Opens as a slide-in panel (full-screen sheet on phones); `?home=<id>` in the hash; opening pushes a history entry so Back closes it; Close uses history.back when it pushed (NewListings.tsx:178-189, ListingPanel.tsx:99-100)
@@ -254,6 +260,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 #### Findings tab (photos)
 - [ ] "No photos analysed for this place." where the city has no photo reading; "Photos not analysed yet." / the reason text; "Loading…" (ListingPanel.tsx:241-248)
 - [ ] Condition chip (from the photos, "from a few photos" when thin) and "N findings in photos"; method line (ListingPanel.tsx:252-254)
+- [ ] Condition chip hover title: "From the listing photos", or "From a few of the listing photos" when thin (listingParts.tsx:83)
 - [ ] Findings grouped by room (Exterior, Yard, Utility room, Bedroom 1, Unknown bedroom, Kitchen...), rooms with most findings first, numbered rooms in order, Unknown room last; each line "Label, item" with crops (ListingPanel.tsx:199-237, 255-266)
 - [ ] Crop images with marks (box or point); click enlarges (ListingPanel.tsx:258-264)
 - [ ] "Photo inconsistencies (N)" group with purple mark and a pair of crops "Photo A" / "Photo B" per item (ListingPanel.tsx:267-278)
@@ -261,6 +268,7 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] "Crops of <credit> photos (tap to enlarge)" and a link "all photos on <credit> ↗" (ListingPanel.tsx:281). Note: this is the publishers' photo link the Global Constraints rule out for new work; record it here so its removal is deliberate
 - [ ] Listing's own photo label ("Listing label: ...") and "Not shown in photos: ..." line (ListingPanel.tsx:282-283)
 - [ ] Lightbox: enlarged crop sized to the screen, caption with evidence text, "N of M", credit and listing link, "Hide marks / Show marks" toggle, previous and next buttons, ArrowLeft/ArrowRight keys, swipe left or right, Escape and backdrop click and X close, focus on close (ListingPanel.tsx:360-397)
+- [ ] Lightbox caption carries the "!" low-confidence mark for a low-confidence finding (ListingPanel.tsx:388)
 
 #### Price tab
 - [ ] "Estimate" section with the full breakdown, range bar, "8 in 10 similar homes sold between...", and the "Worth checking" list (photo findings, not shown in photos, listing label, minus tags) for homes asking outside the usual range (ListingPanel.tsx:287-295, listingParts.tsx:151-165, 193-198)
@@ -343,6 +351,8 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] Eight one-click questions (`aria-pressed`, disabled until ready): What sells under $250K, and where? Where are 3-bed homes cheapest per sq ft? Where does $400K buy 1,500+ sq ft? How have prices moved year by year? Homes sold twice within 2 years: how much did the price change? Where did typical prices rise most this year? Recent sales at under half the area's typical price. Do prices change with the season? (Explore.tsx:151-243, 561-570)
 - [ ] Questions whose preset matches no sale in the city (San Francisco near $400K) or that need beds or size the city lacks are not offered (Explore.tsx:146, 390-400)
 - [ ] An answered question shows its text and note, "Adjust the filters to refine" for filter presets, and "← Back to search" for SQL answers (Explore.tsx:884, 1051-1052)
+- [ ] Answers to quick questions and SQL also say "Whole city; the filters do not apply here."; "Working it out…" while waiting; "Nothing matched." for no rows; "≈" on prices beside an address where estimated (San Francisco) (Explore.tsx:1053, 1056, 1075, 1095)
+- [ ] Hand-written SQL result columns are formatted by a guess from the column name (dates, percents, dollars, plain numbers) (Explore.tsx:264-271)
 - [ ] SQL answers: stats tiles (flips: Homes sold twice, Typical change, Typical $ change, Sold for more), result table with a "Bars show" switch, "Show more" in steps of 100, row count line "N rows (first N kept; CSV has all)" (Explore.tsx:186-193, 1058-1105)
 
 ### Search sold homes (filter panel; a drawer behind a Filters button on phones, with a scrim and a close "×")
@@ -350,16 +360,23 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] Sold in the last: 6 mo, 1 yr, 2 yr, 3 yr, 5 yr, All; dated cities read "Sold in the ... to <month>"; titles warn when only some years are loaded (Explore.tsx:46-48, 743-750)
 - [ ] Price: Min and Max menus (50K to 3M) (Explore.tsx:44, 753-760)
 - [ ] Beds: Any, 1 to 4, 5+; shown where the city has bed counts (Explore.tsx:762-770)
+- [ ] Note "Beds recorded for N% of sales; the rest are left out." under Beds when a bed filter is set and coverage is under 90% (Explore.tsx:769)
 - [ ] Home type chips, multi-select (Explore.tsx:772-780)
 - [ ] Size (sq ft): Min and Max menus (500 to 4,000) (Explore.tsx:45, 783-790)
+- [ ] Note "Size recorded for N% of sales; the rest are left out." under Size when a size filter is set and coverage is under 90% (Explore.tsx:790)
 - [ ] "Clear all" and "Show N homes" (Explore.tsx:793-795)
+- [ ] "Clear all" also resets the grouping, ranking and sort and returns to search; it is disabled when nothing is set and the period is 12 months; the other button reads "Show results" when no count exists (Explore.tsx:551, 794-795)
 - [ ] Filters button on the toolbar, with the active count (Explore.tsx:580)
+- [ ] On a phone the open drawer locks the page behind it from scrolling and a tap on the scrim closes it; choosing a quick question closes the drawer and scrolls to the results (Explore.tsx:418-423, 490, 502, 576)
 
 ### Results
 - [ ] Headline "N homes sold <filters in words>", or "N sales seen in tax records" for San Francisco; "Searching…" (Explore.tsx:888-890)
 - [ ] Four tiles: Typical price, Most sold between (middle half), Typical $/sq ft (with the share that has a size), Homes sold or Sales seen with the date span (Explore.tsx:891-897)
+- [ ] Tile foot texts: "median sold price", "middle half of sales", "No floor area on record" / "N% have a size on record" / "where size is known", and the date span (Explore.tsx:892-896)
+- [ ] Wait texts "Getting the sales ready…" and, when loading failed, "Results appear once the sales load."; after Cancel, "Stopped." adds "Change a filter or pick a question to search again." (Explore.tsx:593, 597)
 - [ ] "No sales match. Try a wider price range or a longer period." (Explore.tsx:898)
 - [ ] "Break down by": Nothing, <area noun>, Year, Home type; group table with "Rank by" Sales / Price / $/sq ft, ascending or descending toggle, bars, click a name to show only it, "Show all N" / "Show fewer"; "Sales seen" label for San Francisco (Explore.tsx:900-913, 944-1000)
+- [ ] Group table rule: with Price or $/sq ft ranking, groups with under 5 sales are left out and counted in "N <areas|groups> with under 5 sales not ranked"; years are always ranked; foot notes "Tap a name to filter to it." and, for San Francisco years, "Counts are sales seen in tax records, not every sale; the newest year is provisional." (Explore.tsx:53, 952, 996-998)
 - [ ] "The sales" list with Sort menu (Newest, Oldest, Price high to low, low to high, $/sq ft low to high, Biggest; the last two only where sizes are known), 25 per page, "← Prev / Next →" and "N to N of N"; "≈" on estimated prices; per-row price source for Alameda (Explore.tsx:13, 917-931, 1010-1020)
 - [ ] Toolbar: "Cancel" while a slow query runs, "Copy link" (copies the address, shows "Link copied"), "Download CSV" (file `realist-<city>-sales.csv`, or `realist-<city>-<question>.csv`) (Explore.tsx:583-587, 505-530)
 - [ ] "Answered in N ms/s, on your device." (Explore.tsx:614)
@@ -371,6 +388,8 @@ A city whose newest prices are older than 18 months (San Francisco) shows the da
 - [ ] SQL box (label "SQL query", placeholder example), "Run" (Ctrl or Cmd + Enter also runs), "Cancel", "Start from what is on screen", hint "Ctrl/⌘ + Enter runs. DuckDB SQL." (Explore.tsx:623, 1117-1125)
 - [ ] Column list: tables `sales` and `areas` with every column and type, folded `details`, `sales` open; note about `USING (area)` (Explore.tsx:1130-1148, lib/querySchema.ts)
 - [ ] Read-only copy in the browser; a query in a shared link shows in the box but never runs until Run is pressed (Explore.tsx:299-305)
+- [ ] Note under the SQL box for a shared link: "This link came with a query. Read it, then press Run." (Explore.tsx:627)
+- [ ] Page footnote, by city: San Francisco tax-roll estimate note; Alameda County "Recorded sales from <month> · ≈ earlier prices estimated from the tax roll"; else "Recorded sales only"; then "typical = median · not adjusted for inflation · runs on your device, nothing is sent" (Explore.tsx:633-634)
 
 ### Addresses (all after `?` in the hash, kept in step by replaceState)
 - [ ] `in` (places joined by `~`), `w` (months), `lo`, `hi`, `beds`, `t` (types joined by `~`), `s1`, `s2`, `g` (none, area, year, type), `m` (sales, price, ppsf), `asc=1`, `o` (new, old, priceDown, priceUp, ppsfUp, big), `ask` (question id), `sql`, `data` (full, recent, parquet) (Explore.tsx:15-25, 100-134, 323-325)
@@ -481,5 +500,5 @@ localStorage keys:
 
 Address parameters:
 - [ ] Route: `#/`, `#/<city>/<page>`, `#/engine`, `#/about`, `#/methods`, old `#/<city>/sales`, old `#/pipeline` (hooks.ts:20-26, App.tsx:68-69)
-- [ ] Page query (before the `#`): `?theme=dark|light` (public/theme.js), `?w=` and `?must=` and `?inc=1` (Find areas), `?metric=` (Neighborhoods, Crime), `?city=` (Data Engine), `?diff=` (listing cards)
+- [ ] Page query (before the `#`): `?theme=dark|light` (public/theme.js), `?w=` and `?must=` and `?inc=1` (Find areas), `?metric=` (Neighborhoods, Crime), `?city=` (Data Engine), `?diff=` and `?tint=` (listing cards; developer display switches, may be removed with their modes)
 - [ ] Hash query: Find areas `inc=1`; Neighborhoods `area`; Market `area`; New listings `min max beds baths tier cond est sort page home areas watch`; Explore `in w lo hi beds t s1 s2 g m asc o ask sql data`; Methods `<topic or answer id>`
