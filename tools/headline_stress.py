@@ -23,6 +23,15 @@ harmless words and force the headline to lead with them ("virtually staged" phot
 substantial renovation), from problems no term catches ("taken down to studs", "needs substantial renovation"), and
 from trivial leads or dropped qualifiers ("paid by seller"). Per the plan, misleading ones mean a rule change and a
 rerun: SHOW_HEADLINE stays off. Full report: .superpowers/sdd/2026-12-14-realist-redesign/task-11-report.md.
+
+Run 2, 2026-12-14 (fact-headline-v3; the same 130 plus 20 new problem homes; v4 landed during the review and was
+checked by code only): 137 of 150 written; 121 right, 0 wrong, 0 judging, 16 misleading. 13 got none (3 "a
+sentence", 3 "must-not-miss term absent", 3 "empty", 2 "too long", 1 "added words", 1 held back unasked). Of the
+first run's 16 misleading rows, 11 are fixed or now get the plain headline. The deal-first lead brought a new kind
+of trivial lead (what the HOA fee or assessment includes, pets, furniture, a seller-paid flip tax). Other cases: a
+fact cut so that it loses its subject ("Tenant pays $6,000 a month" for a restaurant unit), "fire sprinklers" taken
+as fire, "requires full renovation" not counted as a problem, "must be sold together with the adjacent home" not a
+term, and a must rule that is met by the milder of two condition problems. SHOW_HEADLINE stays off.
 """
 import argparse
 import json
@@ -81,8 +90,10 @@ def pick(pending, n, seed):
     return [ls.listing_key(h) for h, _, _ in chosen]
 
 
-def rows_for(city, keys, homes, results, items=None):
-    """One review row per sampled key: what the sheet shows."""
+def rows_for(city, keys, homes, results, items=None, version=None):
+    """One review row per sampled key: what the sheet shows. ``version``: the HEADLINE_VERSION the run wrote (default
+    today's), so a sheet can still be read after the rules moved on."""
+    version = version or ls.HEADLINE_VERSION
     by_key = {ls.listing_key(h): h for h in homes}
     items = items or {}
     out = []
@@ -93,11 +104,11 @@ def rows_for(city, keys, homes, results, items=None):
         net = r.get("safetyNet") if isinstance(r.get("safetyNet"), dict) else {}
         must = ls.headline_must(r.get("facts") or [], net.get("covered") or [])
         item = items.get(k) or {}
-        written = r.get("headline") if r.get("headlineVersion") == ls.HEADLINE_VERSION else None
+        written = r.get("headline") if r.get("headlineVersion") == version else None
         out.append({
             "city": city, "key": k, "home": ls.home_word(h), "headline": written,
             "why": None if written else (item.get("headlineWhy") or (
-                "rejected" if r.get("headlineVersion") == ls.HEADLINE_VERSION else "not tried")),
+                "rejected" if r.get("headlineVersion") == version else "not tried")),
             "raw": item.get("headlineRaw") or [], "must": list(must), "required": list(ls._required(must)),
             "covered": list(net.get("covered") or []), "missed": list(net.get("missed") or []),
             "facts": [f"{f.get('text')} ({f.get('kind')})" for f in r.get("facts") or []],
@@ -150,6 +161,7 @@ def main(argv=None):
     sub.choices["sample"].add_argument("--seed", type=int, default=SEED)
     sub.choices["sheet"].add_argument("--items", type=Path, help="the run's report items, by key (why and raw)")
     sub.choices["sheet"].add_argument("--out", type=Path, required=True)
+    sub.choices["sheet"].add_argument("--version", help="the HEADLINE_VERSION the run wrote (default: today's)")
     a = p.parse_args(argv)
     if a.cmd == "sample":
         keys = {}
@@ -166,7 +178,7 @@ def main(argv=None):
     rows = []
     for city in CITIES:
         homes, results = load(a.output, a.cache_dir, city)
-        rows += rows_for(city, keys.get(city) or [], homes, results, items)
+        rows += rows_for(city, keys.get(city) or [], homes, results, items, a.version)
     a.out.write_text(sheet(rows))
     for city, c in counts(rows).items():
         print(f"{city}: {c['sampled']} sampled ({c['problem']} with a problem or sale term), {c['written']} written, "
