@@ -53,6 +53,8 @@ class SummaryRowsTest(unittest.TestCase):
         answer = {"listings": [{"id": "AB", "summary": "S."}, {"id": "CD", "summary": None}, {"id": "XX", "summary": "x"}]}
         self.assertEqual(ai_answers.parse_rewrite(answer, ["AB", "CD"]), {"AB": {"summary": "S."}})
         self.assertEqual(ai_answers.parse_rewrite({"listings": "x"}, ["AB"]), {})
+        self.assertEqual(ai_answers.parse_rewrite({"listings": [{"id": "AB", "headline": "H"}, {"id": "CD", "summary": "S."}]},
+                                                  ["AB", "CD"], "headline"), {"AB": {"headline": "H"}})
 
     def test_the_asker_reads_through_it(self):
         class Backend:

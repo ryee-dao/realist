@@ -5,7 +5,7 @@ and read what it prints here:
 
   parse_output(stdout)        the result object and the rate-limit events from `--output-format json` or `stream-json`
   structured(out, default)    the model's structured answer inside that result object
-  parse_answer / parse_rewrite   the summaries' answers, by the call's own labels
+  parse_answer / parse_rewrite   the summaries' answers (and headlines), by the call's own labels
 
 Everything else stays in the big files and is never editable by the repair job (engine/repair/gate.py): the prompts
 and response schemas, the command's flags and its locked-down tools, the checks on every answer (validate_tags, the
@@ -64,11 +64,12 @@ def parse_answer(answer, labels):
     return out
 
 
-def parse_rewrite(answer, labels):
-    """The summaries' second pass: {label: {"summary": text}} for the call's own labels."""
+def parse_rewrite(answer, labels, field="summary"):
+    """The summaries' second pass: {label: {"summary": text}} for the call's own labels (``field="headline"``: the
+    headline pass, {label: {"headline": text}})."""
     out = {}
     rows = answer.get("listings") if isinstance(answer, dict) else None
     for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and row.get("id") in labels and row["id"] not in out and isinstance(row.get("summary"), str):
-            out[row["id"]] = {"summary": row["summary"]}
+        if isinstance(row, dict) and row.get("id") in labels and row["id"] not in out and isinstance(row.get(field), str):
+            out[row["id"]] = {field: row[field]}
     return out

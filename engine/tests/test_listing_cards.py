@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import random
@@ -5,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from engine import listing_cards as lc
 from engine import model
@@ -1232,6 +1234,71 @@ class FactTests(unittest.TestCase):
             self.assertEqual(json.loads((root / "philadelphia" / "listing-detail" / "d1.json").read_text()), {"id": "k"})
             self.assertNotIn("summary", json.loads((root / "philadelphia" / "listing-cards.json").read_text())["cards"][0])
             self.assertEqual(lc.read_removals(removals), {"https://m.test/a"})
+
+    def test_remove_description_strips_the_headline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp, "site")
+            (root / "philadelphia").mkdir(parents=True)
+            lc.write_json(root / "philadelphia" / "listing-cards.json",
+                          {"cards": [{"id": "k", "url": "https://m.test/a", "links": [], "headline": "Sold as-is"}]})
+            lc.remove_description(root, "https://m.test/a", path=Path(tmp, "removals.txt"), log=lambda *_: None)
+            self.assertNotIn("headline", json.loads((root / "philadelphia" / "listing-cards.json").read_text())["cards"][0])
+
+
+class HeadlineTests(unittest.TestCase):
+    """The written headline (listing_summary's headline pass): on the card only while SHOW_HEADLINE is on, under the
+    same window and takedowns as the facts, never naming the street, the area or the city."""
+    TEXT = "Sold as-is. Three units with a garage. Cash only."
+
+    def build(self, headline="Three units, sold as-is", days=0, removals=None, show=None):
+        from engine import listing_summary as ls
+        with tempfile.TemporaryDirectory() as tmp:
+            root, summaries = Path(tmp, "site"), Path(tmp, "store", "listing-analysis")
+            rows = [row("https://x/1", "100 Main Street, Philadelphia, PA 19125", "2026-11-20", 250000, sqft=1200, beds=3,
+                        description=self.TEXT)]
+            write(root, "philadelphia/listings.json", {"asOf": "2026-11-24T00:00:00+00:00", "rows": rows})
+            ls.save_store(summaries, "philadelphia", {rows[0]["key"]: {
+                "hash": ls.text_hash(self.TEXT), "facts": [{"text": "Sold as-is", "kind": "issue"},
+                                                           {"text": "Three units", "kind": "terms"}],
+                "headline": headline, "headlineVersion": ls.HEADLINE_VERSION}})
+            patches = [mock.patch.object(lc, "SHOW_HEADLINE", show)] if show is not None else []
+            if removals:
+                Path(tmp, "removals.txt").write_text(removals + "\n")
+                patches.append(mock.patch.object(lc, "DESCRIPTION_REMOVALS", Path(tmp, "removals.txt")))
+            with contextlib.ExitStack() as stack:
+                for p in patches:
+                    stack.enter_context(p)
+                return lc.build(root, "philadelphia", now=NOW + timedelta(days=days), summary_dir=summaries)
+
+    def test_headline_off_by_default(self):
+        self.assertFalse(lc.SHOW_HEADLINE)
+        doc = self.build()
+        self.assertNotIn("headline", doc["cards"][0])
+        self.assertEqual(doc["summary"]["withHeadline"], 0)
+
+    def test_headline_on(self):
+        doc = self.build(show=True)
+        self.assertEqual(doc["cards"][0]["headline"], "Three units, sold as-is")
+        self.assertEqual(doc["summary"]["withHeadline"], 1)
+
+    def test_headline_window(self):
+        self.assertNotIn("headline", self.build(show=True, days=lc.DESCRIPTION_DAYS + 10)["cards"][0])
+        self.assertNotIn("headline", self.build(show=True, removals="https://x/1")["cards"][0])
+
+    def test_headline_names_place_dropped(self):
+        card = {"id": "K", "url": "https://m.test/a", "source": "Movoto", "date": "2026-11-20", "links": [],
+                "address": "1641 Conlyn St, Philadelphia, PA 19141", "area": {"name": "Germantown"}}
+        rowk = {"key": "K", "url": "https://m.test/a", "description": self.TEXT}
+        from engine import listing_summary as ls
+        rec = {"hash": ls.text_hash(self.TEXT), "facts": [{"text": "Sold as-is", "kind": "issue"}]}
+        ctx = {"today": "2026-11-26", "removals": set(), "city": "philadelphia", "summaries": {"K": rec}}
+        for named in ("Germantown house, sold as-is", "Conlyn row house, sold as-is", "Philadelphia house, sold as-is"):
+            rec["headline"] = named
+            self.assertIsNone(lc.card_headline(card, rowk, ctx), named)
+        rec["headline"] = "Row house, sold as-is"
+        self.assertEqual(lc.card_headline(card, rowk, ctx), "Row house, sold as-is")
+        self.assertIsNone(lc.card_headline({**card, "date": "2026-10-01"}, rowk, ctx))   # past the window
+        self.assertIsNone(lc.card_headline(card, {**rowk, "description": self.TEXT + " New."}, ctx))   # text changed
 
 
 class ClearFindingTests(unittest.TestCase):

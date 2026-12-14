@@ -66,6 +66,9 @@ from . import runlog
 # under $100k), most of its shift is the fit's level and price slope rather than the photos, and its own range is
 # untested. Turn on only after a pre-registered test on fresh homes.
 SHOW_PHOTO_ESTIMATE = False
+# The written headline (listing_summary's headline pass) stays off the cards until its output has been stress-tested;
+# the site shows its plain headline built from fields meanwhile.
+SHOW_HEADLINE = False
 from .listing_analysis import AreaIndex, _publishable, infer_type, normalize_address, staging_label_text
 from .schema import MULTI, ROLL_PRICE, SINGLE
 
@@ -1274,6 +1277,10 @@ def card_for(row, ctx):
     if notes:
         card["tags"] = notes
     card["_detail"] = detail_for(card, row, tag, sale, ctx)
+    if SHOW_HEADLINE:
+        headline = card_headline(card, row, ctx)
+        if headline:
+            card["headline"] = headline  # what kind of deal, from the listing's checked facts (listing_summary)
     summary = card_summary(card, row, ctx, card["_detail"].get("facts"))
     if summary:
         card["summary"] = summary        # one to three sentences from the listing's checked facts (listing_summary)
@@ -1594,17 +1601,35 @@ def card_summary(card, row, ctx, facts=None):
     summaries = ctx.get("summaries") or {}
     if not summaries or not text_published(card, ctx):
         return None
+    s = listing_summary.card_summary_for(summaries, row)
+    if (s and len(s) <= listing_summary.SUMMARY_CHARS and len(s.split()) <= listing_summary.SUMMARY_WORDS
+            and not names_place(s, card, ctx)):
+        return s
+    return None
+
+
+def card_headline(card, row, ctx):
+    """The card's written headline under the same rule as ``card_summary`` (window, takedowns, no street,
+    neighbourhood or city name), or None (the site then shows its plain headline)."""
+    summaries = ctx.get("summaries") or {}
+    if not summaries or not text_published(card, ctx):
+        return None
+    h = listing_summary.headline_for(summaries, row)
+    if (h and len(h) <= listing_summary.HEADLINE_CHARS and len(h.split()) <= listing_summary.HEADLINE_WORDS
+            and not names_place(h, card, ctx)):
+        return h
+    return None
+
+
+def names_place(text, card, ctx):
+    """True when ``text`` names the card's street, its neighbourhood or its city."""
     key = normalize_address(card.get("address"), ctx.get("city") or "")
     street = re.sub(r"\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|ct|pl|ter|way|n|s|e|w)\b", " ",
                     str(key[1] if key else "").lower()).strip()
     area = str((card.get("area") or {}).get("name") or "")
     names = [n.strip().lower() for n in re.split(r"[·/]", area) if len(n.strip()) > 3] + ([street] if len(street) > 3 else [])
     names += [n.lower() for n in listing_summary.CITY_NAMES.get(ctx.get("city") or "", ())]
-    s = listing_summary.card_summary_for(summaries, row)
-    if s and len(s) <= listing_summary.SUMMARY_CHARS and len(s.split()) <= listing_summary.SUMMARY_WORDS and not any(
-            re.search(r"\b" + re.escape(n) + r"\b", s.lower()) for n in names):
-        return s
-    return None
+    return any(re.search(r"\b" + re.escape(n) + r"\b", text.lower()) for n in names)
 
 
 # What a detail file may carry from a listing's text: only "facts". The others are what earlier builds wrote (the
@@ -1614,8 +1639,8 @@ TEXT_FIELDS = ("facts", "description", "matches", "quotes")
 
 def remove_description(root, entry, path=None, log=print):
     """Takedown: add a listing URL or publisher to the removal list and strip what was taken from its text (the card
-    summary and the detail file's facts) from the files already written under ``root`` (the next build leaves them out
-    as well). Returns files changed."""
+    summary and headline and the detail file's facts) from the files already written under ``root`` (the next build
+    leaves them out as well). Returns files changed."""
     path = Path(path or DESCRIPTION_REMOVALS)
     entry = entry.strip()
     if entry.lower() not in read_removals(path):
@@ -1628,8 +1653,9 @@ def remove_description(root, entry, path=None, log=print):
         for c in doc.get("cards") or []:
             names = {str(x).lower() for x in [c.get("url"), c.get("source")]
                      + [v for link in c.get("links") or [] for v in (link.get("url"), link.get("source"))] if x}
-            if key in names and ("summary" in c or c.get("summaryNone") not in (None, "removed")):
+            if key in names and ("summary" in c or "headline" in c or c.get("summaryNone") not in (None, "removed")):
                 c.pop("summary", None)
+                c.pop("headline", None)
                 c["summaryNone"] = "removed"
                 cards_changed = True
             detail = Path(root) / city / "listing-detail" / f"{c.get('detail')}.json"
@@ -1903,6 +1929,7 @@ def build(root, city, store=None, now=None, listings_root=None, client=None, log
                     "modelled": len(models), "withPhotoEstimate": sum(1 for c in models if c["estimate"].get("photo")),
                     "withFacts": sum(1 for d in details.values() if d.get("facts")),
                     "withSummary": sum(1 for c in cards if c.get("summary")),
+                    "withHeadline": sum(1 for c in cards if c.get("headline")),
                     # why the others have none, and why cards in a photo place have no photo findings
                     "summaryNone": dict(Counter(c["summaryNone"] for c in cards if c.get("summaryNone"))),
                     "photoNone": dict(Counter(c["photoNone"] for c in cards if c.get("photoNone"))),
