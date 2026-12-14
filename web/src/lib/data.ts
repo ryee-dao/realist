@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { withAreaLabels } from './areaName'
 
 export interface Kpi {
   median: number | null; medianYoY: number | null; ppsf: number | null; ppsf12?: number | null; ppsfYoY: number | null
@@ -211,7 +212,7 @@ function load<T>(path: string): Promise<T> {
   if (!cache.has(path)) {
     cache.set(path, fetch(`data/${path}`).then((r) => {
       if (!r.ok) throw new Error(`Could not load ${path} (${r.status})`)
-      return r.json()
+      return r.json().then((doc) => withAreaLabels(path, doc))
     }).catch((e) => { cache.delete(path); throw e }))   // one shared copy per file; a failed load is retried next time
   }
   return cache.get(path) as Promise<T>
