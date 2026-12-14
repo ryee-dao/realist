@@ -1,6 +1,6 @@
 // Run with: node src/lib/statBar.test.mjs   (Node 22.18+ strips the TypeScript types in statBar.ts)
 import assert from 'node:assert/strict'
-import { barStep, barColour } from './statBar.ts'
+import { barStep, barColour, barLabel } from './statBar.ts'
 
 // steps: 20-point bands of the percentile, as gradeOf; no percentile, no step
 assert.equal(barStep(null), null)
@@ -19,5 +19,17 @@ assert.equal(barColour(1, 'up'), 'var(--inc-5)')
 assert.equal(barColour(5, 'down'), 'var(--inc-5)')   // high and lower is better: red
 assert.equal(barColour(1, 'down'), 'var(--inc-1)')
 assert.equal(barColour(3, 'up'), 'var(--inc-3)')
+
+// text alternative: position in plain words, the legend's favourable wording where a direction is better, then why rough
+assert.equal(barLabel({ pctl: null, better: 'up' }), null)
+assert.equal(barLabel({ pctl: 65, better: null, pool: "Norfolk's districts" }), "Higher than 65% of Norfolk's districts.")
+assert.ok(!/favourable|middle/.test(barLabel({ pctl: 90, better: null })))
+assert.equal(barLabel({ pctl: 85, better: 'down', pool: "Norfolk's districts" }), "Higher than 85% of Norfolk's districts, less favourable.")
+assert.equal(barLabel({ pctl: 85, better: 'up' }), "Higher than 85% of the city's areas, more favourable.")
+assert.equal(barLabel({ pctl: 50, better: 'up' }), "Higher than 50% of the city's areas, near the middle.")
+assert.equal(barLabel({ pctl: 10, better: 'down', roughWhy: 'Rough grade: small area, only 4 incidents' }),
+  "Higher than 10% of the city's areas, more favourable. Rough grade: small area, only 4 incidents.")
+assert.equal(barLabel({ pctl: 99.6, better: null }), "Higher than 99% of the city's areas.")   // never "100%"
+for (const p of [5, 50, 95]) for (const b of ['up', 'down', null]) assert.ok(!/\b(safe|unsafe|good|bad)\b/i.test(barLabel({ pctl: p, better: b })))
 
 console.log('statBar: ok')

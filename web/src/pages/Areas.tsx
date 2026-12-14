@@ -401,8 +401,9 @@ function AreaProfile({ area, data, city, P }: { area: Area; data: AreasData; cit
   )
 
   const renderRow = (r: DetailRow) => {
-    const tip = [r.rough, r.tip && `Area ${r.tip[0]}${r.tip[1] != null ? ` · City ${r.tip[1]}` : ''}`].filter(Boolean).join('\n') || undefined
-    const inner = <StatBar label={r.label} value={r.value} note={r.note} pctl={r.pctl ?? null} better={r.better ?? null} rough={!!r.rough} tip={tip} ends={r.ends} />
+    const tip = [r.rough, r.tip && `Area ${r.tip[0]}${r.tip[1] != null ? `, city ${r.tip[1]}` : ''}`].filter(Boolean).join('\n') || undefined
+    const inner = <StatBar label={r.label} value={r.value} note={r.note} pctl={r.pctl ?? null} better={r.better ?? null} rough={!!r.rough} roughWhy={r.rough} tip={tip} ends={r.ends}
+      pool={`${city.name}'s ${city.areaNoun.toLowerCase()}s`} />
     if (!r.more) return <div key={r.id} className="a-stat" role="listitem">{inner}</div>
     const on = open === r.id
     return (

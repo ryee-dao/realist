@@ -17,3 +17,18 @@ export function barColour(step: Step, better: Direction): string {
   if (better == null) return 'var(--price-3)'
   return `var(--inc-${better === 'up' ? 6 - step : step})`
 }
+
+/** The legend's words for a step's colour where a direction is better (green end first). */
+const LEANING = ['more favourable', 'more favourable', 'near the middle', 'less favourable', 'less favourable']
+
+/**
+ * A bar's text alternative, describing the figure (never the area): its position in plain words ("Higher than 65% of
+ * Norfolk's districts"), the legend's wording where a direction is better, then why it is rough. Null without a position.
+ */
+export function barLabel({ pctl, better, pool = "the city's areas", roughWhy }: { pctl: number | null; better: Direction; pool?: string; roughWhy?: string }): string | null {
+  const step = barStep(pctl)
+  if (step == null) return null
+  const lean = better == null ? '' : `, ${LEANING[(better === 'up' ? 6 - step : step) - 1]}`
+  const why = roughWhy ? ` ${roughWhy.replace(/\.?$/, '.')}` : ''
+  return `Higher than ${Math.min(99, Math.round(pctl!))}% of ${pool}${lean}.${why}`
+}
