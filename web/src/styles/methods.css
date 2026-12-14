@@ -16,7 +16,7 @@
 
 .mt-jump { display: flex; flex-wrap: wrap; gap: 8px; }
 .mt-jump a { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--sheet-edge); background: var(--surface); border-radius: var(--radius); padding: 5px 12px; font-size: 13px; font-weight: 600; color: var(--text-2); text-decoration: none; }
-.mt-jump a .muted { font: 500 13px var(--mono); }
+.mt-jump a .muted { font: 500 13px var(--font-head); }
 .mt-jump a:hover { border-color: var(--ink); color: var(--text); }
 
 /* topic cards */

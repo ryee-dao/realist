@@ -373,8 +373,8 @@
 .lc-tagchips-more { color: var(--muted); font-size: 12px; }
 
 .lc-tip { position: fixed; z-index: 1250; width: max-content; max-width: min(260px, calc(100vw - 16px)); box-sizing: border-box;
-  background: var(--surface); color: var(--text-2); border: 1px solid var(--line-strong); border-top: 2px solid var(--tone); border-radius: 8px;
-  padding: 7px 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); font: 400 12.5px/1.45 var(--font); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
+  background: var(--surface); color: var(--text-2); border: 1px solid var(--sheet-edge); border-top: 2px solid var(--tone); border-radius: 8px;
+  padding: 7px 10px; font: 400 12.5px/1.45 var(--font); display: flex; flex-direction: column; gap: 2px; pointer-events: none; }
 .lc-tip-head { display: flex; gap: 6px; color: var(--text); font-size: 13px; }
 .lc-tip-head i { font-style: normal; font-weight: 800; color: var(--tone); }
 @media (prefers-reduced-motion: no-preference) { .lc-tip { animation: lc-tip-in 0.12s ease-out; } }
@@ -447,7 +447,7 @@
   .lp-nav.next, .lp-x { right: max(10px, env(safe-area-inset-right, 0px)); }
 }
 
-/* ---- Calm: one bar (Filters, Sort); the filter controls open on request; active filters as chips ---- */
+/* ---- The control bar (Filters, Sort); the filter controls open on request; active filters as chips ---- */
 .lc .lc-controls { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 16px; }
 .lc .lc-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .lc .lc-drawer-btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px; font-size: 13.5px; }

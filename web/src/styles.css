@@ -12,14 +12,11 @@
   --type-1: #2a78d6; --type-2: #e0602b; --type-3: #14946b; --type-4: #c08400;
   /* sequential (the teal ramp): light = low, dark = high */
   --seq-1: #CFE3E0; --seq-2: #9CC4C4; --seq-3: #69A2A6; --seq-4: #3A7B84; --seq-5: #0F4C5C;
-  --div-1: #1c5cab; --div-2: #86b6ef; --div-3: #d3cdc5; --div-4: #f1a9a8; --div-5: #c93a39;
-  --heat-1: #fde0c2; --heat-2: #f9b678; --heat-3: #f08a3c; --heat-4: #d2601a; --heat-5: #8f3b0a;
   --good: #4d8a3a; --good-ink: #3c6e2c; --warn: #d79a06; --warn-ink: #7a5200; --bad: #b83232;
   --odd: #7038c0;
   /* the city-record difference mark, and the lot drawing (ground, nearby lots, lot lines, the home's lot) */
   --mark: #FBE9D2;
   --lot-ground: #F4F6F4; --lot-near: #E7ECE8; --lot-line: #AEB9B4; --lot-home: #0F4C5C;
-  --shadow: none;
   --map-filter: saturate(0.3) brightness(1.02);
   --font: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-head: "Barlow Semi Condensed", "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -36,13 +33,10 @@
   --type-1: #3987e5; --type-2: #d95926; --type-3: #199e70; --type-4: #c98500;
   /* sequential (the teal ramp reversed in lightness): dark = low, bright = high */
   --seq-1: #1d3d44; --seq-2: #2a5e66; --seq-3: #3f8188; --seq-4: #74aeb0; --seq-5: #CFE3E0;
-  --div-1: #5598e7; --div-2: #1c5cab; --div-3: #4f4943; --div-4: #9c3d3c; --div-5: #e66767;
-  --heat-1: #4a2a12; --heat-2: #7a4318; --heat-3: #b5621f; --heat-4: #e8893a; --heat-5: #ffc98f;
   --good: #9cc77a; --good-ink: #b5d99a; --warn: #f2b33d; --warn-ink: #f5c060; --bad: #ef6b6b;
   --odd: #b48cf5;
   --mark: #4b3b26;
   --lot-ground: #1e2930; --lot-near: #26333b; --lot-line: #4e5e66; --lot-home: #69A2A6;
-  --shadow: none;
   --map-filter: invert(1) hue-rotate(180deg) saturate(0.15) brightness(0.85) contrast(0.9);
 }
 
@@ -282,7 +276,6 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 .term-line b { font-weight: 600; white-space: pre; }
 .term-line.ok b { color: var(--good-ink); } .term-line.rej b { color: var(--muted); } .term-line.rej { color: var(--muted); }
 .term-line em { font-style: normal; color: var(--muted); }
-.term-line.cursor { color: var(--brand); display: block; }
 .clock { font: 600 34px var(--mono); margin-bottom: 12px; }
 .lights { display: grid; gap: 7px; font-size: 12.5px; color: var(--text-2); }
 .lights > div { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -295,8 +288,6 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
 .ring-fill { fill: none; stroke: var(--series-1); stroke-width: 10; stroke-linecap: round; }
 .ring-num { fill: var(--text); font: 600 22px var(--mono); } .ring-cap { fill: var(--muted); font: 500 12px var(--font); }
 @media (max-width: 900px) { .control { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: no-preference) { .term-line.cursor { animation: blink 1s steps(2) infinite; } }
-@keyframes blink { 50% { opacity: 0; } }
 
 /* ---- phones and touch: tap targets, scroll hints, safe areas ---- */
 /* A row of choices that wraps on a narrow screen fills each line instead of leaving one orphaned button. */
@@ -311,7 +302,7 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
   overscroll-behavior-x: contain;
 }
 /* Grid lists that ask for 300px columns must still fit a 320px phone. */
-.checks, .funnels { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.checks { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .board { grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); }
 /* notch phones (take effect once index.html's viewport meta has viewport-fit=cover; harmless without it) */
 @media (max-width: 900px) {
@@ -324,7 +315,7 @@ table.data td.why { color: var(--text-2); font-size: 12.5px; white-space: normal
   .segmented > * { min-height: 40px; }
   .ghost.small { min-height: 40px; }
   .sort { padding-block: 10px; margin-block: -10px; }
-  .lc-ext, .lc-foot a, .footer a { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
+  .footer a { display: inline-block; padding: 8px 4px; margin: -8px -4px; }
   .lc-link, .f-must, .f-how summary, .pipe-link { position: relative; }
   .lc-link::before, .f-must::before, .f-how summary::before, .pipe-link::before {
     content: ""; position: absolute; inset: -9px -4px;

@@ -175,7 +175,7 @@
 .f-inc { color: var(--warn-ink); font: 700 12px var(--mono); margin-left: 3px; cursor: help; }
 .f-why { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--text-2); }
 .f-why .f-warn { color: var(--warn-ink); }
-.f-weights .weight { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.f-weights .weight { min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: end; }   /* a wrapped label does not push its slider out of line */
 .f-weights .weight-top { min-width: 0; }
 /* slider grid: real gutters, label + weight on top, slider + must pill below */
 .weights.f-weights { column-gap: 22px; row-gap: 10px; }
