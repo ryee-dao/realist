@@ -17,7 +17,7 @@
 .f-nodata { font: 500 10.5px var(--mono); color: var(--muted); white-space: nowrap; }
 
 /* ---- Find areas (pages/Screener.tsx): the plat map ----
-   The map fills the page on water; areas are shaded by fifth on the teal ramp with paper-coloured lines between them
+   The map fills the page on water; areas are shaded by fifth on the dusk ramp (--seq-*) with paper-coloured lines between them
    (components/SectionMap.tsx `look`). On wide screens the goal and ranked list sit in a flat sheet over the map's left
    edge and the selected area's sheet over its right; narrower, the sheets stack under the map. */
 .finder { display: flex; flex-direction: column; gap: 14px; min-width: 0; container-type: inline-size; }
@@ -27,8 +27,8 @@
 .f-mapbox { grid-row: 1; grid-column: 1 / -1; min-width: 0; }
 .f-map { height: var(--map-h); border-radius: 0; }
 .f-map.loading { display: grid; place-items: center; padding: 0; }
-/* the base map stays (streets, attribution) but recedes, so the plat reads first */
-.f-map .leaflet-tile-pane { opacity: 0.25; }
+/* the base map stays (grey streets and place names, attribution) but recedes, so the plat reads first */
+.f-map .leaflet-tile-pane { opacity: 0.55; }
 .f-sheet { position: relative; z-index: 1; min-width: 0; background: var(--surface); border: 1px solid var(--sheet-edge); border-radius: var(--radius); padding: 16px 18px; }
 .f-legend { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
 .f-sidecol { grid-row: 3; grid-column: 1; position: relative; z-index: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }

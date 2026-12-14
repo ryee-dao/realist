@@ -79,12 +79,20 @@ https://claude.ai/artifact/D4anfeYwH5tbbG93tdsjFP, copied as static HTML into
 `docs/superpowers/specs/redesign-mocks/` (`Platmap-front`, `Platmap-find`, `Platmap-area`, `Listings-ledger`,
 `Listings-features`, `Match-styles`; open in a browser). In `Listings-features` the third section is the chosen row.
 
-- Colours (light): paper #EEF1EE, water #C9D8DD, ink #22303A, sheet white with a 1px #C3CBC7 edge. Neutral ramp
-  (teal) #CFE3E0 #9CC4C4 #69A2A6 #3A7B84 #0F4C5C. Survey-flag pink #D9427A for the selected thing only.
+- Colours (light): paper #EEF1EE, water #C9D8DD, ink #22303A, sheet white with a 1px #C3CBC7 edge. Interface teal
+  (`--teal-*`, `--brand`) #CFE3E0 #9CC4C4 #69A2A6 #3A7B84 #0F4C5C for buttons, links, lot drawings and chrome.
+  Survey-flag pink #D9427A for the selected thing only.
+- Map and ranked-data colours ("Dusk", changed on 2026-12-14 at the owner's request: the maps read bland and hard to
+  decipher). Street tiles are plain grey on every map (`--map-filter`: light `grayscale(1) contrast(0.85)
+  brightness(1.08)`, dark `grayscale(1) invert(1) brightness(0.82) contrast(0.85)`), so the only colour on a map is
+  data; Find areas holds its tiles at opacity 0.55. Ranked data (map fifths, their key, the fifth pips, grade squares,
+  and the one-hue measures rent, for sale and yield) use the dusk ramp `--seq-*`, bottom to top: light #DDC8E6
+  #C5ACD8 #9C84C4 #6557A6 #2D2F6E; dark #4A3F74 #63549A #8572BC #AE9BDA #DFD2F0 (reversed in lightness, as the dark
+  teal was).
 - Colour meaning is kept from the current site (`web/src/styles/scales.css`): figures with a better direction use
   the green-to-red scale #1f7a43 #79b84a #f2cd3c #e8782c #b3221f; figures with no better direction use a neutral
   ramp. On data pages the neutral ramp stays the current blue (#eaf2fc to #0b2d66), as approved on the area
-  profile; teal is for map shading and chrome. Listing asking-against-estimate dot: under the range #1f7a43, inside
+  profile; the dusk ramp is for ranked map shading, teal for chrome. Listing asking-against-estimate dot: under the range #1f7a43, inside
   #4a5056, over #e8782c, more than 30% over #b3221f.
 - Type: Barlow for text, Barlow Semi Condensed for headings and figures. Sentence case everywhere.
 - Flat white sheets, no shadows, square or near-square corners.
@@ -102,7 +110,7 @@ layout, not the feature list. (Writer's calls below unless marked as the owner's
 - Opening view: the site opens on Find areas today and still does. `Platmap-front` is the top of that page: its
   heading and map treatment lead into the Find areas layout of `Platmap-find`. No separate landing page is added.
 - Find areas (`Screener.tsx`, `RankList`, `GoalWeights`): layout as `Platmap-find`. The map keeps its current
-  shading choice: by rank (now five fifths on the teal ramp, in place of five tier colours) and by the measures it
+  shading choice: by rank (now five fifths on the dusk ramp, in place of five tier colours) and by the measures it
   offers today. The per-measure A to E grade squares stay as they are (letters, hollow "rough" squares, N/A
   reasons), restyled; only the S to D tier letters change. "View by tier" becomes "View by fifth" and groups the
   same way. The score shown in the mock-up is today's score.
@@ -196,7 +204,7 @@ record's floor area is always printed on the line, so a smaller gap is still vis
   words as on the approved `Match-styles` mock-up: "top fifth", "upper fifth", "middle fifth", "lower fifth",
   "bottom fifth", with "of N areas" and the goal
   named once per list or heading rather than on every row.
-- Pips and map fifths use the teal ramp: a rank has no good-to-bad colour.
+- Pips and map fifths use the dusk ramp (the teal ramp until 2026-12-14): a rank has no good-to-bad colour.
 - Tied scores share the better fifth, as tied scores share a tier today.
 - Fifth = ceil(rank × 5 / N) on the same ranked pool and scores as today (`web/src/lib/goal.ts`,
   `web/src/lib/grades.ts`); filled pips = 6 minus the fifth. Ranking and scores do not change.

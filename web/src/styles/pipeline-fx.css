@@ -10,9 +10,9 @@
 @keyframes fx-grow-y { from { transform: scaleY(0); } }
 @keyframes fx-sweep { from { stroke-dashoffset: var(--fx-dash, 0); } to { stroke-dashoffset: 0; } }
 
-.fx-d .fx-g0 { stop-color: var(--seq-3); }
-.fx-d .fx-g1 { stop-color: var(--seq-5); }
-:root[data-theme="dark"] .fx-d .fx-g1 { stop-color: var(--seq-4); }   /* the dark ramp's top step is near white: too loud on bars */
+.fx-d .fx-g0 { stop-color: var(--teal-3); }
+.fx-d .fx-g1 { stop-color: var(--teal-5); }
+:root[data-theme="dark"] .fx-d .fx-g1 { stop-color: var(--teal-4); }   /* the dark teal's top step is near white: too loud on bars */
 .fx-d .ring-fill { stroke: var(--fx-grad, var(--series-1)); }
 .fx-d .sm-bar { fill: var(--fx-grad, var(--series-1)); }
 .fx-d .light.src-unchanged { box-shadow: inset 0 0 0 2px var(--line-strong); }

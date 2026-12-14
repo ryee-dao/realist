@@ -1,6 +1,7 @@
 /* Realist (Plat map): a survey-plat look. Pages sit on water, the navigation on paper, content on flat white sheets
-   with a thin edge, no shadows and near-square corners. Ink for text, a teal ramp for map shading and chrome, and the
-   survey-flag pink only for the selected thing. Light is the default; data-theme="dark" swaps in the same system
+   with a thin edge, no shadows and near-square corners. Ink for text, teal for chrome (--teal-*, --brand), the dusk
+   ramp (lilac to indigo, --seq-*) for ranked data on maps, keys and pips, grey street tiles under every map so the only
+   colour on a map is data, and the survey-flag pink only for the selected thing. Light is the default; data-theme="dark" swaps in the same system
    redrawn dark. Every colour is a token, defined once per theme here. */
 :root {
   color-scheme: light;
@@ -10,14 +11,18 @@
   --line: #dce2df; --line-strong: #C3CBC7; --brand: #0F4C5C; --brand-soft: #e1edeb; --brand-ink: #0F4C5C; --accent: #3A7B84;
   --grid: #e3e8e5; --spark: #9aa6a1; --series-1: #0F4C5C;
   --type-1: #2a78d6; --type-2: #e0602b; --type-3: #14946b; --type-4: #c08400;
-  /* sequential (the teal ramp): light = low, dark = high */
-  --seq-1: #CFE3E0; --seq-2: #9CC4C4; --seq-3: #69A2A6; --seq-4: #3A7B84; --seq-5: #0F4C5C;
+  /* the interface teal (buttons, links, lot drawings, the Data Engine's bars): light to dark. Not for data */
+  --teal-1: #CFE3E0; --teal-2: #9CC4C4; --teal-3: #69A2A6; --teal-4: #3A7B84; --teal-5: #0F4C5C;
+  /* sequential data (the dusk ramp, changed from teal on 2026-12-14 at the owner's request): ranked map fills, their
+     keys, the fifth pips, grade squares. Pale lilac = low, indigo = high. lib/grades.ts reads it (useRamp) */
+  --seq-1: #DDC8E6; --seq-2: #C5ACD8; --seq-3: #9C84C4; --seq-4: #6557A6; --seq-5: #2D2F6E;
   --good: #4d8a3a; --good-ink: #3c6e2c; --warn: #d79a06; --warn-ink: #7a5200; --bad: #b83232;
   --odd: #7038c0;
   /* the city-record difference mark, and the lot drawing (ground, nearby lots, lot lines, the home's lot) */
   --mark: #FBE9D2;
   --lot-ground: #F4F6F4; --lot-near: #E7ECE8; --lot-line: #AEB9B4; --lot-home: #0F4C5C;
-  --map-filter: saturate(0.3) brightness(1.02);
+  /* street tiles in plain grey on every map, so the only colour on a map is data */
+  --map-filter: grayscale(1) contrast(0.85) brightness(1.08);
   --font: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-head: "Barlow Semi Condensed", "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   /* figures: the heading face, with tabular figures (set on body) so columns of numbers line up. Not monospace
@@ -32,13 +37,14 @@
   --line: #2F3D45; --line-strong: #41525b; --brand: #69A2A6; --brand-soft: #1e3a40; --brand-ink: #9CC4C4; --accent: #69A2A6;
   --grid: #26323a; --spark: #5e6d70; --series-1: #69A2A6;
   --type-1: #3987e5; --type-2: #d95926; --type-3: #199e70; --type-4: #c98500;
-  /* sequential (the teal ramp reversed in lightness): dark = low, bright = high */
-  --seq-1: #1d3d44; --seq-2: #2a5e66; --seq-3: #3f8188; --seq-4: #74aeb0; --seq-5: #CFE3E0;
+  --teal-1: #1d3d44; --teal-2: #2a5e66; --teal-3: #3f8188; --teal-4: #74aeb0; --teal-5: #CFE3E0;
+  /* sequential data (the dusk ramp reversed in lightness, as the dark teal was): dim violet = low, pale lilac = high */
+  --seq-1: #4A3F74; --seq-2: #63549A; --seq-3: #8572BC; --seq-4: #AE9BDA; --seq-5: #DFD2F0;
   --good: #9cc77a; --good-ink: #b5d99a; --warn: #f2b33d; --warn-ink: #f5c060; --bad: #ef6b6b;
   --odd: #b48cf5;
   --mark: #4b3b26;
   --lot-ground: #1e2930; --lot-near: #26333b; --lot-line: #4e5e66; --lot-home: #69A2A6;
-  --map-filter: invert(1) hue-rotate(180deg) saturate(0.15) brightness(0.85) contrast(0.9);
+  --map-filter: grayscale(1) invert(1) brightness(0.82) contrast(0.85);
 }
 
 * { box-sizing: border-box; }

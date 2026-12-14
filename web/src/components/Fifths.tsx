@@ -1,5 +1,5 @@
 // An area's rank as fifths of the ranked pool (lib/grades.ts fifthOf): five square pips, as many filled as the fifth is
-// high (top fifth all five), then the words. A rank has no good-to-bad colour: the pips use the teal ramp's darkest
+// high (top fifth all five), then the words. A rank has no good-to-bad colour: the pips use the dusk ramp's darkest
 // step. Below FIFTH_MIN_POOL ranked areas a fifth would not read true ("top fifth of 3"): nothing is drawn, and the
 // caller's rank ("1 of 3") stands alone.
 import '../styles/finder.css'
