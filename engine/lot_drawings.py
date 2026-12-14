@@ -9,7 +9,9 @@ the point (the widest frame's corners) are fetched once, the home's parcel is th
 nearest within HOME_NEAR_M), and a small drawing is kept: two SVG path strings ("home", "near") in a BOX of integer
 units, north up, the listing point at the centre. The scale is chosen per listing: the first of HALF_HEIGHTS (metres
 to the box's top edge, RADIUS_M widest) whose outlines, clipped to the box and simplified (Douglas-Peucker, slivers
-under 2 units dropped, the tolerance raised up to MAX_TOLERANCE), fit MAX_BYTES; so every frame is full edge to edge.
+under 2 units dropped, the tolerance raised up to MAX_TOLERANCE), fit the city's budget (budget_for: CITY_BYTES shared
+by its cards, from MAX_BYTES to BUDGET_MAX); so every frame is full edge to edge. Paths use relative moves
+("M660 480l12 0 0-40-12 0z"), a third the bytes of absolute ones.
 Only where the closest scale still does not fit (dense row houses) are the neighbours furthest from the middle left
 out. Condos share their building's lot.
 
@@ -46,7 +48,9 @@ from .listing_cards import read_json, write_json
 RADIUS_M = 150
 HOME_NEAR_M = 15
 BOX = (1320, 960)
-MAX_BYTES = 2700    # 3000 in the plan; lowered so Alameda (about 510 cards) stays under 1.5 MB
+MAX_BYTES = 2700    # the smallest budget a drawing gets (3000 in the plan; Alameda's ~510 cards must stay under 1.5 MB)
+CITY_BYTES = 1_350_000   # a city's drawings share this: budget_for(cards)
+BUDGET_MAX = 6000
 PAUSE_S = 1.0
 MAX_NEW = 60
 FILE = "listing-lots.json"
@@ -56,7 +60,7 @@ TOLERANCE = 1.0      # box units: the first simplification; raised by STEP while
 STEP = 1.5
 MAX_TOLERANCE = 6.0  # past this (0.6 px at the page's 132 by 96) straightening changes the look; far neighbours go instead
 M_PER_DEG = 111_320
-HALF_HEIGHTS = (150, 120, 95, 75, 60)   # metres from the point to the box's top edge, widest first; the first that fits
+HALF_HEIGHTS = (150, 120, 95, 75, 60, 50, 40)   # metres from the point to the box's top edge, widest first; the first that fits
 FETCH_M = math.ceil(math.hypot(RADIUS_M * BOX[0] / BOX[1], RADIUS_M))   # the widest box's corners: 255 m
 ARCGIS_PAGES = 5
 KEEP_DAYS = 30        # a cached drawing outlives its card by this long, no more (the cache is on the public data branch)
@@ -283,12 +287,22 @@ def _ring_path(ring, tol, keep):
         return None
     if len(out) < 3:
         return None
-    return "M" + " L".join(f"{x} {y}" for x, y in out) + " Z"
+    return _relative(out)
 
 
-def _render(flat, home, half_height):
+def _relative(points):
+    """A closed ring as SVG path data with relative moves: "M660 480l12 0 0-40-12 0z" (each step a few units, so a
+    third the bytes of absolute coordinates). A minus sign needs no space before it."""
+    text = [f"M{points[0][0]} {points[0][1]}l"]
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        for i, n in enumerate((x1 - x0, y1 - y0)):
+            text.append(f"{n}" if n < 0 or (i == 0 and len(text) == 1) else f" {n}")
+    return "".join(text) + "z"
+
+
+def _render(flat, home, half_height, budget):
     """Home path and neighbour paths (nearest the middle first) at one scale, the tolerance raised up to MAX_TOLERANCE
-    while they pass MAX_BYTES."""
+    while they pass the budget."""
     w, h = BOX
     scale = h / 2 / half_height
     home_ring, near = [], []
@@ -305,32 +319,41 @@ def _render(flat, home, half_height):
     while True:
         home_path = _ring_path(home_ring, tol, keep=True) or ""
         paths = [p for p in (_ring_path(c, tol, keep=False) for c in near) if p]
-        if len(home_path) + len(" ".join(paths)) <= MAX_BYTES or tol >= MAX_TOLERANCE:
+        if len(home_path) + sum(map(len, paths)) <= budget or tol >= MAX_TOLERANCE:
             return home_path, paths
         tol = min(MAX_TOLERANCE, tol * STEP)
 
 
-def draw(rings, home, lat, lon) -> dict | None:
-    """The drawing {"home": path, "near": paths} for the parcel `home` among `rings`, or None when there is no home.
-    The scale is the widest of HALF_HEIGHTS whose drawing fits MAX_BYTES, so every frame is full edge to edge; where
-    even the closest does not fit, the neighbours furthest from the middle are left out."""
+def budget_for(cards):
+    """Bytes a drawing may take in a city with `cards` listings: CITY_BYTES shared out, within MAX_BYTES to BUDGET_MAX."""
+    return max(MAX_BYTES, min(BUDGET_MAX, CITY_BYTES // max(1, cards)))
+
+
+def _draw(rings, home, lat, lon, budget):
+    """(drawing, half-height chosen, whether neighbours were left out); see draw."""
     if home is None:
-        return None
+        return None, None, False
     flat = _metres(rings, lat, lon)
     for half_height in HALF_HEIGHTS:
-        home_path, paths = _render(flat, home, half_height)
-        if len(home_path) + len(" ".join(paths)) <= MAX_BYTES:
+        home_path, paths = _render(flat, home, half_height, budget)
+        if len(home_path) + sum(map(len, paths)) <= budget:
             break
-    if not home_path or len(home_path) > MAX_BYTES:
-        return None
-    room, used, kept = MAX_BYTES - len(home_path), 0, []
+    if not home_path or len(home_path) > budget:
+        return None, half_height, False
+    room, used, kept = budget - len(home_path), 0, []
     for p in paths:
-        extra = len(p) + (1 if kept else 0)
-        if used + extra > room:
+        if used + len(p) > room:
             break
         kept.append(p)
-        used += extra
-    return {"home": home_path, "near": " ".join(kept)}
+        used += len(p)
+    return {"home": home_path, "near": "".join(kept)}, half_height, len(kept) < len(paths)
+
+
+def draw(rings, home, lat, lon, budget=MAX_BYTES) -> dict | None:
+    """The drawing {"home": path, "near": paths} for the parcel `home` among `rings`, or None when there is no home.
+    The scale is the widest of HALF_HEIGHTS whose drawing fits the budget (bytes), so every frame is full edge to
+    edge; where even the closest does not fit, the neighbours furthest from the middle are left out."""
+    return _draw(rings, home, lat, lon, budget)[0]
 
 
 # ---- the pipeline --------------------------------------------------------------------------------------------------
@@ -392,7 +415,7 @@ def refresh_city(root, city, store_dir="store", client=None, log=print, max_new=
     path = cache_path(store_dir, city)
     cache = _cached(path)
     counts = {"cards": len(cards), "drawn": 0, "noPosition": 0, "noParcel": 0, "waiting": 0}
-    fetched, failed = 0, False
+    fetched, failed, budget = 0, False, budget_for(len(cards))
     for card in sorted(cards, key=_list_date, reverse=True):
         entry = cache.get(card["id"])
         if entry is not None:
@@ -417,7 +440,7 @@ def refresh_city(root, city, store_dir="store", client=None, log=print, max_new=
                 counts["waiting" if entry is None else "noParcel"] += 1
                 continue
             try:
-                lot = draw(rings, home_parcel(rings, *pos), *pos)
+                lot = draw(rings, home_parcel(rings, *pos), *pos, budget=budget)
             except Exception as exc:   # noqa: BLE001  one odd outline costs that card its drawing, not the run
                 log(f"{city}: one lot not drawn ({_why(exc)})")
                 lot = None

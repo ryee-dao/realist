@@ -12,7 +12,7 @@ from engine.http import FetchError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "lots"
 LAT, LON = 39.95, -75.16
-PATH = re.compile(r"^(M\d+ \d+( L\d+ \d+)+ Z ?)+$")
+PATH = re.compile(r"^(M\d+ \d+l-?\d+(?: ?-?\d+)+z)+$")   # relative moves: "M660 480l12 0 0-40-12 0z"
 
 
 def square(cx, cy, half):
@@ -49,8 +49,20 @@ def grid(width, depth, n, gap=0):
 
 
 def numbers(path):
-    nums = [int(n) for n in re.findall(r"\d+", path)]
-    return nums[0::2], nums[1::2]
+    """Every point of a path as absolute coordinates: xs, ys."""
+    xs, ys = [], []
+    for ring in re.findall(r"M[^z]*z", path):
+        start, steps = ring[1:-1].split("l")
+        x, y = map(int, start.split())
+        nums = [int(n) for n in re.findall(r"-?\d+", steps)]
+        assert len(nums) % 2 == 0, ring
+        xs.append(x)
+        ys.append(y)
+        for dx, dy in zip(nums[0::2], nums[1::2]):
+            x, y = x + dx, y + dy
+            xs.append(x)
+            ys.append(y)
+    return xs, ys
 
 
 def card(i, lat=LAT, lon=LON, day=1):
@@ -130,8 +142,7 @@ class TestHomeParcel(unittest.TestCase):
 
 class TestDraw(unittest.TestCase):
     def bbox(self, path):
-        nums = [int(n) for n in re.findall(r"\d+", path)]
-        xs, ys = nums[0::2], nums[1::2]
+        xs, ys = numbers(path)
         return min(xs), min(ys), max(xs), max(ys)
 
     def test_draw_home_centred_north_up(self):
@@ -146,6 +157,22 @@ class TestDraw(unittest.TestCase):
         d = ld.draw(rings, ld.home_parcel(rings, LAT, LON), LAT, LON)
         self.assertLessEqual(len(d["home"]) + len(d["near"]), 3000)
         self.assertTrue(d["near"])
+        d = ld.draw(rings, ld.home_parcel(rings, LAT, LON), LAT, LON, budget=6000)
+        self.assertLessEqual(len(d["home"]) + len(d["near"]), 6000)
+
+    def test_relative_path(self):
+        self.assertEqual(ld._relative([(660, 480), (672, 480), (672, 440), (660, 440)]), "M660 480l12 0 0-40-12 0z")
+
+    def test_budget_per_city(self):
+        self.assertEqual(ld.budget_for(263), 1_350_000 // 263)      # Philadelphia: about 5.1 KB a drawing
+        self.assertEqual(ld.budget_for(509), 2700)                   # Alameda: the floor
+        self.assertEqual(ld.budget_for(100), 6000)                   # a small list: the ceiling
+        self.assertEqual(ld.budget_for(0), 6000)
+
+    def test_larger_budget_zooms_out(self):
+        rings = grid(12, 30, 600)
+        home = ld.home_parcel(rings, LAT, LON)
+        self.assertGreater(ld._draw(rings, home, LAT, LON, 6000)[1], ld._draw(rings, home, LAT, LON, 2700)[1])
 
     def test_draw_integer_paths(self):
         rings = row_houses(600) + [square(0, 0, 3)]
@@ -305,11 +332,11 @@ class TestRefresh(Pipeline):
         self.cards([card(1, day=2), card(2, day=1)])
         real, calls = ld.draw, []
 
-        def flaky(*args):
+        def flaky(*args, **kw):
             calls.append(1)
             if len(calls) == 1:
                 raise ValueError("odd outline")
-            return real(*args)
+            return real(*args, **kw)
         ld.draw = flaky
         try:
             client = FakeClient()
