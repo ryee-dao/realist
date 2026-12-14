@@ -254,16 +254,16 @@ const TOPICS: Topic[] = [
       },
       {
         id: 'incidents', q: 'Are incident grades steady year to year?', v: 'yes',
-        ev: '7 to 9 in 10 areas kept their violent grade the next year.',
+        ev: '7 to 9 in 10 areas kept their violent grade the next year (Norfolk about half).',
         note: 'Counts only incidents reported to police.',
-        plain: 'We count police-recorded incidents per 1,000 residents over a year. Comparing each area’s grade in one year with the next, across the past five years, 7 to 9 in 10 kept the same violent grade. Only reported incidents count.',
+        plain: 'We count police-recorded incidents per 1,000 residents over a year. Comparing each area’s grade in one year with the next, across the past five years, 7 to 9 in 10 kept the same violent grade; in Norfolk, about half did. Only reported incidents count. Norfolk lists incidents by block, so we place each at its block’s centre using the city’s address list; about 6% can’t be placed (9% of violent ones) and are left out. Norfolk’s 1-year change leaves out shoplifting: reports of it jumped at a few stores in 2026. Its districts are too small for a 1-year move to be marked up or down (earlier marks mostly reversed the next year), so only the figure is shown.',
         tech: <>
           <Eq>rate = incidents<sub>12 mo</sub> / residents × 1,000</Eq>
           <p>Residents from the 2020 Census; small areas shrunk toward the city rate (global empirical Bayes). A 1-year change is marked only if</p>
           <Eq>|ln(<var>N</var><sub>1</sub>/<var>N</var><sub>0</sub>) − ln(<var>C</var><sub>1</sub>/<var>C</var><sub>0</sub>)| &gt; 1.96 √(1/<var>N</var><sub>1</sub> + 1/<var>N</var><sub>0</sub> + <var>s</var><sup>2</sup>)</Eq>
-          <p><var>N</var>, <var>C</var> = area and city counts, ≥ 10 each side; <var>s</var> = usual yearly swing, 10–14% by city, set on earlier years.</p>
+          <p><var>N</var>, <var>C</var> = area and city counts, ≥ 10 each side; <var>s</var> = usual yearly swing, 10–20% by city, set on earlier years.</p>
           <KV rows={[
-            ['Stability', 'grades A–E (fifths within the city) on raw, unshrunk rates, each 12-month window against the next: four pairs, Nov 2021 – Oct 2026 (New York a month earlier); same violent grade in 67–92% of areas (Philadelphia 67–80, New York 70–77, Chicago 82–92)'],
+            ['Stability', 'grades A–E (fifths within the city) on raw, unshrunk rates, each 12-month window against the next: four pairs, Nov 2021 – Oct 2026 (New York a month earlier); same violent grade in 67–92% of areas (Philadelphia 67–80, New York 70–77, Chicago 82–92); Norfolk, Dec 2021 – Nov 2026: violent 45–60%, property 38–55%'],
             ['Errors', '≈ 5% marked with no real change; a rise beyond the city’s is marked 8 in 10 times at +62% Philadelphia, +42% New York, +35% Chicago (median-size area)'],
             ['Limits', 'recorded incidents only'],
           ]} />

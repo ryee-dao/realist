@@ -241,7 +241,7 @@ class PropertyRateTests(unittest.TestCase):
 
     def test_the_floor_is_a_frozen_constant(self):
         self.assertEqual(analytics.PROPERTY_FLOOR, {"philadelphia": 150, "nyc": 75, "chicago": 20, "san-francisco": 75,
-                                                    "alameda": 20})
+                                                    "alameda": 20, "norfolk": 150})
         for city in ("philadelphia", "nyc", "chicago"):
             areas, ctx = self.build(city)
             self.assertEqual(ctx["propertyMin"], analytics.PROPERTY_FLOOR[city])
@@ -271,6 +271,41 @@ class PropertyRateTests(unittest.TestCase):
         self.assertEqual(areas["A0|"]["violentExpected"], 40.0)                              # the only rated area: its own rate
         self.assertEqual(analytics.expected_count(0, 0.01), None)
         self.assertEqual(analytics.expected_count(35000, None), None)
+
+    def test_city_totals_are_the_counts_the_city_rate_is_computed_from(self):
+        # a listed area under the resident floor has no count of its own on the page, but counts in the city rate:
+        # the tile's count is the rate's own (50 over 5,500 residents), not the sum of the rated areas' counts (40)
+        groups = {"g1": {"lat": 40.0, "lon": -75.0, "pop": 4000}, "g2": {"lat": 40.1, "lon": -75.1, "pop": 1500}}
+        areas, ctx = self.build("philadelphia", groups=groups)
+        self.assertEqual((ctx["violentTotal"], ctx["propertyTotal"]), (50, 400))
+        self.assertEqual(ctx["violentRate"], round(ctx["violentTotal"] / 5500 * 1000, 1))
+        self.assertEqual(ctx["propertyRate"], round(ctx["propertyTotal"] / 5500 * 1000, 1))
+        self.assertEqual(sum(a.get("violentCount") or 0 for a in areas.values() if a.get("violentRate") is not None), 40)
+        areas, ctx = self.build("philadelphia")                                              # every area rated: the same sum
+        self.assertEqual((ctx["violentTotal"], ctx["propertyTotal"]), (50, 400))
+
+    def test_a_city_can_mark_no_area_up_or_down(self):
+        # CRIME[city]["area_trend"] False (Norfolk): every area neutral, its raw change still published; the city's own
+        # change keeps its test; the context says so, for the site to drop the change map
+        from unittest import mock
+        cells = {"40.000,-75.000": {"violent_cur": 40, "property_cur": 600, "violent_prev": 40, "property_prev": 200,
+                                    "change_cur": "", "change_prev": ""},
+                 "40.100,-75.100": {"violent_cur": 10, "property_cur": 100, "violent_prev": 10, "property_prev": 390,
+                                    "change_cur": "", "change_prev": ""}}
+        areas, ctx = self.build("philadelphia", cells=cells)
+        self.assertEqual((areas["A|"]["crimeTrend"], areas["B|"]["crimeTrend"]), ("up", "down"))   # marked as usual
+        self.assertNotIn("crimeAreaTrend", ctx)
+        spec = {**context.CRIME["philadelphia"], "area_trend": False}
+        with mock.patch.dict(context.CRIME, {"philadelphia": spec}):
+            off, octx = self.build("philadelphia", cells=cells)
+        for k in ("A|", "B|"):
+            self.assertEqual((off[k]["crimeTrend"], off[k]["crimeYoY"]), ("flat", None))
+            self.assertEqual(off[k]["crimeChange"], areas[k]["crimeChange"])                  # the raw change is kept
+        self.assertEqual(off["A|"]["crimeChange"], 166.7)
+        self.assertIs(octx["crimeAreaTrend"], False)
+        self.assertEqual((octx["crimeTrend"], octx["crimeChange"]), (ctx["crimeTrend"], ctx["crimeChange"]))
+        self.assertTrue(context.CRIME["norfolk"]["area_trend"] is False)
+        self.assertTrue(all("area_trend" not in s for c, s in context.CRIME.items() if c != "norfolk"))
 
     def test_no_incident_on_the_year_shows_no_rate(self):
         cells = {"40.000,-75.000": {"violent_cur": 40, "property_cur": 300, "violent_prev": 40, "property_prev": 300, "change_cur": "", "change_prev": ""},

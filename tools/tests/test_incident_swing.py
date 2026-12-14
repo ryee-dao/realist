@@ -88,3 +88,59 @@ class Persistence(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChangeCounts(unittest.TestCase):
+    """The earlier windows count what the change test is applied to: less a kind the city's change leaves out."""
+
+    def test_fetched_cells_keep_a_change_count_without_the_left_out_kind(self):
+        import tempfile
+        from unittest import mock
+        from engine import context as C
+        import context_stress as CS
+        rows = [{"la": 36.85, "lo": -76.29, "o": "larceny", "k": "retail", "n": 5},
+                {"la": 36.85, "lo": -76.29, "o": "robbery", "k": "theft_other", "n": 2}]
+        spec = {**C.CRIME["norfolk"], "change_without": ["retail"]}
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(C.CRIME, {"norfolk": spec}), \
+                mock.patch.object(C, "_crime_cells", lambda client, sp, a, b: rows):
+            fetcher = CS.Fetcher(d, False, lambda *a: None)
+            cells = CS.fetch_cells(fetcher, "norfolk", "2026-11", 2)
+        self.assertEqual(cells["36.85000,-76.29000"], {"violent": 2, "property": 5, "change": 2})
+
+
+class ChangeWindows(unittest.TestCase):
+    """Norfolk's swing is measured on windows ending in the month its shown change ends (crime_change_through);
+    the other lagged cities keep the latest-month windows they were measured on."""
+
+    def totals(self, city, change_windows=None):
+        from unittest import mock
+        raw = {"36.85000,-76.29000": {"violent_cur": 3, "property_cur": 20, "violent_prev": 2, "property_prev": 18,
+                                      "retail_cur": 5, "retail_prev": 1, "change_cur": 11, "change_prev": 12}}
+        store = mock.Mock()
+        store.read_lookup.side_effect = lambda name: ({"g": {"lat": 36.85, "lon": -76.29, "pop": 3000}}
+                                                      if name.endswith("_population") else raw)
+        store.read_state.return_value = {city: {"crime_through": "2026-11", "crime_change_through": "2026-08"}}
+        asked = []
+        catch = mock.Mock(side_effect=lambda p: "A|", kind="outlines")
+        with mock.patch.object(s.A, "load", lambda st, c: []), mock.patch.object(s.CS, "through_month", lambda r: "2026-11"), \
+                mock.patch.object(s.CS, "build_geo", lambda r, t: {"A|": {}}), \
+                mock.patch.object(s.A, "make_catchment", lambda *a: catch), \
+                mock.patch.object(s.CS, "fetch_cells", lambda f, c, through, k: asked.append(through) or None):
+            pop, totals, latest, info = s.city_totals(store, city, None, change_windows)
+        return totals, latest, info, asked
+
+    def test_norfolk_uses_its_change_windows(self):
+        self.assertEqual(s.CHANGE_WINDOW_CITIES, ("norfolk",))
+        totals, latest, info, asked = self.totals("norfolk")
+        self.assertEqual(info["through"], "2026-08")
+        self.assertEqual(asked, ["2026-08"] * 3)
+        self.assertEqual((totals[0]["A|"], totals[1]["A|"]), (11, 12))       # Y0, Y1 = the change's own counts
+        self.assertEqual((latest[0]["A|"], latest[1]["A|"]), (11, 12))
+
+    def test_other_lagged_cities_keep_the_latest_month(self):
+        totals, _, info, asked = self.totals("nyc")
+        self.assertEqual(info["through"], "2026-11")
+        self.assertEqual(asked, ["2026-11"] * 3)
+        self.assertEqual(totals[0]["A|"], 23)                                 # every incident, latest window
+        _, _, info, asked = self.totals("nyc", change_windows=True)          # --change-windows measures it the new way
+        self.assertEqual((info["through"], asked[0]), ("2026-08", "2026-08"))

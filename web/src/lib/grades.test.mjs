@@ -1,7 +1,7 @@
 // Run with: node src/lib/grades.test.mjs   (Node 22.18+ strips the TypeScript types in grades.ts)
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { activityPercentiles, areaStandings, blendOf, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, TIER_IDS, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, tiersForSorted, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
+import { activityPercentiles, areaStandings, blendOf, change5Range, CHANGE_RANGE, gradeShown, growth1Sure, growthSure, GROWTH_SURE, NA, TIER_IDS, whyNA, shrunkGrowth, changeClear, geoMean, gradedYield, gradeOf, incidentChange, incidentMuted, changeMapShown, whyThin, LISTED_SHARE, percentiles, priceWhy, priceWhyMuted, rankPool, robustness, tiersForSorted, violentGraded, yieldNotes, propertyGraded, weightLink, gradeHollow, hollowTip, gradeTip, PROPERTY_DEF, propertyHead, incidentsWord, FLAT_LINE, buyerLevel, BUYER_TIP, BUYER_LABEL } from './grades.ts'
 
 const F = ['yield', 'growth1', 'growth5', 'price', 'activity', 'crime']
 
@@ -254,6 +254,10 @@ assert.ok(Math.abs(blendOf([50, 50]) - 50) < 1e-9)
   assert.equal(incidentChange({ crimeTrend: 'flat', crimeChange: null }), null)
   assert.equal(incidentMuted({ crimeTrend: 'flat' }), true)
   assert.equal(incidentMuted({ crimeTrend: 'up' }), false)
+  // a city marking no area up or down: every area neutral (muted), and no change map
+  assert.equal(changeMapShown({ crimeAreaTrend: false }), false)
+  assert.equal(changeMapShown({}), true)
+  assert.equal(changeMapShown({ crimeAreaTrend: null }), true)
   assert.equal(whyThin({ crimeChangeFewest: 7 }, 'crime'), 'Only 7 incidents, too few to tell')
   assert.equal(whyThin({ change1ySales: 1234 }, 'change1y'), 'Only 1,234 sales, too few to tell')
   assert.equal(whyThin({ residents: 999 }, 'rate'), 'Only 999 residents, too few for a rate')

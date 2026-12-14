@@ -466,10 +466,13 @@ def fetch_cells(fetcher, city, through, k):
             if la is None or lo is None or not (24 < la < 50 and -125 < lo < -66):
                 continue
             kind = "violent" if row.get("o") in spec["violent"] else "property"
-            cell = out.setdefault(f"{la:.3f},{lo:.3f}", {"violent": 0, "property": 0})
+            cell = out.setdefault(C.cell_key(la, lo, C.cell_of(spec)), {"violent": 0, "property": 0, "change": 0})
             cell[kind] += n
+            # what the 1-year change counts: all of it, less any kind the city's change leaves out (change_without)
+            cell["change"] += 0 if C.property_kind(spec, row) in spec.get("change_without", ()) else n
         return out
-    return fetcher.cached(f"{city}_cells_{s}_{e}", go)
+    # a city whose change leaves kinds out keeps its own cache entries (older entries hold no "change" count)
+    return fetcher.cached(f"{city}_cells_{s}_{e}" + ("_change" if spec.get("change_without") else ""), go)
 
 
 def _socrata(fetcher, spec, dataset, q):

@@ -183,7 +183,7 @@ CITIES = {
             {"name": "Property assessment and sales (current year and yearly copies FY19-FY26)",
              "publisher": "City of Norfolk, Office of the Real Estate Assessor (Open Data Norfolk)",
              "url": f"{norfolk.BASE}/d/{norfolk.CURRENT}"},
-            {"name": "Address information (parcel locations)", "publisher": "City of Norfolk (Open Data Norfolk)",
+            {"name": "Address information (parcel locations; the blocks police incidents are placed on)", "publisher": "City of Norfolk (Open Data Norfolk)",
              "url": f"{norfolk.BASE}/d/{norfolk.ADDRESSES}"},
             {"name": "Real Estate Assessor property table (bedrooms, baths, condition, last three transfers)",
              "publisher": "City of Norfolk, Office of the Real Estate Assessor",

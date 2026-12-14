@@ -53,6 +53,9 @@ export interface Context extends RentPicture, YieldBasis {
   crimeAreas: number; rentAreas: number; residents: number | null; crimeThrough: string | null
   crimeChangeThrough?: string | null                            // the 1-year change: 12 months to this month vs the 12 before
   crimeChange?: number | null                                  // the city's change in incidents on the year before, %, one decimal
+  violentTotal?: number | null; propertyTotal?: number | null   // the incidents behind the city's two rates
+  crimeAreaTrend?: false                                       // false: no area's 1-year change is marked up or down (shown plain); the city's still is
+  crimeChangeNote?: string                                     // what the 1-year change leaves out ("excl. shoplifting"), where it does
   violentRate: number | null; propertyRate: number | null; crimeYoY: number | null
   propertyMin?: number | null                                  // property grade floor: rough only where both the own and the expected count are under it
   violentNote?: string                                         // beside every violent figure where the open file leaves reports out (San Francisco)

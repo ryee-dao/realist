@@ -326,7 +326,8 @@ function AreaDetail({ area, data, city, onClose, P }: { area: Area; data: AreasD
   const noSize = city.kpi.ppsf12 == null && city.kpi.ppsf == null && area.ppsf12 == null
   const shown = () => rows.filter((r) => !(city.countsNotVolume && r.id === 'sold') && !(noSize && r.id === 'ppsf') && !(cx.yieldOff && r.id === 'yield'))   // read after the rows below are added
 
-  const changeSpan = cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? ` · to ${monthLabel(cx.crimeChangeThrough)}` : ''
+  const changeSpan = (cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? ` · to ${monthLabel(cx.crimeChangeThrough)}` : '') +
+    (cx.crimeChangeNote ? ` · ${cx.crimeChangeNote}` : '')
   const chg = incidentChange(area), cityChg = incidentChange(cx)
   // the town publishes no open incident data (Alameda County): said so, never N/A or zero
   if (noIncidentData(area)) rows.push({ id: 'inc', label: 'Incidents', value: <span className="a-unclear">{NO_OPEN_DATA}</span> })

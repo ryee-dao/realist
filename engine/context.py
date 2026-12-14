@@ -13,7 +13,7 @@ import json
 import os
 
 from . import characteristics, runlog
-from .sources import alameda_incidents
+from .sources import alameda_incidents, norfolk_incidents
 from .http import FetchError
 from .schema import to_float, to_int
 
@@ -27,6 +27,14 @@ CELL = 200            # grid cells are 1/200 of a degree, roughly 500 m (a city'
 def cell_of(spec):
     """Grid cells per degree for a city's incident counts."""
     return spec.get("cell", CELL)
+
+
+def cell_key(la, lo, cell=CELL):
+    """A cell's lookup key: its centre, with as many decimals as the grid needs (3 up to 1/1000 degree)."""
+    d = max(3, len(str(int(cell))) - 1)
+    return f"{la:.{d}f},{lo:.{d}f}"
+
+
 TIGER = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Census2020/MapServer/8/query"
 ZORI = "https://files.zillowstatic.com/research/public_csvs/zori/Zip_zori_uc_sfrcondomfr_sm_month.csv"
 # Zillow Research for-sale listing metrics by ZIP (homes and condos, raw monthly, not smoothed): field -> file id.
@@ -52,6 +60,15 @@ SWING_ALAMEDA = 0.158       # pairs 0.115, 0.159, 0.158 (Oakland and Berkeley pr
                             # re-measured 2026-12-03 with the new catchments; town-nearest catchments gave 0.137)
 SWING_SAN_FRANCISCO = 0.150  # pairs 0.150, 0.188, 0.087 (analysis-neighbourhood outlines, ~100 m cells, supplements
                              # counted; re-measured 2026-12-03; the ~500 m grid gave 0.178)
+SWING_NORFOLK = 0.198       # pairs 0.198, 0.198, 0.182 (Planning District outlines, incidents placed by block and
+                            # kept at the point, shoplifting left out as in the change itself (change_without)), on
+                            # windows ending in August, the month the shown (lagged) change ends: Aug 2025 vs 2024, 2024
+                            # vs 2023, 2023 vs 2022 (tools/incident_swing.py CHANGE_WINDOW_CITIES); re-measured
+                            # 2026-12-13. On November-ending windows the same counts gave 0.103 (pairs 0.103, 0.137,
+                            # 0.017): with 47 rated districts the measure moves with the months chosen, so it is taken
+                            # on the windows the test is applied to. The earliest window (Sep 2021 - Aug 2022) starts
+                            # where the rolling file does, 2021-12-12: the city's change takes the gap out, and the
+                            # median does not rest on that pair. Earlier: 0.132 with shoplifting, 0.158 on ~100 m cells
 
 # San Francisco (DataSF wg3w-h783, SFPD incident reports, public domain): the file holds one row per offence code of
 # a report, and supplements (report type IS / VS) repeat an initial report's incident number. Each incident is counted
@@ -172,12 +189,36 @@ CRIME = {
         "swing": SWING_ALAMEDA,
         "kinds": [("burglary_home", ""), ("burglary_other", ""), ("vehicle_theft", ""), ("from_vehicle", ""), ("arson", "")],
     },
+    # Norfolk, Virginia: the police file (data.norfolk.gov r7bn-2egr) has no coordinates; each incident is placed at
+    # the centre of its hundred block from the city's address file (engine/sources/norfolk_incidents.py, which also
+    # holds the offence list and the check against the FBI's counts). Incidents sit on a few thousand block points, so
+    # they are kept at the point (1/100000 degree, ~1 m): on ~100 m cells a cell's centre put 3.4% of placed incidents
+    # in another Planning District than their own point (audit 2026-12-13; 100 E Virginia Beach Blvd, East 21st Street,
+    # counted in Downtown). The compare map still sums them into its ~500 m cells (analytics.build_grid).
+    # Late reports: the incident number starts with the report date. Of incidents that happened in 2023-2024, 94.9% were
+    # reported within 30 days, 97.7% within 90, 99.7% within a year (burglary 9% and rape 22% after 30 days); as of
+    # 2026-12-12 November 2026 is about 94% filled in, September 98%, August 98%. The 1-year change ends 3 months before
+    # the latest data, as Oakland's (the same 90 days to fill in) and New York's (checked 2026-12-13).
+    "norfolk": {
+        "kind": "custom", "cells": norfolk_incidents.cells, "latest": norfolk_incidents.latest, "cell": 100000,
+        "violent": norfolk_incidents.VIOLENT, "property": norfolk_incidents.PROPERTY,
+        "publisher": "Norfolk Police Department", "link": "https://data.norfolk.gov/d/r7bn-2egr", "licence": "none stated",
+        "lag": 3, "swing": SWING_NORFOLK,
+        # the 1-year change leaves shoplifting out (owner decision 2026-12-13): reports of it jumped in 2026 at a few
+        # stores (1500 International Blvd alone took East Norview from 2 a month to 20), which drove most of the city's
+        # change and marked districts on one block. Rates and counts still include it.
+        "change_without": ["retail"],
+        # no district is marked up or down on its 1-year change (owner decision 2026-12-14): the districts are small,
+        # and marks in earlier years mostly reversed the next year (scores of consecutive years correlate about -0.5).
+        # Each district's raw change is still shown, plain; the city's change keeps its test (analytics.add_context).
+        "area_trend": False,
+        # shown wherever the violent figure is: the share of the latest 12 months' violent incidents the reader could
+        # not place ({violent}, from the run's own count: harvest_crime keeps it as "crime_unplaced")
+        "violent_note": "About {violent}% can't be placed",
+        "kinds": [("burglary_home", ""), ("burglary_other", ""), ("vehicle_theft", ""), ("from_vehicle", ""),
+                  ("retail", ""), ("arson", "")],
+    },
 }
-
-# Norfolk has no entry: its police incident file (data.norfolk.gov r7bn-2egr, checked 2026-12-10) carries no
-# coordinates, and its "tract" field is the police's own numbering, not a 2020 Census tract (values run 1-90 with no
-# split tracts such as 56.01/56.02, and include numbers the Census does not use), so an incident can be placed neither
-# in a Planning District nor beside the residents the rates divide by. Its areas show "no incident data", never a zero.
 
 CITIES_BOUNDARIES = {}     # filled in by engine.cities (kept here to avoid a circular import)
 CITIES_ZIP_OUTLINES = {}   # the same, for a city whose sales carry no ZIP code (San Francisco: cities.py zip_outlines)
@@ -226,6 +267,10 @@ def _quoted(values):
 # Kinds of property incident, kept per grid cell beside the property total (they add up to it). Which ones a city can
 # tell apart depends on what its police data record (CRIME[city]["kinds"]); one it cannot is left blank, not zero.
 # Anything matching none of a city's kinds is "theft_other" (in Philadelphia that includes retail theft).
+# The words for a property kind a city's 1-year change leaves out (CRIME[city]["change_without"]), shown beside it.
+KIND_WORDS = {"retail": "shoplifting", "from_vehicle": "thefts from vehicles", "theft_other": "other thefts",
+              "burglary_home": "home burglaries", "burglary_other": "other burglaries", "vehicle_theft": "vehicle thefts",
+              "arson": "arson"}
 PROPERTY_KINDS = ["burglary_home", "burglary_other", "vehicle_theft", "from_vehicle", "retail", "theft_other", "arson"]
 OTHER_KIND = "theft_other"
 
@@ -273,6 +318,9 @@ def _crime_cells(client, spec, start, end):
         return
     if spec["kind"] == "socrata_dedupe":
         yield from _dedupe_cells(client, spec, start, end, cell)
+        return
+    if spec["kind"] == "custom":     # one department whose rows are placed by its own reader (Norfolk: by block)
+        yield from spec["cells"](client, spec, start, end, cell)
         return
     if spec["kind"] == "multi":      # several departments, each counted by its own reader (one row per cell, offence, kind)
         for agency in spec["agencies"]:
@@ -346,6 +394,8 @@ def _max_date(client, spec):
             ends.append(month_add(y, m, -agency.get("lag", 0)))
         y, m = min(ends)
         return dt.date(y, m, calendar.monthrange(y, m)[1]).isoformat()
+    if spec["kind"] == "custom":
+        return str(spec["latest"](client))
     if spec["kind"] == "carto":
         rows = client.get_json(spec["url"], {"q": f"select max({spec['date']}) d from {spec['table']}"})["rows"]
         return str(rows[0]["d"])
@@ -381,6 +431,8 @@ def harvest_crime(ctx, city, report):
         if k not in held:                                   # not told apart in this city's data: unknown, not zero
             blank[f"{k}_cur"] = blank[f"{k}_prev"] = ""
     cells = {}
+    placed, left = [0, 0], [0, 0]          # [property, violent] incidents of the latest 12 months placed / left out
+    left_out = set(spec.get("change_without", ()))     # property kinds the 1-year change leaves out
     jobs = [("cur", win["cur"]), ("prev", win["prev"])]
     if lag:
         chg = windows(latest, lag)
@@ -389,13 +441,20 @@ def harvest_crime(ctx, city, report):
         for row in _crime_cells(ctx.client, spec, start, end):
             la, lo, n = to_float(row.get("la")), to_float(row.get("lo")), to_int(row.get("n")) or 0
             if la is None or lo is None or not (24 < la < 50 and -125 < lo < -66):
-                if period in ("cur", "prev"):
+                if period in ("cur", "prev"):     # a reader that places incidents itself gives its reason ("why")
+                    why = row.get("why") or "no usable location"
                     report["fetched"] += n
-                    report["rejected"]["no usable location"] = report["rejected"].get("no usable location", 0) + n
+                    report["rejected"][why] = report["rejected"].get(why, 0) + n
+                if period == "cur" and row.get("why"):
+                    left[property_kind(spec, row) is None] += n
                 continue
             pkind = property_kind(spec, row)
             kind = "violent" if pkind is None else "property"
-            cell = cells.setdefault(f"{la:.3f},{lo:.3f}", dict(blank))
+            if period == "cur":
+                placed[pkind is None] += n
+            cell = cells.setdefault(cell_key(la, lo, cell_of(spec)), dict(blank))
+            if period.startswith("change") and pkind in left_out:      # not part of the city's 1-year change
+                continue
             cell[period if period.startswith("change") else f"{kind}_{period}"] += n
             if pkind and period in ("cur", "prev"):
                 cell[f"{pkind}_{period}"] += n
@@ -403,6 +462,13 @@ def harvest_crime(ctx, city, report):
                 report["fetched"] += n
                 report["kept"] += n
     ctx.store.write_lookup(f"{city}_crime", cells, CRIME_COLUMNS)
+    # a reader that places incidents itself (Norfolk) reports what share it left out, per kind and overall, in %
+    if any(left):
+        share = lambda a, b: round(b / (a + b) * 100, 1) if a + b else None      # noqa: E731
+        ctx.state["crime_unplaced"] = {"violent": share(placed[1], left[1]), "property": share(placed[0], left[0]),
+                                       "all": share(sum(placed), sum(left))}
+    else:
+        ctx.state.pop("crime_unplaced", None)
     ctx.state["crime_through"] = win["through"]
     ctx.state["crime_change_through"] = windows(latest, lag)["through"]
 

@@ -387,6 +387,13 @@ class TierParts(unittest.TestCase):
 
 
 class Incidents(unittest.TestCase):
+    def test_a_city_marking_no_area_shows_none_up_or_down(self):
+        flat = [area("A", crimeTrend="flat", crimeYoY=None, crimeChange=154.5), area("B", crimeTrend=None, crimeYoY=None)]
+        self.assertEqual(g.check_no_area_trend(flat, {"crimeAreaTrend": False}), [])
+        marked = flat + [area("C", crimeTrend="up", crimeYoY=86.2)]
+        self.assertEqual(len(g.check_no_area_trend(marked, {"crimeAreaTrend": False})), 2)   # the trend and the marked change
+        self.assertEqual(len(g.check_no_area_trend(flat, {})), 1)                                # the context must say so
+
     def test_shown_change_on_big_counts_passes(self):
         areas = [area("A", crimeTrend="down", residents=30000, crimeChange=-33.3, crimeChangeFewest=400),
                  area("B", crimeTrend="flat", residents=30000, crimeChange=None, crimeChangeFewest=2)]

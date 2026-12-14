@@ -98,6 +98,24 @@ assert.equal(G.goalScope(ala, areasOf('alameda')).presets, G.PRESETS_NO_INC)
 assert.equal(G.goalScope(ala, areasOf('alameda'), true).offered('crime'), false)       // no violent figures published
 assert.equal(G.goalScope(ala, areasOf('alameda'), true).offered('property'), true)
 
+// 3b. Norfolk ranks on its incident rates as the other cities do: both weights offered with the full goals, every rated
+// district in (rough grades included, on the engine's shrunk rate), and the 1-year incident change never used
+// (its districts are never marked: crimeTrend 'flat' everywhere)
+const nfk = cities.find((c) => c.id === 'norfolk')
+if (nfk) {
+  const nAreas = areasOf('norfolk'), nScope = G.goalScope(nfk, nAreas)
+  assert.equal(nScope.offered('crime'), true)
+  assert.equal(nScope.offered('property'), true)
+  assert.equal(nScope.presets, G.PRESETS)
+  const nPool = G.goalPool(nAreas)
+  assert.equal(nPool.filter((r) => r.pctl.crime != null).length, nPool.filter((r) => r.area.violentRate != null).length)
+  const home = G.PRESETS.find((p) => p.id === 'home').w
+  const order = (w) => G.goalRank(nPool, G.effectiveWeights(w, nScope.offered)).ranked.map((r) => r.key).join()
+  assert.notEqual(order(home), order({ ...home, crime: 0, property: 0 }))                   // the incident weights move the rank
+  const flipped = nAreas.map((a) => ({ ...a, crimeTrend: 'up', crimeYoY: 99 }))             // the trend plays no part
+  assert.equal(G.goalRank(G.goalPool(flipped), G.effectiveWeights(home, nScope.offered)).ranked.map((r) => r.key).join(), order(home))
+}
+
 // 4. the saved choice: kept as written, read back, and rejected when it does not read as weights
 const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m } }
 {

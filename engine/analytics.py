@@ -9,7 +9,7 @@ import os
 from collections import Counter, defaultdict
 
 from .cities import CITIES
-from .context import CRIME, zip_outline_path
+from .context import CRIME, KIND_WORDS, zip_outline_path
 from .geo import Locator
 from .schema import CONDO, COOP, MULTI, ROLL_PRICE, TYPES, to_float, to_int
 from . import model, stats
@@ -334,7 +334,13 @@ PROPERTY_FLOOR = {"philadelphia": 150, "nyc": 75, "chicago": 20,
                   # Alameda County (property only): the same rule (stats.grade_floor) applied once, 2026-12-03, to its
                   # corrected areas (23 rated): every step from 20 up leaves 0% of areas spanning 3+ grades, so 20. (It
                   # was 150, a fallback from before the correction, when no step met the benchmark.)
-                  "alameda": 20}
+                  "alameda": 20,
+                  # Norfolk: the same rule applied once, 2026-12-12, to its 47 rated districts (incidents placed by
+                  # block, ~100 m cells): property areas spanning 3+ grades 38% at 20, 37% at 50, 17% at 75, 13% at 100,
+                  # 0% at 150 (4 areas), so 150; re-applied 2026-12-13 with incidents kept at their block point: 36%
+                  # at 20, 29% at 50, 5% at 75, 7% at 100, 0% at 150 (5 areas), still 150. No district reaches 50
+                  # violent incidents a year (most 37).
+                  "norfolk": 150}
 # Months of unbroken rent-index history a ZIP needs before its index is used (cities listed only: applied everywhere it
 # would change 56 published areas' rents in New York, Philadelphia and Chicago). A new ZIP series is a handful of
 # listings: Alameda 94502 had 2 months ($5,250 against $2,845 tenants report). Without it the area's rent falls back to
@@ -696,6 +702,17 @@ def price_year(cfg, rows):
     return int(years.pop()) if len(years) == 1 else None
 
 
+def violent_note(city, state):
+    """The short label beside every violent figure (CRIME[city]["violent_note"]), or None. A note naming {violent}
+    (Norfolk) is filled from the share of violent incidents the latest harvest left out (state "crime_unplaced"),
+    rounded; with no such count held it is not shown."""
+    note = CRIME.get(city, {}).get("violent_note")
+    if not note or "{" not in note:
+        return note
+    share = (state.get("crime_unplaced") or {}).get("violent")
+    return note.format(violent=round(share)) if share is not None else None
+
+
 def expected_count(residents, rate):
     """Incidents an area of `residents` would have in 12 months at `rate` per person, one decimal (None without both)."""
     return round(residents * rate, 1) if residents and rate is not None else None
@@ -717,6 +734,7 @@ def add_context(store, city, areas, geo, last12, city_median):
             tally[key]["pop"] += int(g["pop"])
     crime = store.read_lookup(f"{city}_crime")
     lagged = any(c.get("change_cur") not in (None, "") for c in crime.values())   # a city whose change uses earlier windows
+    change_without = CRIME.get(city, {}).get("change_without", ())   # kinds the 1-year change leaves out (Norfolk: shoplifting)
     for cell, c in crime.items():
         la, lo = cell.split(",")
         key = nearest((float(la), float(lo)))
@@ -726,9 +744,11 @@ def add_context(store, city, areas, geo, last12, city_median):
             if lagged:
                 tally[key]["change_cur"] += int(c.get("change_cur") or 0)
                 tally[key]["change_prev"] += int(c.get("change_prev") or 0)
-            else:
-                tally[key]["change_cur"] += int(c["violent_cur"]) + int(c["property_cur"])
-                tally[key]["change_prev"] += int(c["violent_prev"]) + int(c["property_prev"])
+            else:      # less any kind the change leaves out (CRIME[city]["change_without"]; none in these cities)
+                tally[key]["change_cur"] += int(c["violent_cur"]) + int(c["property_cur"]) - \
+                    sum(int(c.get(f"{k}_cur") or 0) for k in change_without)
+                tally[key]["change_prev"] += int(c["violent_prev"]) + int(c["property_prev"]) - \
+                    sum(int(c.get(f"{k}_prev") or 0) for k in change_without)
     rents = thick_rents(city, store.read_lookup(f"{city}_rents"))
 
     def rent_for(zips):
@@ -800,6 +820,7 @@ def add_context(store, city, areas, geo, last12, city_median):
     covered = incident_cover(city)
     rated = [a for a in areas if crime and covered(a["key"]) and tally[a["key"]]["pop"] >= MIN_RESIDENTS]
     swing = CRIME.get(city, {}).get("swing")      # None: no incident data held for the city (nothing is rated)
+    area_trend = CRIME.get(city, {}).get("area_trend", True)   # False: areas' 1-year changes are shown plain, never marked
     # Small catchments give noisy rates: shrink each toward the rate across all rated areas (global empirical Bayes)
     shrunk, overall = {}, {}
     # a city whose data give no usable violent count (Alameda County: CRIME[city]["violent"] empty) rates property only
@@ -836,6 +857,8 @@ def add_context(store, city, areas, geo, last12, city_median):
         a["propertyMin"] = property_floor if ok else None      # the city's grade floor, carried so the site can gate the grade
         if ok:
             a["crimeTrend"], a["crimeYoY"] = stats.swing_trend(t["change_cur"], t["change_prev"], swing, city=city_change)
+            if not area_trend:      # the city marks no area up or down (CRIME[city]["area_trend"]): every area neutral
+                a["crimeTrend"], a["crimeYoY"] = "flat", None
             a["crimeChange"] = stats.raw_change(t["change_cur"], t["change_prev"])   # always shown; crimeTrend says if it is beyond the usual swing
             a["crimeChangeFewest"] = min(t["change_cur"], t["change_prev"])           # the thinner year, for "only N incidents"
         else:
@@ -895,10 +918,17 @@ def add_context(store, city, areas, geo, last12, city_median):
         "catchments": nearest.kind,
         "violentRate": round(sum(t["violent_cur"] for t in cov.values()) / cov_pop * 1000, 1) if cov_pop and crime and "violent" in kinds else None,
         # a short label beside every violent figure where the open file leaves some reports out (San Francisco)
-        **({"violentNote": CRIME[city]["violent_note"]} if crime and "violent" in kinds and CRIME.get(city, {}).get("violent_note") else {}),
+        **({"violentNote": note} if (note := violent_note(city, state)) and crime and "violent" in kinds else {}),
         "propertyRate": round(sum(t["property_cur"] for t in cov.values()) / cov_pop * 1000, 1) if cov_pop and crime else None,
+        # the incidents behind the two rates (every listed area's catchment, rated or not), shown beside them
+        "violentTotal": sum(t["violent_cur"] for t in cov.values()) if cov_pop and crime and "violent" in kinds else None,
+        "propertyTotal": sum(t["property_cur"] for t in cov.values()) if cov_pop and crime else None,
         "propertyMin": property_floor if crime else None,
         "crimeYoY": city_yoy, "crimeTrend": city_trend,
+        # the kinds the 1-year change leaves out, in words ("excl. shoplifting"), shown beside every 1-year change
+        **({"crimeAreaTrend": False} if crime and not area_trend else {}),
+        **({"crimeChangeNote": "excl. " + " and ".join(KIND_WORDS[k] for k in CRIME[city]["change_without"])}
+           if crime and CRIME.get(city, {}).get("change_without") else {}),
         "crimeChange": stats.raw_change(sum(t["change_cur"] for t in cov.values()), sum(t["change_prev"] for t in cov.values())) if crime else None,
         # where incident data covers only some towns: which (the rest show "no open incident data") and their residents
         **({"incidentTowns": CRIME[city]["covers"], "incidentResidents": cov_pop or None,

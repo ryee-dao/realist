@@ -428,9 +428,9 @@ class RobotsTests(unittest.TestCase):
 
 
 class CityTests(unittest.TestCase):
-    def test_norfolk_has_no_incident_feed_and_its_own_county_figures(self):
+    def test_norfolk_incidents_by_block_and_its_own_county_figures(self):
         from engine import context
-        self.assertNotIn("norfolk", context.CRIME)       # no usable incident locations (context.py note)
+        self.assertEqual(context.CRIME["norfolk"]["kind"], "custom")   # placed by block (norfolk_incidents.py)
         self.assertEqual(context.ATTENTION_ZIP3["norfolk"], ("235",))
         self.assertEqual(context.COUNTIES["norfolk"]["fips"], [("51", "710")])
 

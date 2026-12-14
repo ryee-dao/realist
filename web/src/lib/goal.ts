@@ -12,7 +12,7 @@ import { yieldOn } from './rent'
 // the luck of which homes sold (tools/area_stress.py), so it is shrunk toward the middle by its engine weight
 // (change1yWeight) as the 5-year change is. It is never part of the Areas tier.
 // Property incidents are weightable and part of every goal, offered where the city publishes them (elsewhere their
-// weight counts as 0). Below their floor an area counts at the city middle (50).
+// weight counts as 0). Below their floor an area still ranks on the engine's shrunk rate; one with no rate counts at 50.
 // An old ?w= link that matches no goal opens as Custom with its own weights.
 export type Factor = 'yield' | 'growth5' | 'growth1' | 'price' | 'activity' | 'crime' | 'property'
 export type Weights = Record<Factor, number>

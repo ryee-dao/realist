@@ -33,10 +33,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engine import analytics as A  # noqa: E402
+from engine import context as C  # noqa: E402
 from engine import stats as S  # noqa: E402
 from tools import context_stress as CS  # noqa: E402
 
-CITIES = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda")
+CITIES = ("philadelphia", "nyc", "chicago", "san-francisco", "alameda", "norfolk")
 PAIRS = ((1, 2), (2, 3), (3, 4))       # (later, earlier) window indexes; never the latest change (0, 1)
 MEDIAN_ABS_Z = 0.6744897501960817      # median |z| of a standard normal
 
@@ -94,7 +95,15 @@ def count_check(pop, cur, prev, tau, min_pop=A.MIN_RESIDENTS, bins=COUNT_BINS):
                 "shown": round(sum(1 for *_, f in v if f) / len(v), 2)} for b, v in sorted(by.items())}
 
 
-def city_totals(store, city, fetcher):
+# Cities whose swing is measured on windows ending in the month the shown change ends (the lagged change windows,
+# context.windows(latest, lag)) rather than the latest complete month: Norfolk (2026-12-13; its change ends 3 months
+# early and its swing differs between the two: 0.103 on November-ending, see context.SWING_NORFOLK). New York, San
+# Francisco and Oakland were measured on the latest-month windows (2026-11-28 / 12-03) and are left as they are;
+# --change-windows measures any lagged city the new way.
+CHANGE_WINDOW_CITIES = ("norfolk",)
+
+
+def city_totals(store, city, fetcher, change_windows=None):
     """Residents and incident totals per area with the engine's own catchments: (pop, totals, latest) where
     totals[k] is {area: incidents} in the k-th 12-month window back (Y0 the latest, None if not cached) and
     latest = (cur, prev) for the change the site shows (the engine's change windows, lagged for New York)."""
@@ -111,11 +120,23 @@ def city_totals(store, city, fetcher):
     raw = store.read_lookup(f"{city}_crime")
     cthrough = store.read_state().get(city, {}).get("crime_through")
     lagged = any(c.get("change_cur") not in (None, "") for c in raw.values())
-    years = [{c: int(v["violent_cur"]) + int(v["property_cur"]) for c, v in raw.items()},
-             {c: int(v["violent_prev"]) + int(v["property_prev"]) for c, v in raw.items()}]
+    if change_windows is None:
+        change_windows = city in CHANGE_WINDOW_CITIES
+    if change_windows and lagged:      # Y0, Y1 are the change's own windows; earlier ones end in the same month
+        cthrough = store.read_state().get(city, {}).get("crime_change_through")
+    # the counts the change test is applied to: every incident, less the kinds the city's change leaves out
+    # (context.CRIME[city]["change_without"]: Norfolk's shoplifting)
+    out = C.CRIME.get(city, {}).get("change_without", ())
+    years = [{c: int(v["violent_cur"]) + int(v["property_cur"]) - sum(int(v.get(f"{k}_cur") or 0) for k in out)
+              for c, v in raw.items()},
+             {c: int(v["violent_prev"]) + int(v["property_prev"]) - sum(int(v.get(f"{k}_prev") or 0) for k in out)
+              for c, v in raw.items()}]
+    if change_windows and lagged:
+        years = [{c: int(v.get("change_cur") or 0) for c, v in raw.items()},
+                 {c: int(v.get("change_prev") or 0) for c, v in raw.items()}]
     for k in range(2, 5):
         cells = CS.fetch_cells(fetcher, city, cthrough, k)
-        years.append({c: v["violent"] + v["property"] for c, v in cells.items()} if cells else None)
+        years.append({c: (v["change"] if out else v["violent"] + v["property"]) for c, v in cells.items()} if cells else None)
     if lagged:
         years += [{c: int(v.get("change_cur") or 0) for c, v in raw.items()},
                   {c: int(v.get("change_prev") or 0) for c, v in raw.items()}]
@@ -136,9 +157,9 @@ def city_totals(store, city, fetcher):
     return pop, totals[:5], (totals[5], totals[6]), {"through": cthrough, "catchments": catch.kind}
 
 
-def city_swing(store, city, fetcher, by_count=False):
+def city_swing(store, city, fetcher, by_count=False, change_windows=None):
     """The city's swing: the median over the three earlier pairs of pair_tau, with the replaced figure beside it."""
-    pop, totals, _, info = city_totals(store, city, fetcher)
+    pop, totals, _, info = city_totals(store, city, fetcher, change_windows)
     ok = [(a, b) for a, b in PAIRS if totals[a] is not None and totals[b] is not None]
     taus = [t for t in (pair_tau(pop, totals[a], totals[b]) for a, b in ok) if t is not None]
     tau = statistics.median(taus) if taus else None
@@ -305,13 +326,15 @@ def main(argv=None):
     ap.add_argument("--cache", default=str(Path(CS.OUT) / "cache"))
     ap.add_argument("--fetch", action="store_true", help="fetch earlier windows that are not cached")
     ap.add_argument("--by-count", action="store_true", help="check the swing by count size (is a count floor missing?)")
+    ap.add_argument("--change-windows", action="store_true", default=None,
+                    help="measure a lagged city on windows ending in its change's month (default: CHANGE_WINDOW_CITIES)")
     ap.add_argument("--evaluate", metavar="DIR", help="old rule vs new rule (planted changes, persistence); JSON to DIR")
     args = ap.parse_args(argv)
     store = CS.ReadOnlyStore(args.store)
     fetcher = CS.Fetcher(args.cache, not args.fetch, lambda *a: print(*a, file=sys.stderr))
     out = {}
     for city in ([args.city] if args.city else CITIES):
-        out[city] = evaluate(store, city, fetcher) if args.evaluate else city_swing(store, city, fetcher, args.by_count)
+        out[city] = evaluate(store, city, fetcher) if args.evaluate else city_swing(store, city, fetcher, args.by_count, args.change_windows)
         print(city, json.dumps(out[city]) if args.evaluate else out[city], flush=True)
     if args.evaluate:
         Path(args.evaluate).mkdir(parents=True, exist_ok=True)

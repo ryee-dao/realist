@@ -301,8 +301,12 @@ type IncChange = { crimeTrend?: string | null; crimeChange?: number | null }
 /** "+6.2%" / "−3.2%": the change in incidents on the year before, one decimal; null where too few to tell. */
 export const incidentChange = (t: IncChange): string | null =>
   t.crimeChange == null ? null : `${t.crimeChange > 0 ? '+' : t.crimeChange < 0 ? '−' : ''}${Math.abs(t.crimeChange).toFixed(1)}%`
-/** Shown muted (and its bar neutral): within the usual year-to-year swing (engine stats.swing_trend 'flat'). */
+/** Shown muted (and its bar neutral): within the usual year-to-year swing (engine stats.swing_trend 'flat'), or in a
+ *  city that marks no area up or down (engine CRIME[city]["area_trend"] False: every area 'flat'). */
 export const incidentMuted = (t: IncChange) => t.crimeTrend === 'flat'
+/** Whether the Crime map offers its 1-year change tab: not in a city that marks no area up or down (context
+ *  crimeAreaTrend false), where every area would read "Little change" whatever its raw change. */
+export const changeMapShown = (cx: { crimeAreaTrend?: boolean | null }) => cx.crimeAreaTrend !== false
 
 /** The one line shown on hover and tap where a figure (not a grade) is N/A for being too thin to work out, with the
  *  real count. Grades use whyNA; both live here so the box, the tooltip and the tap line always agree. */

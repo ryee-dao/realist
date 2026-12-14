@@ -50,7 +50,8 @@ Checks
      (empirical / stated from 0.85 to 1.15, per horizon).
   5  Incidents (every city): no incident change flagged beyond the usual swing (crimeTrend up/down) rests on counts
      below the engine's floor (stats.swing_trend min_each), and every area's always-shown change (crimeChange) is the
-     raw change recounted from the store, none below that floor; with the engine's own catchments.
+     raw change recounted from the store, none below that floor; with the engine's own catchments. A city that marks
+     no area (engine CRIME[city]["area_trend"] False: Norfolk) shows no area up or down and carries crimeAreaTrend false.
   6  Property incidents (every city): each published property count recounts from the store with the engine's
      catchments; the raw rate is count / residents x 1,000 (none on a count of 0), with no worker weight or worker count
      published; the grade floor in the context and on each area is the city's frozen constant (150 / 75 / 20); the jobs
@@ -765,6 +766,17 @@ def check_incident_floor(areas, counts, floor, min_residents, notes=None):
     return fails
 
 
+def check_no_area_trend(areas, context):
+    """A city whose areas are never marked (engine CRIME[city]["area_trend"] False): no area may show crimeTrend up or
+    down or a marked change (crimeYoY), and the context must say so (crimeAreaTrend false) so the site drops the
+    change map."""
+    fails = [f"{a.get('name')} shows incidents {a['crimeTrend']}" for a in areas if a.get("crimeTrend") in ("up", "down")]
+    fails += [f"{a.get('name')} publishes a marked change {a['crimeYoY']}" for a in areas if a.get("crimeYoY") is not None]
+    if (context or {}).get("crimeAreaTrend") is not False:
+        fails.append("the context does not carry crimeAreaTrend false")
+    return fails[:MAX_EXAMPLES]
+
+
 def incident_trend_agreement(areas, counts, swing):
     """(agreeing, compared): how many published crimeTrend values the recount reproduces (a fidelity note), each area's
     change taken against the city's change over the rated areas, as the engine does."""
@@ -777,7 +789,7 @@ def incident_trend_agreement(areas, counts, swing):
 JOBS_ONLY_COLUMNS = ["key", "lat", "lon", "jobs", "year"]   # the jobs lookup keeps total jobs only (no worker breakdowns)
 # Frozen per-city grade floors for property incidents (owner decision on the 2026-11-30 audit). Kept here as well as
 # in the engine, so a silent change to either is caught.
-PROPERTY_FLOORS = {"philadelphia": 150, "nyc": 75, "chicago": 20, "san-francisco": 75, "alameda": 20}
+PROPERTY_FLOORS = {"philadelphia": 150, "nyc": 75, "chicago": 20, "san-francisco": 75, "alameda": 20, "norfolk": 150}
 
 
 def check_property(areas, recount, published_floor, context=None, city=None, notes=None):
@@ -1209,6 +1221,10 @@ def main(argv=None):
             from engine import context as C
             swing = (C.CRIME.get(city) or {}).get("swing")
             fails = check_incident_floor(areas, counts, floor, A.MIN_RESIDENTS, notes=notes)
+            if (C.CRIME.get(city) or {}).get("area_trend", True) is False:   # the city marks no area (Norfolk)
+                fails += check_no_area_trend(areas, ctx_of.get(city))
+                notes.append("the city marks no area up or down: every area neutral, no change map")
+                return fails
             agree, total = incident_trend_agreement(areas, counts, swing)
             notes.append(f"recount reproduces the published trend for {agree} of {total} areas")
             return fails
@@ -1224,7 +1240,7 @@ def main(argv=None):
         def c6(notes, city=city):
             areas = city_areas(city)
             from engine import context as C
-            if city not in C.CRIME:      # no incident feed for the place (Norfolk): no rate may be published
+            if city not in C.CRIME:      # no incident feed for the place: no rate may be published
                 shown = [a["name"] for a in areas if a.get("propertyRate") is not None or a.get("violentRate") is not None]
                 return [f"{n}: an incident rate is published with no incident feed" for n in shown[:MAX_EXAMPLES]] or \
                     ("SKIP", f"{city} has no incident feed; no area shows a rate")

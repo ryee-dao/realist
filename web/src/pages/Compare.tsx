@@ -8,7 +8,7 @@ import { classOf, quintiles, SCALE } from '../components/MapView'
 import SectionMap, { escapeHtml, SectionFill } from '../components/SectionMap'
 import { Delta, NAVal, Segmented, StatTile } from '../components/bits'
 import { InfoTip } from '../components/InfoTip'
-import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, incidentNoneLine, noIncidentData, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, violentGraded } from '../lib/grades'
+import { BUYER_LABEL, BUYER_TIP, buyerAbove, buyerLevel, changeMapShown, incidentNoneLine, noIncidentData, incidentChange, incidentMuted, incidentsWord, PROPERTY_DEF, whyThin, propertyGraded, propertyHead, violentGraded } from '../lib/grades'
 
 type Metric = 'violent' | 'property' | 'change' | 'price'
 type Rate = 'violent' | 'property'
@@ -83,13 +83,18 @@ function classify(areas: Area[], m: Metric): Classing {
 const hasViolent = (city: City) => city.context.violentRate != null
 const NO_OPEN = 'No open incident data'
 
-function tipHtml(a: Area, violent: boolean) {
+/** The city's own word for its areas where it is not a neighbourhood ("district", "area"); else "neighbourhood". */
+const ownNoun = (city: City) => !!city.context.incidentTowns?.length || city.areaNoun !== 'Neighborhood'
+/** " (excl. shoplifting)" where the city's 1-year change leaves a kind out (context.crimeChangeNote). */
+const changeNote = (cx: City['context']) => (cx.crimeChangeNote ? ` (${cx.crimeChangeNote})` : '')
+
+function tipHtml(a: Area, violent: boolean, note = '') {
   const esc = escapeHtml
   const head = `<b>${esc(a.name)}</b>${a.group ? ` <span style="color:var(--muted)">${esc(a.group)}</span>` : ''}<br>`
   if (noIncidentData(a)) return `${head}${NO_OPEN}<br>Median ${usdCompact(a.median12)}`
   return head + (violent ? `Violent / 1k ${r1(a.violentRate)} (${incidentsWord(a.violentCount ?? 0, num)})<br>` : '') +
     `${propertyHead()} ${r1(a.propertyRate)} (${incidentsWord(a.propertyCount ?? 0, num)})<br>` +
-    `Change: ${changeText(a)} · Median ${usdCompact(a.median12)}`
+    `Change${escapeHtml(note)}: ${changeText(a)} · Median ${usdCompact(a.median12)}`
 }
 
 function Meter({ label, value, cityValue, lo, hi, log, zero, fmt, text, cityText, color, muted, why }: {
@@ -135,7 +140,7 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
   const chg = Math.max(dom.change, Math.abs(a.crimeChange ?? 0), Math.abs(cx.crimeChange ?? 0)) * 1.1
   return (
     <aside className="crime-panel">
-      <label className="field"><span>{cx.incidentTowns?.length ? city.areaNoun : 'Neighbourhood'}</span>
+      <label className="field"><span>{ownNoun(city) ? city.areaNoun : 'Neighbourhood'}</span>
         <select value={selected} onChange={(e) => onSelect(+e.target.value)}>
           {order.map(({ x, i }) => <option key={i} value={i}>{x.name}{x.group ? ` (${x.group})` : ''}</option>)}
         </select>
@@ -149,7 +154,7 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
           why={whyThin(a, a.violentCount == null ? 'rate' : 'violent')} />}
         <Meter color={fewProperty(a) ? 'var(--muted)' : col('property')} label="Property incidents / 1k" value={a.propertyRate} cityValue={cx.propertyRate} lo={0} hi={top(a.propertyRate ?? 0, cx.propertyRate, dom.property)} fmt={r1}
           why={whyThin(a, a.propertyCount == null ? 'rate' : 'property')} />
-        <Meter color={incidentMuted(a) ? 'var(--muted)' : col('change')} label="Incidents, 1 yr" value={a.crimeChange ?? null} cityValue={cx.crimeChange ?? null} lo={-chg} hi={chg} zero fmt={pct0}
+        <Meter color={incidentMuted(a) ? 'var(--muted)' : col('change')} label={`Incidents, 1 yr${changeNote(cx)}`} value={a.crimeChange ?? null} cityValue={cx.crimeChange ?? null} lo={-chg} hi={chg} zero fmt={pct0}
           text={changeText(a)} cityText={changeText(cx)} muted={incidentMuted(a)} />
       </>}
       <Meter color={col('price')} label="Median sale price" value={a.median12} cityValue={city.kpi.median12} lo={dom.pmin} hi={dom.pmax} log fmt={usdCompact} />
@@ -161,7 +166,9 @@ function AreaPanel({ city, areas, selected, onSelect }: { city: City; areas: Are
 function Sections({ city, theme, areas, selected, onSelect }: { city: City; theme: Theme; areas: Area[]; selected: number; onSelect: (i: number) => void }) {
   const { data: grid } = useData<Grid>(`${city.id}/grid.json`)
   const violent = hasViolent(city)
-  const options = violent ? METRICS : METRICS.filter((m) => m.id !== 'violent')
+  // a city that marks no area's 1-year change (context crimeAreaTrend false) has no change map: every area would read
+  // "Little change" whatever its raw change. A link to ?metric=change falls back to the first tab.
+  const options = METRICS.filter((m) => (violent || m.id !== 'violent') && (m.id !== 'change' || changeMapShown(city.context)))
   const [chosen, setMetric] = useState<Metric>(() => options.find((m) => m.id === new URLSearchParams(window.location.search).get('metric'))?.id ?? options[0].id)
   const metric = options.some((m) => m.id === chosen) ? chosen : options[0].id
   const classing = useMemo(() => classify(areas, metric), [areas, metric])
@@ -170,7 +177,7 @@ function Sections({ city, theme, areas, selected, onSelect }: { city: City; them
     const colors = [1, 2, 3, 4, 5].map((k) => cssVar(`--${RAMP[metric]}-${k}`))
     return (ai: number): SectionFill | null => { const c = classing.cls[ai]; return c == null ? null : { color: colors[c] } }
   }, [classing, metric, theme])   // eslint-disable-line react-hooks/exhaustive-deps
-  const tipOf = useMemo(() => (ai: number) => (areas[ai] ? tipHtml(areas[ai], violent) : ''), [areas, city, violent])
+  const tipOf = useMemo(() => (ai: number) => (areas[ai] ? tipHtml(areas[ai], violent, changeNote(city.context)) : ''), [areas, city, violent])
   const missing = classing.cls.some((c) => c == null)
   return (
     <>
@@ -181,7 +188,10 @@ function Sections({ city, theme, areas, selected, onSelect }: { city: City; them
         <div>
           {grid ? <SectionMap className="crime-map" city={city} theme={theme} grid={grid} fillOf={fillOf} tipOf={tipOf} selected={selected} onSelect={onSelect} />
             : <div className="map crime-map loading">Loading the map…</div>}
-          <Legend metric={metric} labels={classing.legend} extra={missing && <span><i className="key-box hollow" />{partial && metric !== 'price' ? 'No figure or no open data' : 'No figure'}</span>} />
+          <Legend metric={metric} labels={classing.legend} extra={<>
+            {missing && <span><i className="key-box hollow" />{partial && metric !== 'price' ? 'No figure or no open data' : 'No figure'}</span>}
+            {metric === 'change' && city.context.crimeChangeNote && <span className="muted">{city.context.crimeChangeNote}</span>}
+          </>} />
         </div>
         <AreaPanel city={city} areas={areas} selected={selected} onSelect={onSelect} />
       </div>
@@ -207,25 +217,26 @@ export default function ComparePage({ city, theme }: { city: City; theme: Theme 
   const sel = selected ?? 0
   const depts = city.crimeSources ?? []
   if (!city.crimeSource && !depts.length) return <section className="card"><p className="muted">No incident data for {city.name} yet.</p></section>
-  const violentTotal = areas.reduce((t, a) => t + (a.violentCount ?? 0), 0)
-  const propertyTotal = areas.reduce((t, a) => t + (a.propertyCount ?? 0), 0)
+  // the counts the city's rates are computed from (all listed areas); summed from rated areas only for older data
+  const violentTotal = cx.violentTotal ?? areas.reduce((t, a) => t + (a.violentCount ?? 0), 0)
+  const propertyTotal = cx.propertyTotal ?? areas.reduce((t, a) => t + (a.propertyCount ?? 0), 0)
   return (
     <>
       <div className="tiles crime-tiles">
         {hasViolent(city) && <StatTile label="Violent per 1,000" value={r1(cx.violentRate)}>
           <span className="muted">{num(violentTotal)} incidents, 12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
-          {cx.violentNote && <span className="muted">{cx.violentNote}</span>}
+          {cx.violentNote && <span className="muted"> · {cx.violentNote}</span>}
         </StatTile>}
         <StatTile label={<InfoTip tip={PROPERTY_DEF}>{propertyHead()}</InfoTip>} value={r1(cx.propertyRate)}>
           <span className="muted">{num(propertyTotal)} incidents, 12 months to {cx.crimeThrough ? monthLabel(cx.crimeThrough) : '–'}</span>
         </StatTile>
-        <StatTile label="Incidents, 1 year" value={changeText(cx)}><span className="muted">{cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? `12 months to ${monthLabel(cx.crimeChangeThrough)} vs the 12 before` : 'vs the year before'}</span></StatTile>
+        <StatTile label="Incidents, 1 year" value={changeText(cx)}><span className="muted">{cx.crimeChangeThrough && cx.crimeChangeThrough !== cx.crimeThrough ? `12 months to ${monthLabel(cx.crimeChangeThrough)} vs the 12 before` : 'vs the year before'}{cx.crimeChangeNote ? ` · ${cx.crimeChangeNote}` : ''}</span></StatTile>
         <StatTile label={`Median sale price, ${periods(city).tag12}`} value={usd(city.kpi.median12)}><Delta value={city.kpi.median12YoY ?? null} suffix={periods(city).dated ? periods(city).vsYear : 'vs prior 12'} /></StatTile>
       </div>
 
       <section className="card">
         <header className="card-head">
-          <div><h3>Reported incidents by {cx.incidentTowns?.length ? city.areaNoun.toLowerCase() : 'neighbourhood'}</h3>{incidentNoneLine(cx) && <p>{incidentNoneLine(cx)}</p>}</div>
+          <div><h3>Reported incidents by {ownNoun(city) ? city.areaNoun.toLowerCase() : 'neighbourhood'}</h3>{incidentNoneLine(cx) && <p>{incidentNoneLine(cx)}</p>}</div>
         </header>
         {!data ? <div className="loading">Loading…</div>
           : <Sections city={city} theme={theme} areas={areas} selected={sel} onSelect={setSelected} />}

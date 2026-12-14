@@ -40,6 +40,8 @@ function value(a: Area, f: Factor): string | null {
     case 'property': return `${a.propertyRate!.toFixed(1)}`
   }
 }
+/** The ranked list's words after a figure, where the factor's label does not fit ("2.6 violent per 1,000 residents"). */
+const FIGURE_WORDS: Partial<Record<Factor, string>> = { crime: 'violent per 1,000 residents', property: 'property per 1,000 residents' }
 /** The grade each factor shows (lib/grades.ts GRADED), for the N/A box's reason. */
 const GRADED_OF: Partial<Record<Factor, Graded>> = { growth5: 'change5y', growth1: 'change1y', crime: 'violentRate', property: 'propertyRate' }
 /** Factors whose figure is missing only for being too thin (too few sales or residents): shown as N/A. */
@@ -203,7 +205,9 @@ function Ranker({ city, theme }: { city: City; theme: Theme }) {
 
   // the goal's main figure in words, for the ranked list ("14.4% rental yield")
   const top = [...active].filter((f) => f.id !== 'price').sort((a, b) => ew[b.id] - ew[a.id])[0]
-  const figure = (a: Area) => { const v = top && value(a, top.id); return v ? `${v} ${top.label.toLowerCase()}` : null }
+  // incident rates read as what they are, per 1,000 residents (their factor labels, "Fewer violent incidents", would
+  // read "2.6 fewer violent incidents")
+  const figure = (a: Area) => { const v = top && value(a, top.id); return v ? `${v} ${FIGURE_WORDS[top.id] ?? top.label.toLowerCase()}` : null }
   // a tap on a row or chip: select it, and on a phone bring its card into view (the map and keyboard select only)
   const openArea = (key: string) => { setPicked(key); revealOnPhone(detailRef.current) }
 
