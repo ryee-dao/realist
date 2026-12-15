@@ -1207,6 +1207,43 @@ class HeadlinePending(unittest.TestCase):
         self.assertEqual(ls.headline_pending(self.homes(("A", "2026-12-01")), results), [])
 
 
+class HeadlineRun4Rows(unittest.TestCase):
+    """The judge's rule fixes from the v6 sample (task 11, run 4), each a real row by its number."""
+    HOME = {"_city": "chicago", "_places": [], "type": "Condo"}
+
+    def test_row_159_low_is_a_value_judgement(self):
+        facts = fact_list("Updated heating and cooling", "Low assessments", kind="update")
+        got = ls.check_headline_detail("Updated heating and cooling, low assessments", facts, self.HOME)
+        self.assertEqual(got[1], "opinion, advice or people")
+        for h in ("Low taxes", "Low fees"):
+            self.assertEqual(ls.check_headline_detail(h, fact_list(h, kind="terms"), self.HOME)[1],
+                             "opinion, advice or people", h)
+        for h in ("Low-rise building with garage", "New low-flow toilets", "Low-E windows installed"):
+            self.assertIsNotNone(ls.check_headline_detail(h, fact_list(h, kind="update"), self.HOME)[0], h)
+
+    def test_row_66_smoke_and_carbon_monoxide_detectors_are_not_smoke_damage(self):
+        for t in ("New smoke and carbon monoxide detectors", "Smoke & CO alarms installed", "Smoke/CO detectors"):
+            self.assertFalse(ls._states("fire_water", t), t)
+            self.assertFalse(ls.MUST_TERMS["fire_water"].search(t), t)
+        self.assertEqual(ls.headline_must(fact_list("New smoke and carbon monoxide detectors", kind="update")), ())
+        self.assertTrue(ls._states("fire_water", "Smoke damage in the kitchen"))
+
+    def test_row_229_an_open_fire_is_not_fire_damage(self):
+        for t in ("Chestnuts roasting on an open fire", "Living room with fire(place)", "Wood-burning fire (place) in den"):
+            self.assertFalse(ls._states("fire_water", t), t)
+            self.assertFalse(ls.MUST_TERMS["fire_water"].search(t), t)
+        self.assertTrue(ls._states("fire_water", "Fire damage in the rear bedroom"))
+
+    def test_row_229_a_stored_safety_net_miss_the_headline_terms_do_not_find_is_not_held_back(self):
+        text = "Three kitchens and extra rooms. Chestnuts roasting on the open fire."
+        home = {"_city": "alameda", "_places": [], "type": "Single Family", "description": text}
+        record = {"facts": fact_list("Three kitchens and extra rooms", kind="feature"),
+                  "safetyNet": {"covered": [], "missed": ["fire_water"]}}
+        self.assertIsNone(ls._headline_need(home, record)[0])
+        burnt = dict(home, description="Three kitchens and extra rooms. Fire in the rear bedroom last year.")
+        self.assertEqual(ls._headline_need(burnt, record)[0], "problem not in facts")
+
+
 class HeadlineAsking(unittest.TestCase):
     FACTS = HeadlineChecks.FACTS
     HOME = HeadlineChecks.HOME

@@ -255,7 +255,7 @@ MUST_TERMS = {name: re.compile(SIGNALS[name], re.I) for name in
               ("as_is", "cash_only", "financing_limited", "no_repairs_or_inspections", "estate_sale",
                "distressed_sale", "disclosed_damage", "tenant_occupied")}
 MUST_TERMS.update({name: re.compile(p, re.I) for name, p in {
-    "fire_water": r"\bfire\b(?!\s*(?:place|pit|station|alarm|sprinkler|escape|wood))|\bsmoke\b(?!\s*(?:detector|alarm)s?)|"
+    "fire_water": r"(?<!open )\bfire\b(?!\s*\(?\s*(?:place|pit|station|alarm|sprinkler|escape|wood))|\bsmoke\b(?!\s*(?:(?:and|&|/)?\s*(?:carbon[- ]monoxide|co)\s*)?(?:detector|alarm)s?)|"
                   r"\bflood(?:ed|ing)?\b(?! with (?:natural |sun)?light)|\bwater (?:intrusion|infiltration|issues?)\b|\bleak(?:s|ing|ed)?\b|\bmou?ld\b",
     "structural": r"\bfoundation (?:issues?|problems?|repairs?|cracks?|work)\b|\bstructural\b|\bsagging\b|\bsettling\b",
     "gut_shell": r"\bshell\b|\bgut(?:ted)?\b|\bfull rehab\b|\bfixer\b|\bneeds? (?:work|tlc|repairs?|rehab)\b",
@@ -1236,9 +1236,9 @@ HEADLINE_TERMS = {**{n: MUST_TERMS[n] for n in (
                              r"(?:the\s+)?)?(?:tiles?|glass|windows?|panes?|counter\w*|mirrors?|paint|caulk\w*|grout)\b)|\bbow(?:ed|ing)\b|"
                              r"\blean(?:s|ing)\b|\bshift(?:ed|ing)\b|\bcollaps\w*|\bsister(?:ed|ing)\b", re.I),
     "no_access": re.compile(MUST_TERMS["no_access"].pattern + r"|\bno (?:interior )?showings\b", re.I),
-    "fire_water": re.compile(r"(?<!post-)(?<!post )\bfire\b(?![- ]?(?:place|pit|station|alarm|sprinkler|escape|wood|rated|"
+    "fire_water": re.compile(r"(?<!post-)(?<!post )(?<!open )\bfire\b(?!\s*\(\s*place|[- ]?(?:place|pit|station|alarm|sprinkler|escape|wood|rated|"
                              r"resistant|proof|retardant|code|district|department|hydrant|wall|door|suppression)s?\b)|"
-                             r"\bsmoke\b(?!\s*(?:detector|alarm)s?)|\bflood(?:ed|ing)?\b(?! with (?:natural |sun)?light)|"
+                             r"\bsmoke\b(?!\s*(?:(?:and|&|/)?\s*(?:carbon[- ]monoxide|co)\s*)?(?:detector|alarm)s?)|\bflood(?:ed|ing)?\b(?! with (?:natural |sun)?light)|"
                              r"\bwater (?:intrusion|infiltration|issues?|damage)\b|\bleak(?:s|ing|ed)?\b|\bmou?ld\b", re.I),
     # not a past gut renovation ("Taken down to the studs, renovated 2004-2006"): an update, not today's condition
     "gut_shell": re.compile(r"^(?!.*\b(?:renovated|remodell?ed|rebuilt|restored|redone|rehabbed|completed|finished)\b).*?(?:"
@@ -1562,6 +1562,11 @@ def _unsupported_runs(s, used, home):
     return added, negated, limited, part
 
 
+# "low" (low assessments, low taxes, low fees) is a value judgement in a headline, even copied from a fact; not
+# low-rise, low-flow, low-E or low-voltage, which name a kind of thing (task 11, run 4, row 159).
+_HEADLINE_OPINION = re.compile(r"\blow\b(?![- ](?:rise|flow|e|voltage|maintenance landscap\w*)\b)", re.I)
+
+
 def _states(name, text, terms=None):
     """True when ``text`` (a fact, or a headline) states the term ``name`` of ``terms`` (HEADLINE_TERMS)."""
     rx, text = (terms or HEADLINE_TERMS)[name], str(text or "")
@@ -1629,6 +1634,9 @@ def check_headline_detail(headline, facts, home, must=(), words=HEADLINE_WORDS, 
     if bad:
         return None, "claim not in facts", bad
     why, bad = _text_filters(s, places_of(home) + list(CITY_NAMES.get((home or {}).get("_city") or "", ())))
+    if not why:
+        bad = [m.group(0) for m in _HEADLINE_OPINION.finditer(s)]
+        why = "opinion, advice or people" if bad else None
     if why:
         return None, why, bad
     bad = jargon(s)
@@ -2293,7 +2301,12 @@ def _headline_need(home, record):
     """(why the listing gets no headline call, the ``must`` terms): the reason is None, "problem not in facts" or
     "unclear facts" (HEADLINE_NONE), as ``headline_pending`` documents."""
     net = record.get("safetyNet") if isinstance(record.get("safetyNet"), dict) else {}
-    if set(net.get("missed") or []) & _MISSED_SKIP:
+    missed = set(net.get("missed") or []) & _MISSED_SKIP
+    # a stored miss of a condition the headline's own terms do not find in the text ("an open fire", "smoke and carbon
+    # monoxide detectors": the safety net's wider pattern) is a false alarm, not a problem left out (run 4, row 229)
+    text = description_of(home or {})
+    missed -= {n for n in missed & _FACT_ONLY if not _states(n, text)}
+    if missed:
         return "problem not in facts", ()
     facts = record["facts"]
     must = headline_must(facts, net.get("covered") or [])
