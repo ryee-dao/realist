@@ -22,8 +22,9 @@ and saves when it ends, so the branch has usually moved on by then. This saves O
                           are applied to the tip's document; Photo tags owns photos.analyse:*, Listing summaries owns
                           summary:*, so neither can undo the other's
 
-When it pushed a commit it writes `saved=true` to $GITHUB_OUTPUT (when set), so a later step can follow up only on a
-save (listing-summaries.yml starts the site build when the schedule watchdog started the run).
+When it pushed a commit it writes `saved=true` to $GITHUB_OUTPUT (when set), and with --note PATH also
+`noted=true` when that commit changed a file under PATH, so a later step can follow up only on such a save
+(listing-summaries.yml starts the site build, after a run the schedule watchdog started, when summaries/ changed).
 
 So whatever order the two saves land in, and however often one is refused, the branch ends with both jobs' writes
 (engine/tests/test_save_store.py runs both orders and a push race on real repositories). Standard library only.
@@ -185,7 +186,7 @@ class Store:
         return self.git("push", "-q", "origin", f"{commit}:refs/heads/{BRANCH}", check=False, index=False).returncode == 0
 
 
-def save(root, paths, skip=(), message="Analysis store", attempts=5, pause=10, log=print, before_push=None):
+def save(root, paths, skip=(), message="Analysis store", attempts=5, pause=10, log=print, before_push=None, note=None):
     """Save this job's changes under ``paths`` to the data branch. True when saved (or nothing to save)."""
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(root, Path(tmp) / "index")
@@ -208,8 +209,9 @@ def save(root, paths, skip=(), message="Analysis store", attempts=5, pause=10, l
                 if store.push(commit):
                     log(f"Saved to the {BRANCH} branch (attempt {attempt}).")
                     if os.environ.get("GITHUB_OUTPUT"):
+                        noted = note and any(p == note or p.startswith(note.rstrip("/") + "/") for p in changes)
                         with open(os.environ["GITHUB_OUTPUT"], "a") as f:
-                            f.write("saved=true\n")
+                            f.write("saved=true\n" + ("noted=true\n" if noted else ""))
                     return True
                 log(f"The {BRANCH} branch moved on; trying again on its new tip.")
             except RuntimeError as err:
@@ -225,13 +227,14 @@ def main(argv):
     parser.add_argument("--message", required=True)
     parser.add_argument("--path", action="append", required=True, help="a path this job writes (repeatable)")
     parser.add_argument("--skip", action="append", default=[], help="a path under --path it never saves (repeatable)")
+    parser.add_argument("--note", help="say noted=true in the step outputs when a saved file is under this path")
     parser.add_argument("--attempts", type=int, default=5)
     parser.add_argument("--pause", type=float, default=10, help="seconds before the second attempt (then x2, x3...)")
     args = parser.parse_args(argv)
     for name, value in (("GIT_AUTHOR_NAME", "realist-pipeline"), ("GIT_AUTHOR_EMAIL", "actions@users.noreply.github.com")):
         os.environ.setdefault(name, value)
         os.environ.setdefault(name.replace("AUTHOR", "COMMITTER"), value)
-    if save(args.store, args.path, args.skip, args.message, args.attempts, args.pause):
+    if save(args.store, args.path, args.skip, args.message, args.attempts, args.pause, note=args.note):
         return 0
     print(f"::error::Could not save the store to the {BRANCH} branch after {args.attempts} attempts")
     return 1

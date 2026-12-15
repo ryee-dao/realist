@@ -66,7 +66,6 @@ jobs:
     permissions:
       contents: write     # push listing-analysis/summaries (and the ledger and health record) to the data branch
       pages: read         # find the deployed site, to read its listing cards
-      actions: write      # start the Data pipeline after a run the watchdog started (the last step)
     env:
       # workflow_dispatch inputs reach the shell only through these, checked in "Check the run settings"
       SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
@@ -75,6 +74,9 @@ jobs:
       PLACES: ${{ inputs.places || '' }}
       HEADLINE_PLACES: ${{ inputs.headline_places || '' }}
       HEADLINE_MAX: ${{ inputs.headline_max || '' }}
+    outputs:
+      # "true" when this run saved a changed summaries file (save_store.py --note): the build job below
+      summaries: ${{ steps.save.outputs.noted }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
@@ -179,14 +181,22 @@ jobs:
           [ -d store/listing-analysis ] || exit 0
           python3 .github/scripts/save_store.py store --message "Listing summaries $(date -u +%Y-%m-%dT%H:%MZ)" \
             --path listing-analysis/summaries --path listing-analysis/usage-ledger.jsonl \
-            --path listing-analysis/repair-health.json
+            --path listing-analysis/repair-health.json --note listing-analysis/summaries
 
-      # A run the schedule watchdog started (with the workflow token: actor github-actions[bot]) starts no
-      # workflow_run in the Data pipeline when it finishes, so what it saved would wait for another build. Such a run
-      # that saved something starts the pipeline itself; the pipeline's gate then builds or skips as for any summaries
-      # run (pipeline.yml `after`, tools/build_gate.py). A run started any other way leaves it to its workflow_run.
+  # A run the schedule watchdog started (with the workflow token: actor github-actions[bot]) starts no workflow_run in
+  # the Data pipeline when it finishes, so the summaries it saved would wait for another build. Such a run that saved
+  # a changed summaries file starts the pipeline itself; the pipeline's gate then builds or skips as for any summaries
+  # run (pipeline.yml `after`, tools/build_gate.py). A run started any other way leaves it to its workflow_run. Its own
+  # job, so only this one small step holds actions: write (never the job that runs the model and holds the data token).
+  build:
+    needs: summarise
+    if: always() && needs.summarise.outputs.summaries == 'true' && github.actor == 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write      # start the Data pipeline
+    steps:
       - name: Start the site build
-        if: always() && steps.save.outputs.saved == 'true' && github.actor == 'github-actions[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.ref_name }}

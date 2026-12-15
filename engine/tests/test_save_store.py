@@ -195,11 +195,17 @@ class TwoWritersTests(unittest.TestCase):
         out = Path(self.tmp.name, "github-output")
         out.write_text("")
         env = dict(os.environ, GITHUB_OUTPUT=str(out))
+        note = "listing-analysis/summaries"
         with unittest.mock.patch.dict(os.environ, env):
-            self.assertTrue(self.save_summaries(self.clone("idle")))      # nothing changed: nothing said
+            self.assertTrue(self.save_summaries(self.clone("idle"), note=note))      # nothing changed: nothing said
             self.assertEqual(out.read_text(), "")
-            self.assertTrue(self.save_summaries(self.summary_job()))
-        self.assertEqual(out.read_text(), "saved=true\n")
+            ledger_only = self.clone("ledger")                                         # only the usage ledger
+            self.append(ledger_only, ss.LEDGER, entry("2026-12-09T01:00:00+00:00", "summary") + "\n")
+            self.assertTrue(self.save_summaries(ledger_only, note=note))
+            self.assertEqual(out.read_text(), "saved=true\n")
+            out.write_text("")
+            self.assertTrue(self.save_summaries(self.summary_job(), note=note))
+        self.assertEqual(out.read_text(), "saved=true\nnoted=true\n")
 
     def test_the_photo_job_never_saves_summaries_and_a_deletion_is_saved(self):
         photo = self.clone("photo")

@@ -57,9 +57,8 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
     def test_least_privilege_and_pinned_actions(self):
         self.assertIn("    permissions:\n      contents: write", SUMMARIES)
         perms = SUMMARIES[SUMMARIES.index("    permissions:\n"):SUMMARIES.index("    env:\n")]
-        self.assertEqual(sorted(re.findall(r"^      ([a-z-]+): ", perms, re.M)), ["actions", "contents", "pages"])
+        self.assertEqual(sorted(re.findall(r"^      ([a-z-]+): ", perms, re.M)), ["contents", "pages"])
         self.assertIn("pages: read", perms)
-        self.assertIn("actions: write", perms)       # only to start the Data pipeline (test below)
         pinned = {}
         for f in WF.glob("*.yml"):
             if f.name != "listing-summaries.yml":
@@ -136,10 +135,18 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
     def test_a_run_the_watchdog_started_starts_the_site_build_when_it_saved(self):
         # the workflow token's runs start no workflow_run (GitHub), so the pipeline is dispatched with `after`
         self.assertIn("      - id: save\n        name: Save the summaries\n", SUMMARIES)
+        self.assertIn("--note listing-analysis/summaries", step(SUMMARIES, "Save the summaries"))   # not the ledger
+        summarise = SUMMARIES[SUMMARIES.index("\n  summarise:"):SUMMARIES.index("\n  # A run the schedule watchdog")]
+        self.assertNotIn("actions:", summarise)          # the job with the model and the data token never gets it
+        self.assertIn("    outputs:\n      # ", summarise)
+        self.assertIn("      summaries: ${{ steps.save.outputs.noted }}", summarise)
+        build = SUMMARIES[SUMMARIES.index("\n  build:"):]
+        self.assertIn("    needs: summarise\n", build)
+        self.assertIn("    if: always() && needs.summarise.outputs.summaries == 'true' && "
+                      "github.actor == 'github-actions[bot]'", build)
+        self.assertIn("    permissions:\n      actions: write      # start the Data pipeline\n    steps:", build)
+        self.assertEqual(re.findall(r"^      - name: (.+)$", build, re.M), ["Start the site build"])
         start = step(SUMMARIES, "Start the site build")
-        self.assertEqual([n for n, _ in steps(SUMMARIES)][-1], "Start the site build")
-        self.assertIn("if: always() && steps.save.outputs.saved == 'true' && github.actor == 'github-actions[bot]'",
-                      start)
         self.assertIn('gh workflow run pipeline.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f after="Listing summaries"',
                       start)
         self.assertIn("GH_TOKEN: ${{ github.token }}", start)
@@ -163,7 +170,8 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
                           "headline_max": ""})
         self.assertEqual(doc["concurrency"], {"group": "listing-summaries", "cancel-in-progress": False})
         job = doc["jobs"]["summarise"]
-        self.assertEqual(job["permissions"], {"contents": "write", "pages": "read", "actions": "write"})
+        self.assertEqual(job["permissions"], {"contents": "write", "pages": "read"})
+        self.assertEqual(doc["jobs"]["build"]["permissions"], {"actions": "write"})
         names = [s.get("name") for s in job["steps"]]
         self.assertLess(names.index("Summarise listing descriptions"), names.index("Save the summaries"))
 
