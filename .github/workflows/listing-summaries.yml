@@ -66,6 +66,7 @@ jobs:
     permissions:
       contents: write     # push listing-analysis/summaries (and the ledger and health record) to the data branch
       pages: read         # find the deployed site, to read its listing cards
+      actions: write      # start the Data pipeline after a run the watchdog started (the last step)
     env:
       # workflow_dispatch inputs reach the shell only through these, checked in "Check the run settings"
       SUMMARY_CALLS: ${{ inputs.summary_calls || '15' }}
@@ -171,10 +172,24 @@ jobs:
 
       # Only this workflow's files: the summaries, and its lines of the usage ledger and records of the AI health file
       # (merged with Photo tags' own, which may have landed meanwhile). Retried on a refused push, never forced.
-      - name: Save the summaries
+      - id: save
+        name: Save the summaries
         if: always() && steps.guard.outcome == 'success'
         run: |
           [ -d store/listing-analysis ] || exit 0
           python3 .github/scripts/save_store.py store --message "Listing summaries $(date -u +%Y-%m-%dT%H:%MZ)" \
             --path listing-analysis/summaries --path listing-analysis/usage-ledger.jsonl \
             --path listing-analysis/repair-health.json
+
+      # A run the schedule watchdog started (with the workflow token: actor github-actions[bot]) starts no
+      # workflow_run in the Data pipeline when it finishes, so what it saved would wait for another build. Such a run
+      # that saved something starts the pipeline itself; the pipeline's gate then builds or skips as for any summaries
+      # run (pipeline.yml `after`, tools/build_gate.py). A run started any other way leaves it to its workflow_run.
+      - name: Start the site build
+        if: always() && steps.save.outputs.saved == 'true' && github.actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.ref_name }}
+        run: |
+          gh workflow run pipeline.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f after="Listing summaries" \
+            || echo "::warning::Could not start the Data pipeline; the next build publishes these summaries"

@@ -22,6 +22,9 @@ and saves when it ends, so the branch has usually moved on by then. This saves O
                           are applied to the tip's document; Photo tags owns photos.analyse:*, Listing summaries owns
                           summary:*, so neither can undo the other's
 
+When it pushed a commit it writes `saved=true` to $GITHUB_OUTPUT (when set), so a later step can follow up only on a
+save (listing-summaries.yml starts the site build when the schedule watchdog started the run).
+
 So whatever order the two saves land in, and however often one is refused, the branch ends with both jobs' writes
 (engine/tests/test_save_store.py runs both orders and a push race on real repositories). Standard library only.
 """
@@ -204,6 +207,9 @@ def save(root, paths, skip=(), message="Analysis store", attempts=5, pause=10, l
                     before_push(attempt)
                 if store.push(commit):
                     log(f"Saved to the {BRANCH} branch (attempt {attempt}).")
+                    if os.environ.get("GITHUB_OUTPUT"):
+                        with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+                            f.write("saved=true\n")
                     return True
                 log(f"The {BRANCH} branch moved on; trying again on its new tip.")
             except RuntimeError as err:

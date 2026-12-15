@@ -49,6 +49,9 @@ RETRIES = 3                       # retries in a row; after that, only the slots
 FAILED = ("failure", "timed_out", "cancelled")
 HARVEST = "listings.yml"          # the for-sale harvest the home station stands in front of
 FOR_SALE_TITLE = "(for sale)"     # listings.yml run-name of a run started with mode for_sale
+# pipeline.yml run-name of a rebuild another workflow dispatched in place of its workflow_run (the `after` input): it
+# counts as the workflow_run it stands in for
+AFTER_TITLE = "(after "
 HEARTBEAT = "stations/home/heartbeat.json"   # on the data branch (engine/station.py: FOLDER, PRIMARY_STATION, HEARTBEAT)
 
 
@@ -104,10 +107,15 @@ def failed_in_a_row(runs):
     return n, (done[0] if done else None)
 
 
+def _event(run):
+    """The run's event; "workflow_run" for a rebuild dispatched in place of one (AFTER_TITLE in its title)."""
+    return "workflow_run" if AFTER_TITLE in str(run.get("display_title") or "") else run["event"]
+
+
 def decide(runs, slot, ignore=(), now=None, retry=False):
     """'ok', 'wait', 'start' or 'stop' for the runs (API objects) of one workflow, given its latest due slot.
     With `retry` (RETRY): a failed latest run is retried RETRY_AFTER after it ended, RETRIES times in a row at most."""
-    since = [r for r in runs if r["event"] not in ignore and _at(r["created_at"]) >= slot - timedelta(minutes=1)]
+    since = [r for r in runs if _event(r) not in ignore and _at(r["created_at"]) >= slot - timedelta(minutes=1)]
     if any(r["status"] != "completed" for r in runs):
         return "wait"                       # anything queued or running will do the work, whatever started it
     counted = [r for r in since if r["conclusion"] != "skipped"]

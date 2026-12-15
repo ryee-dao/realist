@@ -64,6 +64,12 @@ class DecideTests(unittest.TestCase):
                                ("workflow_run", "Harvest live listings")):
             self.assertTrue(bg.decide(event, trigger, "success", self.marker, "k1", NOW)[0], (event, trigger))
 
+    def test_a_summaries_run_that_dispatched_the_pipeline_is_gated_like_its_workflow_run(self):
+        # a run the watchdog started (workflow token) starts no workflow_run; it dispatches with `after` instead
+        self.assertFalse(bg.decide("workflow_dispatch", "Listing summaries", "", self.marker, "k1", NOW)[0])
+        self.assertTrue(bg.decide("workflow_dispatch", "Listing summaries", "", self.marker, "k2", NOW)[0])
+        self.assertTrue(bg.decide("workflow_dispatch", "none", "", self.marker, "k1", NOW)[0])    # a manual run
+
     def test_stale_missing_or_unreadable_builds(self):
         old = dict(self.marker, builtAt=(NOW - timedelta(hours=bg.MAX_AGE_HOURS)).isoformat())
         self.assertTrue(bg.decide("workflow_run", "Photo tags", "success", old, "k1", NOW)[0])
@@ -89,6 +95,23 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(f'"{name}"', triggers)
             self.assertIn(f"github.event.workflow_run.name == '{name}'", gate)
             self.assertIn(f'[ "$TRIGGER" = "{name}" ]', gate)
+        # a dispatch in place of a workflow_run (the `after` input) reads the data branch and is gated the same way
+        self.assertIn("TRIGGER: ${{ github.event.workflow_run.name || inputs.after }}", gate)
+        self.assertIn('{ [ "$EVENT" = workflow_run ] || [ "$EVENT" = workflow_dispatch ]; }', gate)
+
+    def test_the_after_input_rebuilds_from_the_store_and_is_not_the_daily_run(self):
+        head = self.text[:self.text.index("\npermissions:")]
+        self.assertIn("      after:\n", head)
+        self.assertIn("        type: choice\n        options: [none, Listing summaries]\n        default: none", head)
+        self.assertIn("run-name: ${{ inputs.after == 'Listing summaries' && 'Data pipeline (after Listing summaries)'",
+                      head)
+        build = self.text[self.text.index("- name: Harvest, validate and build analytics"):]
+        build = build[:build.index("\n      - name:")]
+        self.assertIn("AFTER_RUN: ${{ inputs.after }}", build)
+        self.assertIn('if [ "$EVENT" = "workflow_run" ] || [ "$AFTER_RUN" = "Listing summaries" ]; then', build)
+        self.assertNotIn("inputs.", build[build.index("run: |"):])        # inputs reach the script only by env
+        sold = self.text[self.text.index("- name: Refresh the sold listing feed"):]
+        self.assertIn("inputs.after != 'Listing summaries'", sold[:sold.index("run: |")])
 
     def test_idle_runs_get_a_group_of_their_own(self):
         group = self.text[self.text.index("\nconcurrency:"):self.text.index("\njobs:")]

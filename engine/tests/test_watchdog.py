@@ -65,6 +65,14 @@ class WatchdogTest(unittest.TestCase):
         rebuild = run("2026-11-25T21:00:00", event="workflow_run")
         self.assertEqual(wd.decide([rebuild], slot, ("workflow_run",)), "start")           # a rebuild is not the harvest
         self.assertEqual(wd.decide([rebuild], slot), "ok")
+        # a rebuild the summaries dispatched in place of its workflow_run (pipeline.yml `after`) is not the daily run
+        after = run("2026-11-25T21:00:00", event="workflow_dispatch", title="Data pipeline (after Listing summaries)")
+        self.assertEqual(wd.decide([after], slot, ("workflow_run",)), "start")
+        self.assertEqual(wd.decide([run("2026-11-25T21:00:00", event="workflow_dispatch", title="Data pipeline")],
+                                   slot, ("workflow_run",)), "ok")
+        pipeline = (ROOT / ".github/workflows/pipeline.yml").read_text()
+        self.assertIn("'Data pipeline (after Listing summaries)'", pipeline)
+        self.assertIn(wd.AFTER_TITLE + "Listing summaries)", pipeline)
 
 
 class RetryTest(unittest.TestCase):

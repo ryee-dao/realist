@@ -57,8 +57,9 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
     def test_least_privilege_and_pinned_actions(self):
         self.assertIn("    permissions:\n      contents: write", SUMMARIES)
         perms = SUMMARIES[SUMMARIES.index("    permissions:\n"):SUMMARIES.index("    env:\n")]
-        self.assertEqual(sorted(re.findall(r"^      ([a-z-]+): ", perms, re.M)), ["contents", "pages"])
+        self.assertEqual(sorted(re.findall(r"^      ([a-z-]+): ", perms, re.M)), ["actions", "contents", "pages"])
         self.assertIn("pages: read", perms)
+        self.assertIn("actions: write", perms)       # only to start the Data pipeline (test below)
         pinned = {}
         for f in WF.glob("*.yml"):
             if f.name != "listing-summaries.yml":
@@ -132,6 +133,21 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
         self.assertNotIn("--force", SUMMARIES)
         self.assertNotIn("git push", SUMMARIES)
 
+    def test_a_run_the_watchdog_started_starts_the_site_build_when_it_saved(self):
+        # the workflow token's runs start no workflow_run (GitHub), so the pipeline is dispatched with `after`
+        self.assertIn("      - id: save\n        name: Save the summaries\n", SUMMARIES)
+        start = step(SUMMARIES, "Start the site build")
+        self.assertEqual([n for n, _ in steps(SUMMARIES)][-1], "Start the site build")
+        self.assertIn("if: always() && steps.save.outputs.saved == 'true' && github.actor == 'github-actions[bot]'",
+                      start)
+        self.assertIn('gh workflow run pipeline.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f after="Listing summaries"',
+                      start)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", start)
+        self.assertIn('|| echo "::warning::', start)        # never fails the run: the summaries are saved already
+        pipeline = (WF / "pipeline.yml").read_text()
+        self.assertIn("      after:\n", pipeline)
+        self.assertIn("options: [none, Listing summaries]", pipeline)
+
     @unittest.skipIf(yaml is None, "PyYAML not installed")
     def test_every_workflow_is_valid_yaml(self):
         for f in sorted(WF.glob("*.yml")):
@@ -147,7 +163,7 @@ class ListingSummariesWorkflowTests(unittest.TestCase):
                           "headline_max": ""})
         self.assertEqual(doc["concurrency"], {"group": "listing-summaries", "cancel-in-progress": False})
         job = doc["jobs"]["summarise"]
-        self.assertEqual(job["permissions"], {"contents": "write", "pages": "read"})
+        self.assertEqual(job["permissions"], {"contents": "write", "pages": "read", "actions": "write"})
         names = [s.get("name") for s in job["steps"]]
         self.assertLess(names.index("Summarise listing descriptions"), names.index("Save the summaries"))
 

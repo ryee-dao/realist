@@ -18,7 +18,9 @@ waiting one in the pipeline's concurrency group still builds whatever the replac
 Build (and any doubt) unless ALL of these hold:
   - the run was started by a "Photo tags" or "Listing summaries" run that finished, failed or not (its store is saved
     either way; a push, the daily schedule, a manual run or a listings harvest always builds: a harvest brings new
-    listings through the listings cache, which this key does not see);
+    listings through the listings cache, which this key does not see), or by such a run dispatching the pipeline in
+    place of its workflow_run (TRIGGER from the pipeline's `after` input: a run the workflow token started starts no
+    workflow_run, so the Listing summaries workflow starts the pipeline itself when it saved something);
   - the last recorded build is under MAX_AGE_HOURS old (so nothing stays stale for long if this signal is ever wrong);
   - the key it recorded equals the key now.
 Never fails: on an error it says build.
@@ -64,7 +66,10 @@ def store_key(store):
 
 
 def decide(event, trigger, conclusion, marker, key_now, now):
-    """(build: bool, reason). ``marker``: the recorded build ({"key", "builtAt"}) or None."""
+    """(build: bool, reason). ``marker``: the recorded build ({"key", "builtAt"}) or None. A workflow_dispatch whose
+    ``trigger`` (the `after` input) is a GATED workflow is that workflow's finished run, as its workflow_run would be."""
+    if event == "workflow_dispatch" and trigger in GATED:
+        event, conclusion = "workflow_run", conclusion or "success"
     if event != "workflow_run":
         return True, f"{event or 'unknown'} run"
     if trigger not in GATED:

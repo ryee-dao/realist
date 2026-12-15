@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -189,6 +190,16 @@ class TwoWritersTests(unittest.TestCase):
         log = self.git(self.tmp.name, "--git-dir", str(self.remote), "log", "--format=%s", "data")
         self.assertEqual(log.split(), ["Listing", "summaries", "seed"])
         self.assertNotEqual(head, self.git(self.tmp.name, "--git-dir", str(self.remote), "rev-parse", "data"))
+
+    def test_a_push_says_saved_in_the_step_outputs(self):
+        out = Path(self.tmp.name, "github-output")
+        out.write_text("")
+        env = dict(os.environ, GITHUB_OUTPUT=str(out))
+        with unittest.mock.patch.dict(os.environ, env):
+            self.assertTrue(self.save_summaries(self.clone("idle")))      # nothing changed: nothing said
+            self.assertEqual(out.read_text(), "")
+            self.assertTrue(self.save_summaries(self.summary_job()))
+        self.assertEqual(out.read_text(), "saved=true\n")
 
     def test_the_photo_job_never_saves_summaries_and_a_deletion_is_saved(self):
         photo = self.clone("photo")

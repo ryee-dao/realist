@@ -1,4 +1,7 @@
 name: Data pipeline
+# A rebuild another workflow started itself (the `after` input below) says so in its title: the schedule watchdog
+# (.github/scripts/watchdog.py) does not count it as the daily run, as it does not count a workflow_run rebuild.
+run-name: ${{ inputs.after == 'Listing summaries' && 'Data pipeline (after Listing summaries)' || 'Data pipeline' }}
 
 # Harvests new public records every day, checks them, and republishes the site.
 # The harvest store lives on the `data` branch; the site is deployed to GitHub Pages.
@@ -17,6 +20,15 @@ on:
         type: choice
         options: [all, philadelphia, nyc, chicago, san-francisco, alameda, norfolk]
         default: all
+      # A Listing summaries run the schedule watchdog started (with the workflow token) starts no workflow_run here
+      # when it finishes: GitHub starts no workflow from what the workflow token did, but for a workflow_dispatch. So
+      # such a run that saved something starts this one itself with `after` (listing-summaries.yml), and this run then
+      # does what its workflow_run would have: the gate below, and a rebuild from the stored records.
+      after:
+        description: "Started by another workflow's run in place of its workflow_run (leave at none)"
+        type: choice
+        options: [none, Listing summaries]
+        default: none
   push:
     branches: [main]
     paths: ["engine/**", "web/**", ".github/workflows/pipeline.yml"]
@@ -84,10 +96,11 @@ jobs:
         name: Build or skip
         env:
           EVENT: ${{ github.event_name }}
-          TRIGGER: ${{ github.event.workflow_run.name }}
+          TRIGGER: ${{ github.event.workflow_run.name || inputs.after }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
-          if [ "$EVENT" = workflow_run ] && { [ "$TRIGGER" = "Photo tags" ] || [ "$TRIGGER" = "Listing summaries" ]; }; then
+          if { [ "$EVENT" = workflow_run ] || [ "$EVENT" = workflow_dispatch ]; } &&
+             { [ "$TRIGGER" = "Photo tags" ] || [ "$TRIGGER" = "Listing summaries" ]; }; then
             # the data branch's newest commit, its trees only (no file content is downloaded but the build record)
             git clone --quiet --depth 1 --filter=blob:none --no-checkout --branch data \
               "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$RUNNER_TEMP/data" \
@@ -209,9 +222,11 @@ jobs:
           FULL: ${{ inputs.full }}
           CITY: ${{ inputs.city }}
           EVENT: ${{ github.event_name }}
+          AFTER_RUN: ${{ inputs.after }}
         run: |
-          if [ "$EVENT" = "workflow_run" ]; then
-            # started by a listings harvest or a tagging run: rebuild from the store without fetching public records again
+          if [ "$EVENT" = "workflow_run" ] || [ "$AFTER_RUN" = "Listing summaries" ]; then
+            # started by a listings harvest or a tagging run (or in place of one: `after`): rebuild from the store
+            # without fetching public records again
             python -m engine build
             exit
           fi
@@ -351,7 +366,9 @@ jobs:
       # entirely while the home station is fresh (live_listings.SALE_FALLBACK_HELD), using the step "Take in the other
       # stations' results" above.
       - name: Refresh the sold listing feed
-        if: always() && steps.mode.outputs.mode != 'fast' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: >-
+          always() && steps.mode.outputs.mode != 'fast' && (github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.after != 'Listing summaries'))
         env:
           REALIST_LISTING_TRANSPORT: patchright
           REALIST_LISTING_HEADLESS: "0"
