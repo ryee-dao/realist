@@ -2095,7 +2095,9 @@ def save_store(cache_dir, city, results):
 #     (``prior``); a re-read that keeps no fact leaves the old record in place (``CityRun._summarise``).
 # Records written before ``fullText`` existed (before FULL_TEXT_SINCE) cannot be told apart: one with facts counts as
 # made from page text (never read again), one without as a no-fact record of unknown length.
-FULL_TEXT_SINCE = "2026-12-08T04:37:11+00:00"   # 3fd32b79: every record from then on marks its own-page text
+# the first record the data branch holds with ``fullText`` (3fd32b79's first run; none was written between that commit,
+# 04:37:11, and this): every record from then on marks its own-page text
+FULL_TEXT_SINCE = "2026-12-08T05:01:37+00:00"
 UPGRADE_RATIO = 1.5
 
 
@@ -2407,7 +2409,7 @@ PROBLEM_REASONS = ("problem not in facts", "unclear facts")
 
 def _problem_waiting(home, record, why):
     """True while a listing with a PROBLEM_REASONS reason still waits for its one facts re-ask (``problemReask`` marks
-    a record that re-ask made; a new description makes a new record, which may be asked again once)."""
+    a record that re-ask made, and stays on a record an upgrade read makes after it: once per listing)."""
     return (why in PROBLEM_REASONS and not record.get("problemReask") and _source_text(record, home) is not None
             and len(_problem_text(home)) >= MIN_TEXT_CHARS)
 
@@ -2662,10 +2664,14 @@ class CityRun:
             "reasked": 0, "stillMissed": 0, "wrongListing": 0, "upgradeAsked": 0, "keptOld": 0,
             "keptChanged": sum(1 for h in homes if text_changed(results, h)),
             "stopped": None, "items": []}
-        withheld = [k for k, r in results.items() if publishing.withheld_sources(city) and publishing.row_withheld(r, city)]
+        public = bool(publishing.withheld_sources(city))
+        withheld = [k for k, r in results.items() if public and publishing.row_withheld(r, city)]
         for k in withheld:
             results.pop(k)   # a public build keeps nothing read from a withheld source
-        self.changed = bool(withheld) | bool(prune(results, now.date()))
+        priors = [r for r in results.values() if public and publishing.row_withheld(r.get("prior"), city)]
+        for r in priors:
+            r.pop("prior")   # nor a replaced record still shown while its re-read completes (``_shown``)
+        self.changed = bool(withheld) | bool(priors) | bool(prune(results, now.date()))
         todo = pending(homes, results)
         report["waiting"] = len(todo)
         # records an older PROMPT_VERSION made: checked again by code (marked current when they pass, in memory on a
@@ -2836,7 +2842,8 @@ class CityRun:
                    "promptVersion": PROMPT_VERSION, "at": self.now.isoformat(timespec="seconds"),
                    "safetyNet": {"covered": sorted(present - set(missed)), "missed": missed},
                    "date": home.get("date"), "url": home.get("url"), "source": home.get("source"),
-                   **({"problemReask": True} if problem else {}),
+                   # one-time marks survive the record they were made on: the problem re-ask is made once per listing
+                   **({"problemReask": True} if problem or (old or {}).get("problemReask") else {}),
                    **({"upgraded": True} if upgrade or (old or {}).get("upgraded") else {})}
             report["problemReasked"] += problem
             report["upgradeAsked"] += upgrade
@@ -3033,14 +3040,15 @@ class CityRun:
     def _settle(self):
         """A re-read's new record that is complete drops ``prior`` (the record it replaced, shown until now): its
         headline written or composed, or decided (HEADLINE_VERSION tried or ``headlineNone``), or none to come (the
-        headline pass off, or outside a HEADLINE_REQUIRED place a listing ``headline_ready`` never asks)."""
+        headline pass off, a listing past HEADLINE_DAYS, or outside a HEADLINE_REQUIRED place a listing
+        ``headline_ready`` never asks)."""
         today = self.now.date()
         for h in self.homes:
             r = self.results.get(listing_key(h))
             if not (r and isinstance(r.get("prior"), dict)):
                 continue
             if (not self.headline_on or r.get("headline") or r.get("headlineVersion") == HEADLINE_VERSION
-                    or (not self.required and headline_ready(h, r, today) is None)):
+                    or not _headline_recent(h, today) or (not self.required and headline_ready(h, r, today) is None)):
                 r.pop("prior")
                 self.changed = True
 

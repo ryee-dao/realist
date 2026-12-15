@@ -1559,6 +1559,49 @@ class ReadOnce(unittest.TestCase):
         be = self.backend()
         self.assertEqual((self.run_city(be)["planned"], be.messages), (0, []))
 
+    def upgraded_with_prior(self, city="nyc", date_=None, prior=None):
+        """A blurb record replaced by an upgrade read whose headline is not decided yet: the old one kept as prior."""
+        (self.root / city).mkdir(exist_ok=True)
+        row = dict(self.harvest(description=self.PAGE, summary=self.BLURB), **({"date": date_} if date_ else {}))
+        (self.root / city / "listings.json").write_text(json.dumps({"rows": [row]}))
+        own = ls.own_text(row)
+        old = {"hash": ls.text_hash(self.BLURB), "facts": [{"text": "Two-car garage", "kind": "feature"}],
+               "summary": "A home with a two-car garage.", "promptVersion": ls.PROMPT_VERSION,
+               "at": "2026-12-10T00:00:00+00:00", "date": row["date"], "url": row["url"],
+               "safetyNet": {"covered": [], "missed": []}, **(prior or {})}
+        new = dict(old, hash=ls.text_hash(ls.description_of(row)), fullText=True, fullHash=ls.text_hash(own),
+                   fullChars=len(own), summary="A brick home with a two-car garage.", upgraded=True, prior=old,
+                   url=row["url"], source="Example")
+        ls.save_store(self.cache, city, {"1 TEST ST": new})
+        return row
+
+    def test_a_prior_from_a_withheld_source_is_dropped(self):
+        from engine.listing_sources import publishing
+        row = self.upgraded_with_prior(prior={"url": "https://treg.com/listing/1", "source": "TREG"})
+        with mock.patch.object(publishing, "OVERRIDE", True), \
+                mock.patch.dict(publishing.SWITCH, {"treg": {"nyc": publishing.LOCAL}}):
+            self.run_city(self.backend(), headlines=False, max_calls=0)
+        rec = self.store()["1 TEST ST"]
+        self.assertNotIn("prior", rec)
+        self.assertEqual(ls.card_summary_for(self.store(), row), "A brick home with a two-car garage.")
+
+    def test_a_prior_is_dropped_once_the_listing_is_past_the_headline_window(self):
+        old_date = str((NOW + timedelta(days=8) - timedelta(days=ls.HEADLINE_DAYS + 5)).date())
+        self.upgraded_with_prior("philadelphia", old_date)
+        ls.summarise_city(self.root, "philadelphia", backend=self.backend(), cache_dir=self.cache,
+                          now=NOW + timedelta(days=8), log=lambda m: None, max_calls=0)
+        self.assertNotIn("prior", ls.load_store(self.cache, "philadelphia")["1 TEST ST"])
+
+    def test_the_problem_re_ask_mark_survives_an_upgrade(self):
+        self.run_city(self.backend(headline="Two-car garage"))
+        store = self.store()
+        store["1 TEST ST"]["problemReask"] = True
+        ls.save_store(self.cache, "nyc", store)
+        self.harvest(description=self.PAGE, summary=self.BLURB)
+        self.assertEqual(self.run_city(self.backend(headline="Two-car garage"))["upgradeAsked"], 1)
+        rec = self.store()["1 TEST ST"]
+        self.assertEqual((rec["upgraded"], rec["problemReask"]), (True, True))
+
     def test_a_page_record_is_locked_whatever_the_harvest_holds(self):
         self.harvest(description=self.PAGE)
         self.run_city(self.backend(headline="Two-car garage"))
