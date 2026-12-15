@@ -1,12 +1,20 @@
 {
  "city": "norfolk",
  "kind": "read",
- "readAt": "2026-12-14T15:39:58+00:00",
- "runId": "20261214T153351Z",
+ "readAt": "2026-12-15T17:14:53+00:00",
+ "runId": "20261215T171031Z",
  "samples": [
   {
-   "readAt": "2026-12-14T15:39:58+00:00",
+   "readAt": "2026-12-15T17:14:53+00:00",
    "records": [
+    {
+     "address": "8022 Merritt St",
+     "date": "2026-12-14",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
     {
      "address": "786 Marvin Av",
      "date": "2026-12-11",
@@ -478,20 +486,12 @@
      "price": 0,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
-    },
-    {
-     "address": "7812 Restmere Rd",
-     "date": "2026-12-03",
-     "kind": "Single family",
-     "price": 280000,
-     "reason": null,
-     "verdict": "keep"
     }
    ],
    "source": "Property assessment and sales files (current and yearly copies)"
   },
   {
-   "readAt": "2026-12-14T15:39:58+00:00",
+   "readAt": "2026-12-15T17:14:53+00:00",
    "records": [
     {
      "address": "9422 Beach View St",
@@ -515,6 +515,14 @@
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "deed covers several properties",
+     "verdict": "reject"
+    },
+    {
+     "address": "2333 Harrell Av",
+     "date": "2026-11-25",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
@@ -962,14 +970,6 @@
      "date": "2026-09-15",
      "kind": "Single family",
      "price": 590000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "5396 E Princess Anne Rd",
-     "date": "2026-09-11",
-     "kind": "Single family",
-     "price": 205000,
      "reason": null,
      "verdict": "keep"
     }
