@@ -40,13 +40,15 @@ the model, composed and none by reason; for those places also where every listin
 (``--dry-run`` gives the same counts without writing).
 
 One call for new listings (``COMBINED_INSTRUCTIONS``): while the headline pass is on, the facts call itself (new
-listings, changed descriptions, version re-asks: whenever it runs anyway) also asks for the headline, its home word
+listings, upgrades to page text, version re-asks: whenever it runs anyway) also asks for the headline, its home word
 sent beside the description. The facts prompt is INSTRUCTIONS word for word with the headline rules after it, so
 PROMPT_VERSION and every stored fact list stay valid. The headline goes through the same gate and checks as the
 headline pass (``combined_headline``: ``headline_ready``, then ``check_headline_detail`` against the facts that passed
 in that same answer and against the stored facts, so one leaning on a rejected or trimmed fact fails). One that
 passes is stored (``headlineFrom: "facts"``) with no further call; one that fails or is missing leaves the listing to
-the separate pass (call, one re-ask, then the plain headline). HEADLINE_MAX caps the separate pass only.
+the separate pass (call, one re-ask, then the plain headline), asked right after the batch that read it
+(``CityRun.owed``) so a run that stops on its cap or clock leaves no listing read but not headlined while calls remain.
+HEADLINE_MAX caps the rest of the separate pass only.
 
 A HEADLINE_VERSION change (``carry_headlines``): a headline a CARRY_FROM version wrote is kept with no call when it
 passes every check of today's version, its HOA added when there is room, and restamped (``headlineCarried``); only
@@ -77,8 +79,10 @@ Store: ``<cache-dir>/summaries/<city>.json`` (default ``<output>/analysis``; in 
 ``data`` branch next to the photo tags). Per listing key: a hash of the description, the fact list [{text, kind}], the
 card summary when it passed (``"summaryFrom": "facts"`` when the second pass wrote it, and ``rewriteVersion`` once that
 pass tried), the headline when it passed (``headlineVersion`` once that pass tried), model, prompt version and dates,
-and the safety net's outcome as term names only (``safetyNet``: {covered, missed}). A listing is asked once, and again
-only when its description changes. A listing whose facts were all dropped keeps an empty list. The description itself
+and the safety net's outcome as term names only (``safetyNet``: {covered, missed}). A listing is asked once; a changed
+text never makes it ask again, but for one upgrade (a record from a search blurb, or with no fact kept, once the home's
+page text comes: see FULL_TEXT_SINCE), during which the card shows the old record (``prior``) until the new one is
+complete. A listing whose facts were all dropped keeps an empty list. The description itself
 and the quotes are never written there. Records are dropped KEEP_DAYS after the list date (the merged listings keep a
 home as long).
 
@@ -1758,7 +1762,7 @@ def _fits(text, words=HEADLINE_WORDS, chars=HEADLINE_CHARS):
 
 def headline_limits(results, home):
     """(words, characters) a stored headline of ``home`` may have: COMPOSED_* for one composed from facts."""
-    r = _current(results, home) or {}
+    r = _shown(results, home) or {}
     return (COMPOSED_WORDS, COMPOSED_CHARS) if r.get("headlineBy") == "facts" else (HEADLINE_WORDS, HEADLINE_CHARS)
 
 
@@ -2075,35 +2079,88 @@ def save_store(cache_dir, city, results):
     _write(store_path(cache_dir, city), {"version": 1, "promptVersion": PROMPT_VERSION, "results": results})
 
 
-def _current(results, home):
-    """The stored record that still describes the home, or None.
+# A listing that has been read is not read again because its text changed (owner, 2026-12-15). One publisher's search
+# blurb carries the price and "listed for N days", so it changes on every harvest; a harvest may arrive without page
+# texts; the merged row may take another publisher's longer copy. Re-reading on any of those made most of the week's
+# reads and blanked the card's summary and headline while they waited. So:
+#   - a stored record stays the listing's record, whatever its text does now (``_shown``);
+#   - it is read again only for one UPGRADE (``upgrade_due``): a record made from a search blurb alone (no ``fullText``)
+#     once the home's own-page text is there, and a record that kept no fact once own-page text other than the one it
+#     was made from is there and is at least UPGRADE_RATIO times as long (``fullChars``; when that length was not
+#     stored, any other own-page text). ``upgraded`` marks a record such a read made, or kept, so it never repeats;
+#   - the deliberate re-asks stay: a record an older PROMPT_VERSION made (``recheck``) and the one problem re-ask
+#     (``problem_pending``), both only while the harvest still holds the text the record was made from
+#     (``_source_text``);
+#   - until a re-read's new record is complete (its headline decided), the card shows the record it replaced
+#     (``prior``); a re-read that keeps no fact leaves the old record in place (``CityRun._summarise``).
+# Records written before ``fullText`` existed (before FULL_TEXT_SINCE) cannot be told apart: one with facts counts as
+# made from page text (never read again), one without as a no-fact record of unknown length.
+FULL_TEXT_SINCE = "2026-12-08T04:37:11+00:00"   # 3fd32b79: every record from then on marks its own-page text
+UPGRADE_RATIO = 1.5
 
-    A record made from the home's full own-page text (``fullText``, with ``fullHash`` the hash of that text alone)
-    stays current while the harvest holds only a blurb, nothing, or the same own-page text for the home (with or
-    without a blurb beside it): a blurb never displaces it, and the same page read again elsewhere (the hosted
-    backfill) is not a change. Only a different own-page text makes it stale."""
+
+def _from_page(record):
+    """True when ``record`` was made from the home's own-page text: ``fullText``, or written before FULL_TEXT_SINCE
+    (not known: counted as page text)."""
+    return bool(record.get("fullText")) or bool(record.get("at")) and str(record["at"]) < FULL_TEXT_SINCE
+
+
+def upgrade_due(record, home):
+    """True when ``record`` gets its one UPGRADE read now (the rule above FULL_TEXT_SINCE): not upgraded yet, the
+    harvest holds own-page text worth a call that the record was not made from, and the record was made from a blurb
+    alone, or kept no fact and that page text is at least UPGRADE_RATIO times the length it was made from."""
+    if record.get("upgraded"):
+        return False
+    own = own_text(home)
+    if len(own) < MIN_TEXT_CHARS or _source_text(record, home) is not None:
+        return False
+    if record.get("facts"):
+        return not _from_page(record)
+    chars = record.get("fullChars") if record.get("fullText") else None
+    return not chars or len(own) >= UPGRADE_RATIO * chars
+
+
+def needs_read(results, home):
+    """True when a summary run asks this listing's facts as new: no stored record and a description worth a call, or
+    a record due its one upgrade (``upgrade_due``)."""
+    r = results.get(listing_key(home))
+    if r is None:
+        return len(description_of(home)) >= MIN_TEXT_CHARS
+    return upgrade_due(r, home)
+
+
+def _current(results, home):
+    """The stored record the summary run works on (headlines, the second pass, re-checks), or None: no record, or one
+    waiting for its upgrade read (``upgrade_due``), which replaces it. A changed text never makes a record stale."""
+    r = results.get(listing_key(home))
+    return r if r and not upgrade_due(r, home) else None
+
+
+def _shown(results, home):
+    """The record the card shows: the stored one, or while a re-read's new record is not complete yet the record it
+    replaced (``prior``). None when nothing is stored."""
     r = results.get(listing_key(home))
     if not r:
         return None
-    text = description_of(home)
-    if text and r.get("hash") == text_hash(text):
-        return r
-    if r.get("fullText"):
-        own = own_text(home)
-        if not own or text_hash(own) == r.get("fullHash"):
-            return r
-    return None
+    return r["prior"] if isinstance(r.get("prior"), dict) else r
+
+
+def text_changed(results, home):
+    """True when the stored record was made from another text than the harvest holds now and is kept all the same (no
+    upgrade due): for the run log's count of listings kept despite a changed text."""
+    r = results.get(listing_key(home))
+    return bool(r) and bool(description_of(home)) and _source_text(r, home) is None and not upgrade_due(r, home)
 
 
 def summary_for(results, home):
-    """The fact list for ``home`` while its description is unchanged, else None (no facts)."""
-    r = _current(results, home)
+    """The fact list the card shows for ``home`` (``_shown``), else None (no facts)."""
+    r = _shown(results, home)
     return r["facts"] if r and r.get("facts") else None
 
 
 def card_summary_for(results, home):
-    """The card summary for ``home`` while its description is unchanged, else None."""
-    r = _current(results, home)
+    """The card summary for ``home`` (``_shown``), else None."""
+    r = _shown(results, home)
     return r["summary"] if r and isinstance(r.get("summary"), str) and r["summary"] else None
 
 
@@ -2113,10 +2170,9 @@ def _newest_first(todo):
 
 
 def pending(homes, results):
-    """[(home, text)] with a description worth a call and no stored record for it (a new listing, or its description
-    changed), newest list date first. Records an older PROMPT_VERSION made are not here: ``recheck`` decides those."""
-    return _newest_first([(h, description_of(h)) for h in homes
-                          if len(description_of(h)) >= MIN_TEXT_CHARS and _current(results, h) is None])
+    """[(home, text)] to ask as new (``needs_read``: a new listing, or a record due its one upgrade), newest list date
+    first. Records an older PROMPT_VERSION made are not here: ``recheck`` decides those."""
+    return _newest_first([(h, description_of(h)) for h in homes if needs_read(results, h)])
 
 
 def _known_bad(version):
@@ -2133,8 +2189,8 @@ def asked_version(record):
 
 
 def _source_text(record, home):
-    """The description the record was made from, as the harvest holds it now, or None when it holds only a blurb
-    beside a full-text record (``_current``)."""
+    """The description the record was made from, as the harvest holds it now (for a full-text record its own-page
+    text, with or without a blurb beside it), or None when the harvest no longer holds that text."""
     text = description_of(home)
     if text and record.get("hash") == text_hash(text):
         return text
@@ -2232,33 +2288,46 @@ def recheck_record(record, text, home):
     return True, kept, None
 
 
+def version_due(record, home):
+    """True while a summary run still has ``record``'s prompt version to settle (``recheck``): asked by an older
+    PROMPT_VERSION and not carried to this one by a code re-check (or asked by a known-bad version), not already asked
+    again by this version (``versionTried``: a re-ask that kept no fact left the old record), and only while the
+    harvest still holds the text it was made from (a record whose text changed is never read again for a version)."""
+    asked = asked_version(record)
+    return (asked != PROMPT_VERSION and record.get("versionTried") != PROMPT_VERSION
+            and (record.get("promptVersion") != PROMPT_VERSION or _known_bad(asked))
+            and len(description_of(home)) >= MIN_TEXT_CHARS and _source_text(record, home) is not None)
+
+
+def read_due(results, home):
+    """True when a summary run would still ask this listing's facts: as new (``needs_read``) or for its prompt
+    version (``version_due``). The card's "pending" (listing_cards.summary_none) asks this."""
+    if needs_read(results, home):
+        return True
+    r = _current(results, home)
+    return bool(r) and version_due(r, home)
+
+
 def recheck(homes, results, now=None, apply=True):
     """What a PROMPT_VERSION change leaves to do, with no AI call: ({counts}, [(home, text)] to ask again, newest
     first). A current record asked by an older version is asked again when its version is known bad (REASK_VERSIONS);
     otherwise, if no code re-check has carried it to this version yet, ``recheck_record`` checks it against the
     description the harvest holds now. One that passes is marked current (``apply``): ``promptVersion`` becomes
     PROMPT_VERSION, ``askedVersion`` keeps the version that asked, ``checkedAt`` the time, and facts today's checks drop
-    are dropped. One that fails is asked again (the queue). A full-text record is never redone from a mere blurb, as
-    before. Counts: rechecked, passed, failed (with ``why``), knownBad."""
+    are dropped. One that fails is asked again (the queue). Only while the harvest holds the text the record was made
+    from (``version_due``). Counts: rechecked, passed, failed (with ``why``), knownBad."""
     counts = {"rechecked": 0, "passed": 0, "failed": 0, "knownBad": 0, "why": {}}
     queue = []
     stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     for h in homes:
-        text = description_of(h)
-        if len(text) < MIN_TEXT_CHARS:
-            continue
-        r = _current(results, h)
-        if r is None or asked_version(r) == PROMPT_VERSION:
+        text, r = description_of(h), _current(results, h)
+        if r is None or not version_due(r, h):
             continue
         source = _source_text(r, h)
-        if source is None:
-            continue                       # a full-text record and only a blurb now: never redone from the blurb
         if _known_bad(asked_version(r)):
             counts["knownBad"] += 1
             queue.append((h, text))
             continue
-        if r.get("promptVersion") == PROMPT_VERSION:
-            continue                       # already carried to this version by a code re-check
         counts["rechecked"] += 1
         ok, kept, why = recheck_record(r, source, h)
         if not ok:
@@ -2277,23 +2346,28 @@ def recheck(homes, results, now=None, apply=True):
     return counts, _newest_first(queue)
 
 
+def rewrite_due(record, home):
+    """True when the second pass would write ``record``'s summary from its facts: facts, no summary, this
+    PROMPT_VERSION, REWRITE_VERSION not tried yet, and a description worth a call in the harvest."""
+    return bool(record.get("facts") and not record.get("summary") and record.get("promptVersion") == PROMPT_VERSION
+                and record.get("rewriteVersion") != REWRITE_VERSION and len(description_of(home)) >= MIN_TEXT_CHARS)
+
+
 def rewrite_pending(homes, results):
-    """[(home, text, facts)] for the second pass: a current record (same description and PROMPT_VERSION) with facts
-    and no summary that REWRITE_VERSION has not tried yet, newest list date first."""
+    """[(home, text, facts)] for the second pass: a current record (``_current``) that ``rewrite_due``, newest list
+    date first; the text is the one the record was made from when the harvest still holds it, else the harvest's."""
     todo = []
     for h in homes:
-        r, text = _current(results, h), description_of(h)
-        if (r and r.get("facts") and not r.get("summary") and r.get("promptVersion") == PROMPT_VERSION
-                and r.get("rewriteVersion") != REWRITE_VERSION and len(text) >= MIN_TEXT_CHARS
-                and (not r.get("fullText") or text_hash(own_text(h)) == r.get("fullHash"))):
-            todo.append((h, text, r["facts"]))
+        r = _current(results, h)
+        if r and rewrite_due(r, h):
+            todo.append((h, _source_text(r, h) or description_of(h), r["facts"]))
     todo.sort(key=lambda x: (str(x[0].get("date") or ""), listing_key(x[0])), reverse=True)
     return todo
 
 
 def headline_for(results, home):
-    """The written headline for ``home`` while its description is unchanged, else None."""
-    r = _current(results, home)
+    """The written headline the card shows for ``home`` (``_shown``), else None."""
+    r = _shown(results, home)
     return r["headline"] if r and isinstance(r.get("headline"), str) and r["headline"] else None
 
 
@@ -2388,7 +2462,7 @@ def combined_headline(home, record, answers, today=None):
 
 
 def carry_headlines(homes, results, today=None):
-    """A HEADLINE_VERSION change, with no call: a current record (same description and PROMPT_VERSION) whose headline a
+    """A HEADLINE_VERSION change, with no call: a current record (``_current``, this PROMPT_VERSION) whose headline a
     CARRY_FROM version wrote is kept when it passes every check of today's version (``headline_ready``, then
     ``check_headline_detail``), its HOA added when there is room (``with_hoa``), and restamped (``headlineVersion``
     today's, ``headlineCarried`` the version that wrote it). One that fails is left for the headline pass to ask again,
@@ -2414,7 +2488,7 @@ def carry_headlines(homes, results, today=None):
 
 
 def headline_pending(homes, results, today=None):
-    """[(home, facts, must)] for the headline pass: a current record (same description and PROMPT_VERSION) with facts
+    """[(home, facts, must)] for the headline pass: a current record (``_current``, this PROMPT_VERSION) with facts
     that HEADLINE_VERSION has not tried yet, newest list date first, that passes ``headline_ready`` (``must``: the
     terms its headline must say; with ``today``, only listings within HEADLINE_DAYS of their list date)."""
     todo = []
@@ -2585,7 +2659,8 @@ class CityRun:
             "dropped": 0, "dropReasons": {}, "withSummary": 0, "summaryDropped": {}, "summaryReasked": 0, "noSummary": 0,
             "rewritePlanned": 0, "rewritten": 0, "rewriteFailed": {}, "headlinePlanned": 0, "headlined": 0,
             "headlineFailed": {}, "headlineComposed": 0, "headlineNone": {}, "headlinedCombined": 0, "combinedFailed": {},
-            "reasked": 0, "stillMissed": 0, "wrongListing": 0,
+            "reasked": 0, "stillMissed": 0, "wrongListing": 0, "upgradeAsked": 0, "keptOld": 0,
+            "keptChanged": sum(1 for h in homes if text_changed(results, h)),
             "stopped": None, "items": []}
         withheld = [k for k, r in results.items() if publishing.withheld_sources(city) and publishing.row_withheld(r, city)]
         for k in withheld:
@@ -2612,6 +2687,7 @@ class CityRun:
         self.version_left = version_left if version_left is not None else {"left": VERSION_REASK_MAX}
         self.version_open = True
         self.tried = set()       # listings the second pass answered or failed this run (never asked twice in one run)
+        self.read = []           # listings whose new record this run stored: their headline is owed this run (``owed``)
         # the headline pass: after the backlog and the second pass, at most HEADLINE_MAX listings a run, all places
         # together ({"left": listings}); never with ``rewrite_only``
         self.headline_left = headline_left if headline_left is not None else {"left": HEADLINE_MAX}
@@ -2665,6 +2741,17 @@ class CityRun:
                if listing_key(x[0]) not in self.headline_tried]
         return [x for x in out if listing_key(x[0]) in self.keys] if self.keys is not None else out
 
+    def owed(self):
+        """The headlines this run owes: listings it read whose combined call left them without a headline but with one
+        to ask (``headline_pending``: the combined headline failed or was not given), not tried yet this run. Asked
+        right after the batch that read them (``step``), outside HEADLINE_MAX like the combined call itself, so a run
+        that stops on its call cap or clock leaves no listing read but not headlined while calls remain."""
+        if not (self.combined() and self.headline_place and self.read):
+            return []
+        out = [x for x in headline_pending(self.read, self.results, self.now.date())
+               if listing_key(x[0]) not in self.headline_tried]
+        return [x for x in out if listing_key(x[0]) in self.keys] if self.keys is not None else out
+
     def headline_waiting(self):
         """True while this place may write headlines now (``headline_open``, within the run's cap)."""
         return self.headline_on and self.headline_open and self.headline_left["left"] > 0 and bool(self.headlines())
@@ -2676,7 +2763,8 @@ class CityRun:
     def waiting(self):
         """True while this place has listings to ask or summaries to write again (whatever the budget says)."""
         return not self.dry_run and self.report["stopped"] is None and (
-            self.pos < len(self.todo) or self.version_waiting() or bool(self.redo()) or self.headline_waiting())
+            self.pos < len(self.todo) or self.version_waiting() or bool(self.redo()) or self.headline_waiting()
+            or bool(self.owed()))
 
     def can_call(self, deadline=None):
         """True when this place has work and may start a unit now; otherwise notes why it stopped, when it did."""
@@ -2691,10 +2779,13 @@ class CityRun:
         return True
 
     def step(self):
-        """One unit of work: a batch of the backlog or of the second pass, taking turns while both wait, then a batch
-        of headlines once neither waits. Returns False when a usage limit or an unavailable CLI stopped it (the whole
-        run should stop)."""
+        """One unit of work: the headlines this run owes (``owed``) first, then a batch of the backlog or of the second
+        pass, taking turns while both wait, then a batch of headlines once neither waits. Returns False when a usage
+        limit or an unavailable CLI stopped it (the whole run should stop)."""
         runlog.set_place(self.city)   # the Asker's failed-call lines carry no place of their own
+        owed = self.owed()
+        if owed:
+            return self._headline(owed[:self.batch], capped=False)
         redo = self.redo()
         backlog = self.pos < len(self.todo) or self.version_waiting()
         if not backlog and not redo:
@@ -2731,22 +2822,41 @@ class CityRun:
             if entry is None:
                 report["unanswered"] += 1   # not stored: asked again next run
                 continue
-            own = own_text(home)
+            own, key = own_text(home), listing_key(home)
+            old, problem = results.get(key), key in self.problem_keys
+            upgrade = old is not None and not problem and not is_version   # the one upgrade read (``upgrade_due``)
             # the safety net's outcome as term NAMES only (never the words): a later code re-check (``recheck``)
             # then knows which terms the facts covered and which the re-ask left uncovered
             missed = sorted({n for n, _ in entry["missed"]})
             present = {n for n, _ in missed_terms(text, [], home)}
-            results[listing_key(home)] = {"hash": text_hash(text), "facts": entry["facts"],
-                                          **({"fullText": True, "fullHash": text_hash(own)} if own else {}),
-                                          **({"summary": entry["summary"]} if entry["summary"] else {}),
-                                          "model": self.backend.model,
-                                          "promptVersion": PROMPT_VERSION, "at": self.now.isoformat(timespec="seconds"),
-                                          "safetyNet": {"covered": sorted(present - set(missed)), "missed": missed},
-                                          "date": home.get("date"), "url": home.get("url"), "source": home.get("source"),
-                                          **({"problemReask": True} if listing_key(home) in self.problem_keys else {})}
-            report["problemReasked"] += listing_key(home) in self.problem_keys
-            if self.combined():
-                self._combined_headline(home, results[listing_key(home)], entry)
+            rec = {"hash": text_hash(text), "facts": entry["facts"],
+                   **({"fullText": True, "fullHash": text_hash(own), "fullChars": len(own)} if own else {}),
+                   **({"summary": entry["summary"]} if entry["summary"] else {}),
+                   "model": self.backend.model,
+                   "promptVersion": PROMPT_VERSION, "at": self.now.isoformat(timespec="seconds"),
+                   "safetyNet": {"covered": sorted(present - set(missed)), "missed": missed},
+                   "date": home.get("date"), "url": home.get("url"), "source": home.get("source"),
+                   **({"problemReask": True} if problem else {}),
+                   **({"upgraded": True} if upgrade or (old or {}).get("upgraded") else {})}
+            report["problemReasked"] += problem
+            report["upgradeAsked"] += upgrade
+            if old and old.get("facts") and not entry["facts"]:
+                # nothing better: the old record stays as it is, marked so this read is not made again
+                if upgrade:
+                    old["upgraded"] = True
+                elif problem:
+                    old["problemReask"] = True
+                else:
+                    old["versionTried"] = PROMPT_VERSION
+                report["keptOld"] += 1
+            else:
+                if old and old.get("facts"):
+                    # the card shows the record this one replaces until this one is complete (``_settle``)
+                    rec["prior"] = old["prior"] if isinstance(old.get("prior"), dict) else old
+                results[key] = rec
+                self.read.append(home)
+                if self.combined():
+                    self._combined_headline(home, rec, entry)
             report["versionAsked"] += is_version
             report["summarised"] += 1
             report["empty"] += not entry["facts"]
@@ -2821,9 +2931,11 @@ class CityRun:
                       calls=self.asker.calls)
         return True
 
-    def _headline(self, group):
+    def _headline(self, group, capped=True):
+        """One headline call for ``group``; ``capped``: it counts against the run's HEADLINE_MAX (not the owed ones)."""
         city, report, results = self.city, self.report, self.results
-        self.headline_left["left"] -= len(group)
+        if capped:
+            self.headline_left["left"] -= len(group)
         report["headlinePlanned"] += len(group)
         try:
             got = headline(group, self.asker, self.log, retry_empty=self.required)
@@ -2918,8 +3030,23 @@ class CityRun:
             out["none"][why] = out["none"].get(why, 0) + 1
         return out
 
+    def _settle(self):
+        """A re-read's new record that is complete drops ``prior`` (the record it replaced, shown until now): its
+        headline written or composed, or decided (HEADLINE_VERSION tried or ``headlineNone``), or none to come (the
+        headline pass off, or outside a HEADLINE_REQUIRED place a listing ``headline_ready`` never asks)."""
+        today = self.now.date()
+        for h in self.homes:
+            r = self.results.get(listing_key(h))
+            if not (r and isinstance(r.get("prior"), dict)):
+                continue
+            if (not self.headline_on or r.get("headline") or r.get("headlineVersion") == HEADLINE_VERSION
+                    or (not self.required and headline_ready(h, r, today) is None)):
+                r.pop("prior")
+                self.changed = True
+
     def finish(self):
         self._fill_required()
+        self._settle()
         if self.required:
             self.report["headlineStatus"] = self.headline_status()
         if self.changed and not self.dry_run:
@@ -2976,7 +3103,8 @@ def schedule(runs, deadline=None, place_order=None, headline_order=HEADLINE_FIRS
     that has made the fewest calls so far (ties in tier order). All of that three times: first without the version
     queues (every place's new and changed listings and second pass), then with them (the listings a PROMPT_VERSION
     change asks again, within the run's cap), so a version change never delays a new listing anywhere, and last with
-    the headline pass (within its own cap), so a headline never delays a summary.
+    the headline pass (within its own cap), so a headline never delays a summary. The headlines a place owes for
+    listings it just read (``CityRun.owed``) come before any other unit, HEADLINE_REQUIRED places first.
     ``place_order`` (``--places``) replaces the tiers: one place after another, in that order. The headline pass goes
     to the places of ``headline_order`` first, one after another (HEADLINE_FIRST, or ``--headline-places``), then to
     the others in the tiers' order.
@@ -2993,10 +3121,13 @@ def schedule(runs, deadline=None, place_order=None, headline_order=HEADLINE_FIRS
             run.version_open, run.headline_open = version_open, headline_open
         for group in (headline_groups if headline_open else groups):
             while True:
+                # a place that owes headlines for listings it just read is served first, HEADLINE_REQUIRED ones first
+                owing = [c for c in runs if runs[c].owed() and runs[c].can_call(deadline)]
                 ready = [c for c in group if runs[c].can_call(deadline)]
-                if not ready:
+                if not owing and not ready:
                     break
-                city = min(ready, key=lambda c: (runs[c].asker.calls, group.index(c)))
+                city = (min(owing, key=lambda c: c not in HEADLINE_REQUIRED) if owing
+                        else min(ready, key=lambda c: (runs[c].asker.calls, group.index(c))))
                 if not runs[city].step():
                     why = runs[city].report["stopped"]
                     for other in runs.values():
@@ -3131,6 +3262,10 @@ def main(argv=None, make_backend=SummaryCLI):
                      f"current), {rc['failed']} failed {rc['why'] or ''}, {rc['knownBad']} from a known-bad version; "
                      + (f"would ask {r['versionPlanned']} of {r['versionWaiting']} again" if args.dry_run else
                         f"{r['versionWaiting']} to ask again, {r['versionAsked']} asked, {r['versionLeft']} left"))
+        if r["keptChanged"] or r["upgradeAsked"] or r["keptOld"]:
+            # a read listing is not read again because its text changed (the rule above FULL_TEXT_SINCE)
+            line += (f"; kept despite a changed text: {r['keptChanged']}; read again once for their page text: "
+                     f"{r['upgradeAsked']}; re-reads that kept no fact, old record kept: {r['keptOld']}")
         if r["stopped"]:
             line += f"; stopped: {r['stopped']}"
         line += (f"; description lengths: {length_line(r['lengths'])}; of those read with no fact kept: "
@@ -3138,7 +3273,8 @@ def main(argv=None, make_backend=SummaryCLI):
         print(line, flush=True)
         if not args.dry_run:   # counted for the run report and the step summary; the line above says it
             runlog.event("summary", "OK", place=city, stage="place", quiet=True, waiting=r["waiting"],
-                         done=r["summarised"], left=r["left"], calls=a.calls, failed=a.failed, rewritten=r["rewritten"])
+                         done=r["summarised"], left=r["left"], calls=a.calls, failed=a.failed, rewritten=r["rewritten"],
+                         keptChanged=r["keptChanged"], upgraded=r["upgradeAsked"])
         runlog.flush()
     if not args.dry_run:
         print(f"all places: backlog {totals['waiting']} waiting, {totals['done']} done, {totals['left']} left; "

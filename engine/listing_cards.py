@@ -1450,7 +1450,8 @@ SUMMARY_NONE = ("removed",   # the listing or its publisher is on the takedown l
                 "empty",     # read: no fact passed the checks (after the re-ask), so no summary either
                 "checks",    # facts kept, but no summary passed the checks (the model's, its re-ask's and the
                              # second pass's from the facts), or the stored one names a place the card shows
-                "pending")   # not read yet, its text changed, or the second pass has not tried yet
+                "pending")   # a summary run would still ask it (listing_summary.read_due: not read yet, its one
+                             # upgrade to page text, or a prompt version to settle) or the second pass has not tried yet
 
 
 def summary_none(card, row, ctx):
@@ -1461,20 +1462,23 @@ def summary_none(card, row, ctx):
     if taken_down(card, ctx):
         return "removed"
     text = listing_summary.description_of(row)
-    r = listing_summary._current(ctx.get("summaries") or {}, row)   # a full-text record outlives a blurb (or none)
+    summaries = ctx.get("summaries") or {}
+    r = listing_summary._shown(summaries, row)   # a stored record stays the listing's, whatever its text does now
     if not text and r is None:
         return "none"
     if len(text) < listing_summary.MIN_TEXT_CHARS and r is None:
         return "short"
     if not text_recent(card, ctx):
         return "old"
-    if r is None or r.get("promptVersion") != listing_summary.PROMPT_VERSION:
+    # "pending" only when the summary run's own check would ask it, so no card waits for a read that never comes
+    if r is None or listing_summary.read_due(summaries, row):
         return "pending"
     if r.get("summary"):
         return "checks"                  # stored, but card_summary left it out
     if not r.get("facts"):
         return "empty"
-    return "checks" if r.get("rewriteVersion") == listing_summary.REWRITE_VERSION else "pending"
+    current = listing_summary._current(summaries, row)
+    return "pending" if current and listing_summary.rewrite_due(current, row) else "checks"
 
 
 # Facts that only repeat what the card already shows from its own fields. A fact is dropped only when every part of
@@ -1576,10 +1580,10 @@ def repeats_card(text, shown):
 
 def published_facts(card, row, ctx, year_built=None):
     """([{text, kind}], how many the duplicate check dropped) for the detail panel: the listing's fact list
-    (listing_summary) while its description is unchanged, within the publishing window and not taken down, minus
-    facts that only repeat the card's own fields (or the place names the header shows) and facts under the importance
-    bar (listing_summary.is_trivia, for records made before the summariser dropped them), in KINDS order (issue,
-    update, terms, location, feature), at most FACTS_SHOWN unless the extra ones are sale terms or problems."""
+    (listing_summary: the stored record, whatever its text does now), within the publishing window and not taken
+    down, minus facts that only repeat the card's own fields (or the place names the header shows) and facts under the
+    importance bar (listing_summary.is_trivia, for records made before the summariser dropped them), in KINDS order
+    (issue, update, terms, location, feature), at most FACTS_SHOWN unless the extra ones are sale terms or problems."""
     summaries = ctx.get("summaries") or {}
     if not summaries or not text_published(card, ctx):
         return [], 0

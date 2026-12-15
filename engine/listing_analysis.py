@@ -542,7 +542,10 @@ def load_listings(root, city):
     """One row per home: the merged ``<city>/listings.json`` when present, else every publisher snapshot.
 
     Rows from separate snapshots are joined by URL, then by normalised address; the merged row keeps the
-    longest description, the largest photo gallery and every URL seen.
+    longest description, the largest photo gallery and every URL seen. Rows of the merged file are one home per
+    ``key`` already (live_listings.home_key) and are never joined by address: the card builder makes one card per key,
+    so a home the two address rules split ("733 Melon Place F" and "733 Melon Pl Unit F") has a row, and a summary,
+    for each of its cards.
     """
     root = Path(root)
     merged = _read_json(root / city / "listings.json")
@@ -560,7 +563,8 @@ def load_listings(root, city):
             if not isinstance(row, dict) or not row.get("url") or (snap is not merged and publishing.row_withheld(row, city)):
                 continue
             urls = _urls_of(row)
-            key = normalize_address(row.get("address"), city)
+            key = (("key", row["key"]) if snap is merged and row.get("key")
+                   else normalize_address(row.get("address"), city))
             home = next((by_url[u] for u in urls if u in by_url), None) or (by_address.get(key) if key else None)
             if home is None:
                 home = {**row, "urls": []}

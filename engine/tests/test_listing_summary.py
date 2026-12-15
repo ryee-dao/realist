@@ -1173,11 +1173,11 @@ class HeadlinePending(unittest.TestCase):
         self.assertEqual([h["key"] for h, _, _ in todo], ["C", "A"])
         self.assertEqual(todo[0][2], ("as_is",))                               # covered problems only, not "corner"
 
-    def test_headline_for_follows_the_description(self):
+    def test_headline_for_stays_when_the_description_changes(self):
         home = self.homes(("B", "2026-12-05"))[0]
         results = {"B": self.record(headlineVersion=ls.HEADLINE_VERSION, headline="Garage")}
         self.assertEqual(ls.headline_for(results, home), "Garage")
-        self.assertIsNone(ls.headline_for(results, dict(home, description="Changed text, now with a pool.")))
+        self.assertEqual(ls.headline_for(results, dict(home, description="Changed text, now with a pool.")), "Garage")
 
     def test_older_than_the_window_is_not_asked(self):
         homes = self.homes(("A", "2026-12-01"), ("C", "2026-12-03"))
@@ -1466,6 +1466,175 @@ class CombinedHeadline(unittest.TestCase):
                          (None, "held back"))
 
 
+class ReadOnce(unittest.TestCase):
+    """A listing that has been read is not read again because its text changed (owner, 2026-12-15): a blurb that
+    changes every day, a harvest without page texts, another publisher's copy. One upgrade: a record from a blurb alone
+    (or one that kept no fact) is read once more when the home's page text comes; the card keeps showing the old
+    record until the new one is complete, and a re-read that keeps no fact leaves the old record."""
+    BLURB = "Listed for 3 days at $250,000: a two-car garage and a deck."
+    PAGE = "A brick row home with a two-car garage, a deck and a finished basement, close to the park."
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root, self.cache = Path(tmp.name), Path(tmp.name) / "store"
+        (self.root / "nyc").mkdir()
+        self.harvest(summary=self.BLURB)
+
+    def harvest(self, description="", summary=""):
+        row = {"key": "1 TEST ST", "url": "https://example.test/1", "address": "1 Test St", "date": "2026-12-05",
+               "type": "Single Family", "description": description, "summary": summary}
+        (self.root / "nyc" / "listings.json").write_text(json.dumps({"rows": [row]}))
+        return row
+
+    def backend(self, summary="A home with a two-car garage.", headline=None, separate="", facts=True):
+        def answer(msg):
+            rows = [{"id": r["id"], "facts": [item("Two-car garage", "two-car garage")] if facts else [],
+                     "summary": summary if facts else ""} for r in msg["listings"]]
+            for row in rows:
+                if headline is not None:
+                    row["headline"] = headline
+            return {"listings": rows}
+        be = FakeBackend(answer)
+        be.headlines = lambda m: {"listings": [{"id": r["id"], "headline": separate} for r in m["listings"]]}
+        return be
+
+    def run_city(self, be, **kw):
+        # after FULL_TEXT_SINCE: a record without ``fullText`` was made from a blurb
+        return ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW + timedelta(days=8),
+                                 log=lambda m: None, **kw)
+
+    def store(self):
+        return ls.load_store(self.cache, "nyc")
+
+    def test_a_blurb_that_changes_every_day_is_read_once(self):
+        self.run_city(self.backend(headline="Two-car garage"))
+        rec = self.store()["1 TEST ST"]
+        self.assertNotIn("fullText", rec)
+        for days in (4, 5, 6):
+            row = self.harvest(summary=self.BLURB.replace("3 days", f"{days} days"))
+            be = self.backend()
+            r = self.run_city(be)
+            self.assertEqual((be.messages, r["planned"], r["keptChanged"]), ([], 0, 1))
+            self.assertEqual(self.store()["1 TEST ST"], rec)
+            self.assertEqual(ls.headline_for(self.store(), row), "Two-car garage")
+            self.assertFalse(ls.read_due(self.store(), row))
+
+    def test_page_text_upgrades_a_blurb_record_once_and_the_old_one_shows_until_done(self):
+        self.run_city(self.backend(headline="Two-car garage"))
+        row = self.harvest(description=self.PAGE, summary=self.BLURB)
+        self.assertTrue(ls.read_due(self.store(), row))
+        # the facts call reads the page text; its headline fails and the cap leaves none for the owed one
+        r = self.run_city(self.backend(summary="A brick home with a two-car garage.", headline=""), max_calls=1)
+        self.assertEqual((r["summarised"], r["upgradeAsked"]), (1, 1))
+        rec = self.store()["1 TEST ST"]
+        self.assertEqual((rec["fullText"], rec["upgraded"], rec["fullChars"]), (True, True, len(self.PAGE)))
+        self.assertEqual((ls.card_summary_for(self.store(), row), ls.headline_for(self.store(), row)),
+                         ("A home with a two-car garage.", "Two-car garage"))        # the old record, until done
+        self.assertFalse(ls.read_due(self.store(), row))
+        # the next run writes the headline: the new record shows, and the old one is gone
+        be = self.backend(separate="Two-car garage")
+        self.run_city(be)
+        self.assertEqual((be.messages, len(be.headline_messages)), ([], 1))
+        rec = self.store()["1 TEST ST"]
+        self.assertNotIn("prior", rec)
+        self.assertEqual((ls.card_summary_for(self.store(), row), ls.headline_for(self.store(), row)),
+                         ("A brick home with a two-car garage.", "Two-car garage"))
+        self.assertEqual(rec["headlineVersion"], ls.HEADLINE_VERSION)
+        # never again: another page text, a blurb only, or nothing
+        for desc, blurb in ((self.PAGE + " New windows in 2024, and a much longer text." * 3, ""), ("", self.BLURB),
+                            ("", "")):
+            be = self.backend()
+            self.harvest(description=desc, summary=blurb)
+            self.assertEqual((self.run_city(be)["planned"], be.messages), (0, []))
+            self.assertEqual(self.store()["1 TEST ST"], rec)
+
+    def test_an_upgrade_that_keeps_no_fact_leaves_the_old_record(self):
+        self.run_city(self.backend(headline="Two-car garage"))
+        old = self.store()["1 TEST ST"]
+        self.harvest(description=self.PAGE, summary=self.BLURB)
+        r = self.run_city(self.backend(facts=False))
+        self.assertEqual((r["upgradeAsked"], r["keptOld"]), (1, 1))
+        self.assertEqual(self.store()["1 TEST ST"], dict(old, upgraded=True))
+        be = self.backend()
+        self.assertEqual((self.run_city(be)["planned"], be.messages), (0, []))
+
+    def test_a_page_record_is_locked_whatever_the_harvest_holds(self):
+        self.harvest(description=self.PAGE)
+        self.run_city(self.backend(headline="Two-car garage"))
+        rec = self.store()["1 TEST ST"]
+        for desc, blurb in (("", ""), ("", self.BLURB), (self.PAGE.replace("brick", "stone"), self.BLURB),
+                            ("Another publisher's longer copy: " + self.PAGE * 2, "")):
+            be = self.backend()
+            row = self.harvest(description=desc, summary=blurb)
+            r = self.run_city(be)
+            self.assertEqual((be.messages, r["planned"], r["versionWaiting"]), ([], 0, 0))
+            self.assertEqual(self.store()["1 TEST ST"], rec)
+            self.assertEqual(ls.card_summary_for(self.store(), row), "A home with a two-car garage.")
+            self.assertFalse(ls.read_due(self.store(), row))
+
+    def test_a_version_change_rechecks_only_while_the_text_is_the_same(self):
+        self.harvest(description=self.PAGE)
+        self.run_city(self.backend(headline="Two-car garage"))
+        doc = json.loads(ls.store_path(self.cache, "nyc").read_text())
+        doc["results"]["1 TEST ST"]["promptVersion"] = "listing-facts-v1"
+        ls.store_path(self.cache, "nyc").write_text(json.dumps(doc))
+        row = self.harvest(description=self.PAGE + " Changed since.")
+        with mock.patch.object(ls, "REASK_VERSIONS", frozenset({"listing-facts-v1"})):
+            self.assertFalse(ls.read_due(self.store(), row))
+            be = self.backend()
+            r = self.run_city(be)
+            self.assertEqual((be.messages, r["versionWaiting"]), ([], 0))
+            row = self.harvest(description=self.PAGE)         # the text it was made from: asked again, as before
+            self.assertTrue(ls.read_due(self.store(), row))
+            # a version re-ask that keeps no fact leaves the old record, and is not made again for this version
+            r = self.run_city(self.backend(facts=False))
+            self.assertEqual((r["versionAsked"], r["keptOld"]), (1, 1))
+            rec = self.store()["1 TEST ST"]
+            self.assertEqual((rec["versionTried"], rec["summary"]),
+                             (ls.PROMPT_VERSION, "A home with a two-car garage."))
+            self.assertFalse(ls.read_due(self.store(), row))
+
+    def test_a_no_fact_page_record_is_read_again_once_for_a_much_longer_page_text(self):
+        short = "A row home close to the park, sold by its long-time owner."
+        self.harvest(description=short)
+        self.run_city(self.backend(facts=False))
+        self.assertEqual(self.store()["1 TEST ST"]["facts"], [])
+        row = self.harvest(description=short + " Freshly painted.")     # not 1.5 times as long: kept
+        self.assertFalse(ls.read_due(self.store(), row))
+        row = self.harvest(description=short + " " + self.PAGE)
+        self.assertTrue(ls.read_due(self.store(), row))
+        self.run_city(self.backend(headline="Two-car garage"))
+        self.assertTrue(self.store()["1 TEST ST"]["upgraded"])
+        row = self.harvest(description=(short + " " + self.PAGE) * 3)
+        self.assertFalse(ls.read_due(self.store(), row))
+
+    def test_records_from_before_the_full_text_mark(self):
+        row = self.harvest(description=self.PAGE, summary=self.BLURB)
+        legacy = {"hash": ls.text_hash("an older text of this listing"), "promptVersion": ls.PROMPT_VERSION,
+                  "at": "2026-12-07T20:13:54+00:00", "date": "2026-12-05", "safetyNet": {"covered": [], "missed": []}}
+        with_facts = dict(legacy, facts=[{"text": "Two-car garage", "kind": "feature"}])
+        self.assertFalse(ls.read_due({"1 TEST ST": with_facts}, row))      # counted as made from page text: locked
+        self.assertTrue(ls.read_due({"1 TEST ST": dict(legacy, facts=[])}, row))   # no fact, length unknown: once
+        later = dict(with_facts, at="2026-12-09T10:00:00+00:00")         # after the mark, no fullText: a blurb's
+        self.assertTrue(ls.read_due({"1 TEST ST": later}, row))
+        self.assertFalse(ls.read_due({"1 TEST ST": dict(later, upgraded=True)}, row))
+
+    def test_a_timed_run_headlines_what_it_read(self):
+        rows = [{"key": f"{i} TEST ST", "url": f"https://example.test/{i}", "address": f"{i} Test St",
+                 "date": f"2026-12-0{i}", "type": "Single Family", "description": f"Home {i}: {self.PAGE}"}
+                for i in range(1, 4)]
+        (self.root / "nyc" / "listings.json").write_text(json.dumps({"rows": rows}))
+        be = self.backend(headline="", separate="Two-car garage")
+        r = self.run_city(be, batch=1, max_calls=4)
+        # batch, its headline, batch, its headline: the cap ends the run with no listing read but not headlined
+        self.assertEqual((len(be.messages), len(be.headline_messages), r["summarised"]), (2, 2, 2))
+        store = self.store()
+        self.assertEqual(sorted(store), ["2 TEST ST", "3 TEST ST"])
+        self.assertTrue(all(rec.get("headline") == "Two-car garage" for rec in store.values()))
+        self.assertEqual(r["headlinePlanned"], 2)
+
+
 class SafetyNet(unittest.TestCase):
     def test_uncovered_terms_are_found(self):
         _, _, spans = ls.check_facts([item("New roof 2023", "New roof installed in 2023", "update")], TEXT)
@@ -1532,6 +1701,16 @@ def facts_from_text(msg):
         rows.append({"id": r["id"], "facts": facts,
                      "summary": "A home with a two-car garage." if facts else "A home described in plain words."})
     return {"listings": rows}
+
+
+def facts_and_headline(msg):
+    """``facts_from_text`` with the combined call's headline for a listing with facts, so no headline is owed after
+    the batch (``CityRun.owed``): for the tests that count facts calls within a call cap."""
+    out = facts_from_text(msg)
+    for row in out["listings"]:
+        if row["facts"]:
+            row["headline"] = "Two-car garage"
+    return out
 
 
 def homes(n, extra=""):
@@ -1662,22 +1841,23 @@ class City(unittest.TestCase):
         self.assertEqual(mode, "normal")
         self.assertIn("weekly 53%", why)
 
-    def test_asked_once_and_again_only_when_the_text_changes(self):
+    def test_asked_once_and_not_again_when_the_text_changes(self):
         self.run_city(FakeBackend(facts_from_text))
         be = FakeBackend(facts_from_text)
         self.assertEqual(self.run_city(be)["planned"], 0)
         listings = json.loads((self.root / "nyc" / "listings.json").read_text())
         listings["rows"][0]["description"] += " New windows."
         (self.root / "nyc" / "listings.json").write_text(json.dumps(listings))
-        r = self.run_city(be)
-        self.assertEqual((r["planned"], r["summarised"]), (1, 1))
+        r = self.run_city(be)          # read from its page text with a fact kept: never read again (owner, 2026-12-15)
+        self.assertEqual((r["planned"], r["summarised"], r["keptChanged"], be.messages), (0, 0, 1, []))
 
-    def test_summary_for_follows_the_hash(self):
+    def test_summary_for_stays_when_the_text_changes(self):
         self.run_city(FakeBackend(facts_from_text))
         results = ls.load_store(self.cache, "nyc")
         home = {"key": "1 TEST ST", "description": "Home 1 with a two-car garage and a deck out back."}
         self.assertEqual(ls.summary_for(results, home), [{"text": "Two-car garage", "kind": "feature"}])
-        self.assertIsNone(ls.summary_for(results, dict(home, description="Changed text, a two-car garage.")))
+        self.assertEqual(ls.summary_for(results, dict(home, description="Changed text, a two-car garage.")),
+                         [{"text": "Two-car garage", "kind": "feature"}])
         self.assertIsNone(ls.summary_for(results, {"key": "5 TEST ST", "description": "Coming Soon"}))
 
     def test_usage_limit_stops_cleanly_and_keeps_finished_batches(self):
@@ -1758,7 +1938,8 @@ class City(unittest.TestCase):
         results = ls.load_store(self.cache, "nyc")
         home = {"key": "1 TEST ST", "description": "Home 1 with a two-car garage and a deck out back."}
         self.assertEqual(ls.card_summary_for(results, home), "Home with a two-car garage.")
-        self.assertIsNone(ls.card_summary_for(results, dict(home, description="Changed.")))
+        self.assertEqual(ls.card_summary_for(results, dict(home, description="Changed.")),
+                         "Home with a two-car garage.")
         doc = json.loads(ls.store_path(self.cache, "nyc").read_text())
         doc["results"]["1 TEST ST"]["promptVersion"] = "listing-facts-v1"
         ls.store_path(self.cache, "nyc").write_text(json.dumps(doc))
@@ -1775,7 +1956,7 @@ class City(unittest.TestCase):
         self.assertNotIn("askedVersion", ls.load_store(self.cache, "nyc")["1 TEST ST"])
 
     def test_backlog_newest_first_within_the_call_cap(self):
-        r = self.run_city(FakeBackend(facts_from_text), batch=1, max_calls=2)
+        r = self.run_city(FakeBackend(facts_and_headline), batch=1, max_calls=2)
         self.assertEqual((r["waiting"], r["summarised"], r["left"], r["stopped"]), (3, 2, 1, "run cap reached"))
         self.assertEqual(set(ls.load_store(self.cache, "nyc")), {"3 TEST ST", "2 TEST ST"})   # the newest two
         r = self.run_city(FakeBackend(facts_from_text), batch=1)
@@ -1786,7 +1967,7 @@ class City(unittest.TestCase):
         self.assertEqual((r["waiting"], r["summarised"], r["left"], r["stopped"]), (3, 0, 3, "time limit reached"))
 
     def test_command_run_cap_and_backlog_line(self):
-        be = FakeBackend(facts_from_text)
+        be = FakeBackend(facts_and_headline)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--batch", "1", "--run-calls", "2"],
@@ -1834,7 +2015,7 @@ class Order(unittest.TestCase):
         return [re.search(r"Home (\d) in ([a-z-]+)", m["listings"][0]["text"]).group(2, 1) for m in be.messages]
 
     def test_philadelphia_first_then_chicago_and_nyc_share_and_the_bay_area_waits(self):
-        be = FakeBackend(facts_from_text)
+        be = FakeBackend(facts_and_headline)
         out = self.run_main(be, "--run-calls", "6", "--max-calls", "6")
         self.assertEqual(self.asked(be), [("philadelphia", "3"), ("philadelphia", "2"), ("philadelphia", "1"),
                                           ("chicago", "3"), ("nyc", "3"), ("chicago", "2")])
@@ -1848,7 +2029,7 @@ class Order(unittest.TestCase):
         self.assertLess(out.index("nyc: backlog"), out.index("san-francisco: backlog"))
 
     def test_the_bay_area_gets_calls_once_the_main_cities_have_nothing_waiting(self):
-        be = FakeBackend(facts_from_text)
+        be = FakeBackend(facts_and_headline)
         out = self.run_main(be, "--run-calls", "11", "--max-calls", "11")
         cities = [c for c, _ in self.asked(be)]
         self.assertEqual(cities[:9].count("san-francisco") + cities[:9].count("alameda"), 0)
@@ -1856,13 +2037,13 @@ class Order(unittest.TestCase):
         self.assertIn("all places: backlog 15 waiting, 11 done, 4 left; 11 calls", out)
 
     def test_the_second_pass_takes_turns_with_the_backlog(self):
-        stiff = lambda m: {"listings": [dict(x, summary="A stunning home.") for x in facts_from_text(m)["listings"]]}
+        stiff = lambda m: {"listings": [dict(x, summary="A stunning home.") for x in facts_and_headline(m)["listings"]]}
         ls.summarise_city(self.root, "nyc", backend=FakeBackend(stiff), cache_dir=self.cache, now=NOW,
                           log=lambda m: None, keys={"3 NYC ST"}, rewrite_only=False, max_calls=2)
         rec = ls.load_store(self.cache, "nyc")["3 NYC ST"]
         rec.pop("rewriteVersion", None)          # as if the earlier run's budget ran out before the second pass
         ls.save_store(self.cache, "nyc", {"3 NYC ST": rec})
-        be = FakeBackend(facts_from_text)
+        be = FakeBackend(facts_and_headline)
         be.rewrites = lambda m: {"listings": [{"id": r["id"], "summary": "This home has a two-car garage."}
                                               for r in m["listings"]]}
         r = ls.summarise_city(self.root, "nyc", backend=be, cache_dir=self.cache, now=NOW, log=lambda m: None,
@@ -2047,7 +2228,8 @@ class VersionChange(unittest.TestCase):
         for rec in json.loads(raw)["results"].values():
             self.assertTrue(set(rec) <= {"hash", "facts", "summary", "summaryFrom", "rewriteVersion", "model",
                                          "promptVersion", "askedVersion", "checkedAt", "at", "date", "url", "source",
-                                         "safetyNet", "fullText", "fullHash", "headline", "headlineVersion"})
+                                         "safetyNet", "fullText", "fullHash", "fullChars", "headline",
+                                         "headlineVersion"})
             net = rec.get("safetyNet") or {}
             self.assertTrue(set(net.get("covered", [])) | set(net.get("missed", [])) <= names)
         self.assertEqual(json.loads(raw)["results"]["2 NYC ST"]["safetyNet"], {"covered": ["as_is"], "missed": []})
@@ -2295,6 +2477,18 @@ class RequiredPlaces(unittest.TestCase):
         self.run_city("philadelphia", be)
         self.assertEqual(be.messages, [])
         self.assertEqual(ls.load_store(self.cache, "philadelphia")[key], rec)
+
+    def test_a_problem_re_ask_that_keeps_no_fact_leaves_the_old_record(self):
+        key = self.missed_as_is()
+        old = ls.load_store(self.cache, "philadelphia")[key]
+        be = FakeBackend(lambda m: {"listings": [{"id": x["id"], "facts": [], "summary": ""} for x in m["listings"]]})
+        r = self.run_city("philadelphia", be)
+        rec = ls.load_store(self.cache, "philadelphia")[key]
+        self.assertEqual((r["problemReasked"], r["keptOld"], rec["facts"], rec["problemReask"]),
+                         (1, 1, old["facts"], True))
+        be = FakeBackend(facts_from_text)
+        self.run_city("philadelphia", be)
+        self.assertEqual(be.messages, [])                  # not asked again
 
     def test_a_problem_re_ask_waits_when_the_budget_is_spent(self):
         key = self.missed_as_is()

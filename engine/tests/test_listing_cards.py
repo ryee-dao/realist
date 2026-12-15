@@ -1126,7 +1126,8 @@ class FactTests(unittest.TestCase):
         self.assertEqual(lc.published_facts(self.CARD, self.ROW, self.ctx(facts, removals={"movoto"}))[0], [])
         self.assertEqual(lc.published_facts(self.CARD, self.ROW, self.ctx(facts, removals={"https://m.test/a"}))[0], [])
         changed = {**self.ROW, "description": self.ROW["description"] + " Price improved."}
-        self.assertEqual(lc.published_facts(self.CARD, changed, self.ctx(facts))[0], [])    # asked again first
+        # a stored record stays the listing's when its text changes (listing_summary: read once, owner 2026-12-15)
+        self.assertEqual(len(lc.published_facts(self.CARD, changed, self.ctx(facts))[0]), 1)
         self.assertEqual(lc.published_facts(self.CARD, self.ROW, {**self.ctx(facts), "summaries": {}})[0], [])
         bad = [{"text": "word " * 17, "kind": "feature"}, {"text": "x" * 111, "kind": "feature"},
                {"text": "Odd kind", "kind": "opinion"}, {"text": "", "kind": "issue"}, "Sold as-is"]
@@ -1167,7 +1168,7 @@ class FactTests(unittest.TestCase):
         cur = {"hash": key, "promptVersion": ls.PROMPT_VERSION}
         why = lambda rec=None, card=self.CARD, row=self.ROW, **extra: lc.summary_none(card, row, ctx(rec, **extra))
         self.assertEqual(why(), "pending")                                              # not read yet
-        self.assertEqual(why({**cur, "hash": "old"}), "pending")                       # its text changed
+        self.assertEqual(why({**cur, "hash": "old"}), "pending")       # from a blurb, page text now: its one upgrade
         self.assertEqual(why({**cur, "promptVersion": "listing-facts-v1", "facts": []}), "pending")   # asked again
         self.assertEqual(why({**cur, "facts": []}), "empty")                           # read, nothing kept
         facts = [{"text": "Sold as-is", "kind": "issue"}]
@@ -1180,6 +1181,30 @@ class FactTests(unittest.TestCase):
         self.assertEqual(why(removals={"movoto"}), "removed")
         self.assertIsNone(lc.summary_none(self.CARD, self.ROW, {**ctx(), "summaryStore": False}))   # no store read
         self.assertEqual(set(lc.SUMMARY_NONE), {"removed", "none", "short", "old", "empty", "checks", "pending"})
+
+    def test_summary_none_is_pending_only_when_the_summary_run_would_ask(self):
+        from engine import listing_summary as ls
+        ctx = lambda rec: {"today": "2026-11-26", "removals": set(), "summaryStore": True, "summaries": {"K": rec}}
+        why = lambda rec, row=self.ROW: lc.summary_none(self.CARD, row, ctx(rec))
+        before = "The page text this record was read from, before the listing changed it."
+        page = {"hash": ls.text_hash(before), "fullText": True, "fullHash": ls.text_hash(before),
+                "fullChars": len(before), "promptVersion": ls.PROMPT_VERSION, "at": "2026-12-10T00:00:00+00:00"}
+        facts = [{"text": "Sold as-is", "kind": "issue"}]
+        # read from page text, its text changed since: kept, never read again, so never "pending"
+        self.assertEqual(why({**page, "facts": facts, "rewriteVersion": ls.REWRITE_VERSION}), "checks")
+        self.assertEqual(why({**page, "facts": []}), "empty")
+        self.assertEqual(why({**page, "facts": [], "fullChars": 40}), "pending")   # no fact, a much longer text: once
+        self.assertEqual(why({**page, "facts": [], "promptVersion": "listing-facts-v1"}), "empty")   # no version re-ask
+        self.assertEqual(why({**page, "facts": facts, "promptVersion": "listing-facts-v1"}), "checks")
+        # a blurb's record with a blurb that changes: kept; with the page text come: its one upgrade
+        blurb = {**page, "fullText": False, "facts": facts, "rewriteVersion": ls.REWRITE_VERSION}
+        only_blurb = {**self.ROW, "description": "", "summary": "Listed 4 days ago at $450,000, sold as-is, cash only."}
+        self.assertEqual(why(blurb, only_blurb), "checks")
+        self.assertEqual(why(blurb), "pending")
+        self.assertEqual(why({**blurb, "upgraded": True}), "checks")
+        # the summary run agrees: it would ask exactly the "pending" ones
+        self.assertFalse(ls.read_due({"K": {**page, "facts": facts}}, self.ROW))
+        self.assertTrue(ls.read_due({"K": blurb}, self.ROW))
 
     def test_repeats_card_is_conservative(self):
         shown = lc.shown_values(self.CARD, self.ROW, 1925)
@@ -1349,7 +1374,8 @@ class HeadlineTests(unittest.TestCase):
         rec["headline"] = "Row house, sold as-is"
         self.assertEqual(lc.card_headline(card, rowk, ctx), "Row house, sold as-is")
         self.assertIsNone(lc.card_headline({**card, "date": "2026-10-01"}, rowk, ctx))   # past the window
-        self.assertIsNone(lc.card_headline(card, {**rowk, "description": self.TEXT + " New."}, ctx))   # text changed
+        self.assertEqual(lc.card_headline(card, {**rowk, "description": self.TEXT + " New."}, ctx),
+                         "Row house, sold as-is")                                   # text changed: still shown
 
     def test_a_composed_headline_may_be_longer(self):
         card = {"id": "K", "url": "https://m.test/a", "source": "Movoto", "date": "2026-11-20", "links": [],

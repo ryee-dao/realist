@@ -361,6 +361,22 @@ class CityRunTests(unittest.TestCase):
             homes = la.load_listings(root, "philadelphia")
             self.assertEqual([h["url"] for h in homes], ["https://a.test/2"])
 
+    def test_merged_rows_stay_one_home_per_key(self):
+        # live_listings.home_key drops a bare trailing unit letter ("733 Melon Place F") that normalize_address keeps,
+        # so the merged file can hold one home under two keys; the card builder makes a card per key, so the summary
+        # pass reads one home per key too (never a card left "pending" for a row it joined into another)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = self.rows()[0]
+            rows = [dict(base, key="733 MELON PL 19123", url="https://a.test/f1",
+                         address="733 Melon Place F, Philadelphia, PA 19123"),
+                    dict(base, key="733 MELON PL #F 19123", url="https://b.test/f2",
+                         address="733 Melon Pl Unit F, Philadelphia, PA 19123")]
+            self.assertEqual(la.normalize_address(rows[0]["address"]), la.normalize_address(rows[1]["address"]))
+            write_city(root, "philadelphia", rows, merged=True)
+            homes = la.load_listings(root, "philadelphia")
+            self.assertEqual([h["key"] for h in homes], ["733 MELON PL 19123", "733 MELON PL #F 19123"])
+
 
 class FakePart:
     def __init__(self, size):

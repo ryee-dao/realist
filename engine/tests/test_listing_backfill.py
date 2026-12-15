@@ -641,11 +641,12 @@ class FullTextSummaryTests(unittest.TestCase):
         self.assertIs(listing_summary._current({"k": self.record}, row), self.record)
         self.assertEqual(listing_summary.pending([row], {"k": self.record}), [])
 
-    def test_a_different_own_page_text_is_summarised_again(self):
+    def test_a_different_own_page_text_keeps_the_full_text_record(self):
+        # read from its page text with a fact kept: never read again, whatever the text does (owner, 2026-12-15)
         other = TEXT.replace("made-up", "different made-up")
         row = home("k", "2026-12-07", entry("everyhome", "e", description=other), description=other)
-        self.assertIsNone(listing_summary._current({"k": self.record}, row))
-        self.assertEqual([h["key"] for h, _ in listing_summary.pending([row], {"k": self.record})], ["k"])
+        self.assertIs(listing_summary._current({"k": self.record}, row), self.record)
+        self.assertEqual(listing_summary.pending([row], {"k": self.record}), [])
 
     def test_a_blurb_record_is_not_full_text_and_yields_to_full_text(self):
         row = home("k", "2026-12-07", entry("trulia", "t"), summary=self.blurb)
