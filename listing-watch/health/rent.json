@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-16T07:09:44+00:00",
+ "generatedAt": "2026-12-16T22:14:04+00:00",
  "minCleanDays": 4,
  "sources": [
   {
@@ -8,9 +8,9 @@
    "mode": "rent",
    "cleanDays7": 5,
    "cleanDays30": 6,
-   "lastClean": "2026-12-16T06:47:48+00:00",
+   "lastClean": "2026-12-16T21:55:47+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-16T06:47:48+00:00",
+   "lastRead": "2026-12-16T21:55:47+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -21,9 +21,9 @@
    "mode": "rent",
    "cleanDays7": 7,
    "cleanDays30": 9,
-   "lastClean": "2026-12-16T06:51:39+00:00",
+   "lastClean": "2026-12-16T21:58:35+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-16T06:51:39+00:00",
+   "lastRead": "2026-12-16T21:58:35+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -64,9 +64,9 @@
    "mode": "rent",
    "cleanDays7": 5,
    "cleanDays30": 9,
-   "lastClean": "2026-12-16T06:48:21+00:00",
+   "lastClean": "2026-12-16T21:56:25+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-16T06:48:21+00:00",
+   "lastRead": "2026-12-16T21:56:25+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
