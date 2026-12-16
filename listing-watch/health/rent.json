@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-15T12:06:54+00:00",
+ "generatedAt": "2026-12-16T07:09:44+00:00",
  "minCleanDays": 4,
  "sources": [
   {
@@ -7,10 +7,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 5,
-   "cleanDays30": 5,
-   "lastClean": "2026-12-15T10:59:00+00:00",
+   "cleanDays30": 6,
+   "lastClean": "2026-12-16T06:47:48+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-15T10:59:00+00:00",
+   "lastRead": "2026-12-16T06:47:48+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -19,11 +19,11 @@
    "source": "6ZN6",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 6,
-   "cleanDays30": 8,
-   "lastClean": "2026-12-15T11:50:06+00:00",
+   "cleanDays7": 7,
+   "cleanDays30": 9,
+   "lastClean": "2026-12-16T06:51:39+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-15T11:50:06+00:00",
+   "lastRead": "2026-12-16T06:51:39+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -32,14 +32,16 @@
    "source": "CIX4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 4,
+   "cleanDays7": 3,
    "cleanDays30": 6,
    "lastClean": "2026-12-14T04:38:20+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
-   "lastRead": "2026-12-15T11:48:18+00:00",
+   "lastRead": "2026-12-16T06:50:00+00:00",
    "lastOutcome": "refused",
-   "coolUntil": "2026-12-15T23:48:18.855385+00:00",
-   "warnings": []
+   "coolUntil": "2026-12-17T06:50:00.627640+00:00",
+   "warnings": [
+    "read cleanly on 3 of the last 7 days"
+   ]
   },
   {
    "source": "GI7S",
@@ -61,10 +63,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 5,
-   "cleanDays30": 8,
-   "lastClean": "2026-12-15T11:45:24+00:00",
+   "cleanDays30": 9,
+   "lastClean": "2026-12-16T06:48:21+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-15T11:45:24+00:00",
+   "lastRead": "2026-12-16T06:48:21+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
