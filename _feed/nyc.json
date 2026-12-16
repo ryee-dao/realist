@@ -1,497 +1,497 @@
 {
  "city": "nyc",
  "kind": "read",
- "readAt": "2026-12-09T23:44:44+00:00",
- "runId": "20261209T234351Z",
+ "readAt": "2026-12-16T04:25:14+00:00",
+ "runId": "20261216T042444Z",
  "samples": [
   {
-   "readAt": "2026-12-09T23:44:44+00:00",
+   "readAt": "2026-12-16T04:25:14+00:00",
    "records": [
     {
-     "address": "23-15 44th Drive, 5411",
-     "date": "2026-11-24",
-     "kind": "Condo",
-     "price": 2300000,
+     "address": "147 Sprague Avenue",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 833500,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "336 East 30 Street",
-     "date": "2026-11-24",
-     "kind": "Deed \u00b7 AP",
-     "price": 3400000,
-     "reason": "not a house or residential condo unit",
+     "address": "663A Correll Avenue",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 533200,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "113 Hillcrest Avenue",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 803000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "53-21 Northern Boulevard",
+     "date": "2026-11-30",
+     "kind": "Commercial Garages",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "1270 64th Street, 3B",
-     "date": "2026-11-23",
-     "kind": "Condo",
-     "price": 784852,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "350 East 18th Street, 6C",
-     "date": "2026-11-23",
-     "kind": "Condo",
-     "price": 1450000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "190 Whitman Drive",
-     "date": "2026-11-23",
-     "kind": "Single family",
-     "price": 1250000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "244 45 Street",
-     "date": "2026-11-23",
-     "kind": "Multi-family",
-     "price": 1060000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "150-38 Grand Central Pkwy",
-     "date": "2026-11-23",
-     "kind": "Single family",
-     "price": 862000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "7709 19 Avenue",
-     "date": "2026-11-23",
-     "kind": "Single family",
-     "price": 1170000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "58-12 229 Street",
-     "date": "2026-11-23",
-     "kind": "Single family",
-     "price": 920000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "41-40 Union Street, 6-S",
-     "date": "2026-11-23",
-     "kind": "Condo",
-     "price": 638000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "57-45 74th Street, G-2",
-     "date": "2026-11-23",
-     "kind": "Condo",
-     "price": 365000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "315 Newman Avenue",
-     "date": "2026-11-23",
-     "kind": "Deed \u00b7 OT",
-     "price": 180000,
-     "reason": "not a house or residential condo unit",
+     "address": "86-22 77th Street",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "156-16 76 Street",
-     "date": "2026-11-20",
-     "kind": "Multi-family",
-     "price": 1190000,
+     "address": "199-20 115 Avenue",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 585000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "355 53rd Street, 4A",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 580402,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2176 East 13 Street",
-     "date": "2026-11-20",
-     "kind": "Deed \u00b7 AP",
-     "price": 1120000,
-     "reason": "not a house or residential condo unit",
+     "address": "134-35 101st Avenue",
+     "date": "2026-11-30",
+     "kind": "Commercial Garages",
+     "price": 5000000,
+     "reason": "not a residential home type",
      "verdict": "reject"
     },
     {
-     "address": "108 Jackie Robinson Pkwy",
-     "date": "2026-11-20",
-     "kind": "Single family",
-     "price": 660000,
+     "address": "64-34 102nd Street, 9Z",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 550000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "2132 Matthews Avenue",
-     "date": "2026-11-20",
-     "kind": "Deed \u00b7 F1",
-     "price": 1400000,
-     "reason": "not a house or residential condo unit",
+     "address": "24-01 Queens Plaza North, 704",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 967338,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "24-20 83 Street",
+     "date": "2026-11-30",
+     "kind": "Two Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "254-07 60th Avenue",
-     "date": "2026-11-20",
-     "kind": "Multi-family",
-     "price": 1400000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "81-02 149 Avenue",
-     "date": "2026-11-20",
-     "kind": "Multi-family",
-     "price": 1200000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1065 Vermont Street, 5 7J",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 350000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "120 North 7th, 4B",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 2300000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "156-19 87 Street",
-     "date": "2026-11-20",
-     "kind": "Single family",
-     "price": 915000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "347 West 57 Street, 27D",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 1415000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "921 60th Street, 4A",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 439974,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "122-06B Powells Cove Blvd #132",
-     "date": "2026-11-20",
-     "kind": "Deed \u00b7 SC",
-     "price": 810000,
-     "reason": "deed covers several lots",
+     "address": "64-05 74 Avenue",
+     "date": "2026-11-30",
+     "kind": "Three Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "515 East 72 Street, 17D",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 890000,
+     "address": "105-55 62nd Drive, 1G",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 202800,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "1381 East Gun Hill Road",
-     "date": "2026-11-20",
-     "kind": "Deed \u00b7 CR",
-     "price": 1000000,
-     "reason": "not a house or residential condo unit",
+     "address": "97-19 72 Road",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "25 Vandam Street",
-     "date": "2026-11-20",
-     "kind": "Multi-family",
-     "price": 7950000,
+     "address": "141-13 68th Drive",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "134-54 Maple Avenue, 2C",
+     "date": "2026-11-30",
+     "kind": "Coops - Elevator Apartments",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "53-13 196 Street",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "44-05 Macnish Street, 1B",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 305500,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "56 Leonard Street, 33BW",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 7500000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "60-64 Catalpa Avenue, 1A",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 1114983,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "518 78 Street",
-     "date": "2026-11-20",
+     "address": "103-09 32nd Avenue",
+     "date": "2026-11-30",
      "kind": "Single family",
-     "price": 1420000,
+     "price": 765000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "121 East 2 Street",
-     "date": "2026-11-20",
+     "address": "378 Beverly Road",
+     "date": "2026-11-30",
      "kind": "Single family",
-     "price": 1390000,
+     "price": 2100000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "50-50 69 Street",
-     "date": "2026-11-20",
+     "address": "99-35 59th Avenue, 3A",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 245000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "9-49 118 Street",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "81-45 252 Street",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "205-50 Brian Crescent, 1076",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 625000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "32-33 202nd Street",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 951000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "357 Leonard Street, 1",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 2137500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "3311 Shore Parkway, 1D",
+     "date": "2026-11-30",
+     "kind": "Coops - Elevator Apartments",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2626 Homecrest Avenue, 3J",
+     "date": "2026-11-30",
+     "kind": "Coops - Elevator Apartments",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2675 Ocean Avenue, 5P",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 226000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2217 E 29th St",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "550 Vanderbilt Avenue, 628",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 4195000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "300 5th Street, 1",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 2450000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "396 6th Ave",
+     "date": "2026-11-30",
+     "kind": "Rentals - 4-10 Unit",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "718 President Street",
+     "date": "2026-11-30",
+     "kind": "Two Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2545 Hubbard Street",
+     "date": "2026-11-30",
      "kind": "Multi-family",
-     "price": 1475000,
+     "price": 999000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "127-19 9 Avenue",
-     "date": "2026-11-20",
+     "address": "2739 East 63 Street",
+     "date": "2026-11-30",
      "kind": "Single family",
      "price": 843000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "265 State Street, 1414",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 1749500,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "199 Bowery, 6B",
-     "date": "2026-11-20",
-     "kind": "Condo",
-     "price": 880000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "16-49 200 Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 1185000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "25-22 45th Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 985000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "206 Front Street #PK9",
-     "date": "2026-11-19",
-     "kind": "Deed \u00b7 PS",
-     "price": 115000,
-     "reason": "not a house or residential condo unit",
-     "verdict": "reject"
-    },
-    {
-     "address": "241-15 Weller Avenue",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 76730,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "132-40 Sanford Avenue",
-     "date": "2026-11-19",
-     "kind": "Condo",
-     "price": 605000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "141-23 Hoover Avenue",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 950000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "111 Fulton Street, 604",
-     "date": "2026-11-19",
-     "kind": "Condo",
-     "price": 580000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "321 West 77 Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 4750000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "41-18 27th Street #7",
-     "date": "2026-11-19",
-     "kind": "Deed \u00b7 SR",
-     "price": 695000,
-     "reason": "deed covers several lots",
-     "verdict": "reject"
-    },
-    {
-     "address": "1224 East 23 Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 2270000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "39 Bay 22 Street",
-     "date": "2026-11-19",
+     "address": "1017 East 15 Street",
+     "date": "2026-11-30",
      "kind": "Multi-family",
-     "price": 2100000,
+     "price": 900000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "1854 East 4 Street",
-     "date": "2026-11-19",
+     "address": "2260 Burnett Street, 4F",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 346000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1934 East 37th Street",
+     "date": "2026-11-30",
      "kind": "Single family",
-     "price": 8500000,
+     "price": 650000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "2245 2 Avenue",
-     "date": "2026-11-19",
-     "kind": "Deed \u00b7 CR",
-     "price": 8400000,
-     "reason": "deed covers several lots",
+     "address": "36 Dover Street",
+     "date": "2026-11-30",
+     "kind": "Two Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "128 Fort Greene Place, 1",
-     "date": "2026-11-19",
-     "kind": "Condo",
-     "price": 3316416,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1551 East 23 Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 340000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1465 Fulton Street",
-     "date": "2026-11-19",
+     "address": "2064 Coyle Street",
+     "date": "2026-11-30",
      "kind": "Multi-family",
-     "price": 1086000,
+     "price": 925000,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "1891 Park Avenue",
-     "date": "2026-11-19",
-     "kind": "Deed \u00b7 CR",
-     "price": 4500000,
-     "reason": "not a house or residential condo unit",
+     "address": "1937 East 26 Street",
+     "date": "2026-11-30",
+     "kind": "Multi-family",
+     "price": 990000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "58 Kent Street",
+     "date": "2026-11-30",
+     "kind": "Office Buildings",
+     "price": 23765000,
+     "reason": "not a residential home type",
      "verdict": "reject"
     },
     {
-     "address": "76-16 269 Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 885000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "228-18 139 Avenue",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 1090800,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "200 Rector Place",
-     "date": "2026-11-19",
-     "kind": "Condo",
-     "price": 999000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "82-42 233 Street",
-     "date": "2026-11-19",
-     "kind": "Single family",
-     "price": 1150000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "11 Kane Place",
-     "date": "2026-11-19",
-     "kind": "Deed \u00b7 D3",
-     "price": 1339000,
-     "reason": "not a house or residential condo unit",
+     "address": "16 Dupont Street",
+     "date": "2026-11-30",
+     "kind": "Rentals - Elevator Apartments",
+     "price": 350000000,
+     "reason": "price above $100M",
      "verdict": "reject"
     },
     {
-     "address": "131-02A 40th Road #P100",
-     "date": "2026-11-19",
-     "kind": "Deed \u00b7 CC",
-     "price": 86551,
-     "reason": "not a house or residential condo unit",
+     "address": "2821 Albemarle Road",
+     "date": "2026-11-30",
+     "kind": "Two Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "21-83 46 Street",
-     "date": "2026-11-19",
+     "address": "497 East 17th Street",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "605 Sheffield Ave",
+     "date": "2026-11-30",
+     "kind": "Multi-family",
+     "price": 1115000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1149 St Marks Avenue",
+     "date": "2026-11-30",
      "kind": "Multi-family",
      "price": 1300000,
      "reason": null,
      "verdict": "keep"
+    },
+    {
+     "address": "1429 Union Street",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 2200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2928 West 5 Street, 2T",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 252500,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "975 Madison Street",
+     "date": "2026-11-30",
+     "kind": "Two Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2331 Strauss Street",
+     "date": "2026-11-30",
+     "kind": "Commercial Garages",
+     "price": 1280000,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "105 Oceana Drive East, 2G",
+     "date": "2026-11-30",
+     "kind": "Condo",
+     "price": 995000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "217 Dahill Road",
+     "date": "2026-11-30",
+     "kind": "One Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "173 Bergen Street",
+     "date": "2026-11-30",
+     "kind": "Two Family Dwellings",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2346 84 Street",
+     "date": "2026-11-30",
+     "kind": "Rentals - Walkup Apartments",
+     "price": 800000,
+     "reason": "not a residential home type",
+     "verdict": "reject"
+    },
+    {
+     "address": "437 Lewis Avenue",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 1850000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "20 89th Street, 5E",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 490000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "96C Edgewater Park, 96C",
+     "date": "2026-11-30",
+     "kind": "Single family",
+     "price": 265000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "5444 Arlington Ave, G24",
+     "date": "2026-11-30",
+     "kind": "Co-op",
+     "price": 195000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1575 Unionport Road, 4A",
+     "date": "2026-11-30",
+     "kind": "Condos - Elevator Apartments",
+     "price": 1,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
     }
    ],
-   "source": "Recent deeds (ACRIS)"
+   "source": "Rolling sales (latest 12 months)"
   }
  ],
  "sources": [
-  "Recent deeds (ACRIS)"
+  "Rolling sales (latest 12 months)"
  ]
 }

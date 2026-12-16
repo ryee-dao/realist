@@ -10,7 +10,7 @@
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2026-12-15",
+    "date": "2026-12-16",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -30,8 +30,8 @@
     }
    }
   },
-  "listings_month": "2026-10",
-  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "listings_month": "2026-11",
+  "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "roll_latest": 2026,
   "rolls": {
    "2020": {
@@ -199,8 +199,8 @@
     }
    }
   },
-  "listings_month": "2026-10",
-  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "listings_month": "2026-11",
+  "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "safmr_checked": "2026-11-24",
   "safmr_year": "2027",
   "sales_updated_at": 1797345020
@@ -247,15 +247,15 @@
     }
    }
   },
-  "listings_month": "2026-10",
-  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "listings_month": "2026-11",
+  "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "records_pulled": "2026-12-10",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027",
   "sales_updated_at": 1797337322
  },
  "nyc": {
-  "acris_reach": "2026-10-31",
+  "acris_reach": "2026-11-30",
   "acris_updated_at": 1796827859,
   "annual_max_date": "2025-12-31",
   "annual_updated_at": 1781030005,
@@ -268,7 +268,7 @@
   "census_rents_year": 2024,
   "crime_change_through": "2026-06",
   "crime_through": "2026-09",
-  "finance_max_date": "2026-10-31",
+  "finance_max_date": "2026-11-30",
   "last_pull": {
    "Annualized sales (complete years)": {
     "date": "2026-11-24",
@@ -281,29 +281,25 @@
     }
    },
    "Recent deeds (ACRIS)": {
-    "date": "2026-12-09",
-    "fetched": 1119,
-    "kept": 909,
-    "rejected": {
-     "deed covers several lots": 55,
-     "not a house or residential condo unit": 153,
-     "part of a lot, or air or development rights": 2
-    }
+    "date": "2026-12-16",
+    "fetched": 0,
+    "kept": 0,
+    "rejected": {}
    },
    "Rolling sales (latest 12 months)": {
-    "date": "2026-11-25",
-    "fetched": 68523,
-    "kept": 38137,
+    "date": "2026-12-16",
+    "fetched": 75583,
+    "kept": 41856,
     "rejected": {
-     "nominal price (under $10,000)": 24614,
-     "not a residential home type": 5716,
-     "price above $100M": 56
+     "nominal price (under $10,000)": 27419,
+     "not a residential home type": 6245,
+     "price above $100M": 63
     }
    }
   },
-  "listings_month": "2026-10",
-  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
-  "rolling_updated_at": 1795635328,
+  "listings_month": "2026-11",
+  "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
+  "rolling_updated_at": 1797357296,
   "safmr_checked": "2026-11-24",
   "safmr_year": "2027"
  },
@@ -328,14 +324,14 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-15",
-    "fetched": 15960,
-    "kept": 8279,
+    "date": "2026-12-16",
+    "fetched": 15955,
+    "kept": 8278,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 13,
      "deed covers several properties": 793,
-     "no matching property record": 3012,
-     "nominal price (under $10,000)": 3299,
+     "no matching property record": 3009,
+     "nominal price (under $10,000)": 3298,
      "not a residential home type": 564
     }
    },
@@ -350,9 +346,9 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-15",
-    "fetched": 7031,
-    "kept": 6152,
+    "date": "2026-12-16",
+    "fetched": 7030,
+    "kept": 6151,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
@@ -362,8 +358,8 @@
     }
    }
   },
-  "listings_month": "2026-10",
-  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "listings_month": "2026-11",
+  "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027"
  },
@@ -391,8 +387,8 @@
     }
    }
   },
-  "listings_month": "2026-10",
-  "listings_version": "\"23aaa42cc31a4e5ad3db7717ba303631-2\"|\"e795960810e15d5790b1e7ccafca2a84\"|\"2cf572912c92a51f745e4f66554179ec\"|\"7673a88798f6894e355d447fc8e63c41-2\"",
+  "listings_month": "2026-11",
+  "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "newer_roll": {
    "basedOn": 2025,
    "error": "the listing page links no roll spreadsheet",
