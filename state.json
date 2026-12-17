@@ -10,7 +10,7 @@
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -221,26 +221,26 @@
   },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
-    "date": "2026-12-16",
-    "fetched": 3875,
-    "kept": 2207,
+    "date": "2026-12-17",
+    "fetched": 3878,
+    "kept": 2210,
     "rejected": {
-     "deed covers several properties": 400,
-     "foreclosure or court-ordered sale (deed type)": 73,
-     "no document number": 4,
-     "nominal price (under $10,000)": 1046,
-     "not a residential home type": 134,
-     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 11
+     "deed covers several properties": 393,
+     "foreclosure or court-ordered sale (deed type)": 72,
+     "no document number": 5,
+     "nominal price (under $10,000)": 1050,
+     "not a residential home type": 135,
+     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13
     }
    },
    "Recorded transfers missing from the yearly files (assessor's table)": {
-    "date": "2026-12-16",
-    "fetched": 302,
-    "kept": 121,
+    "date": "2026-12-17",
+    "fetched": 307,
+    "kept": 124,
     "rejected": {
      "deed covers several properties": 11,
-     "foreclosure or court-ordered sale (deed type)": 20,
-     "no current parcel record to place the sale": 4,
+     "foreclosure or court-ordered sale (deed type)": 23,
+     "no current parcel record to place the sale": 3,
      "nominal price (under $10,000)": 142,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 1,
      "same sale filed again under another document": 3
@@ -249,10 +249,10 @@
   },
   "listings_month": "2026-11",
   "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
-  "records_pulled": "2026-12-10",
+  "records_pulled": "2026-12-17",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027",
-  "sales_updated_at": 1797423970
+  "sales_updated_at": 1797510424
  },
  "nyc": {
   "acris_reach": "2026-11-30",
@@ -311,8 +311,8 @@
   "census_rents_checked": "2026-11-24",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
-  "characteristics_pulled": "2026-12-10",
-  "condo_pulled": "2026-12-10",
+  "characteristics_pulled": "2026-12-17",
+  "condo_pulled": "2026-12-17",
   "condo_tax_year": "2027",
   "crime_change_through": "2026-11",
   "crime_through": "2026-11",
@@ -324,15 +324,15 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-16",
-    "fetched": 15955,
-    "kept": 8279,
+    "date": "2026-12-17",
+    "fetched": 15848,
+    "kept": 8224,
     "rejected": {
-     "condo (the city's records do not identify condo sales consistently)": 13,
+     "condo (the city's records do not identify condo sales consistently)": 12,
      "deed covers several properties": 793,
-     "no matching property record": 3009,
-     "nominal price (under $10,000)": 3298,
-     "not a residential home type": 563
+     "no matching property record": 2987,
+     "nominal price (under $10,000)": 3272,
+     "not a residential home type": 560
     }
    },
    "Latest sale per property record": {
@@ -346,14 +346,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-16",
-    "fetched": 7031,
-    "kept": 6152,
+    "date": "2026-12-17",
+    "fetched": 6969,
+    "kept": 6107,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
      "deed covers several properties": 13,
-     "older than the newest deeds (the deeds file is the record for those months)": 849,
+     "older than the newest deeds (the deeds file is the record for those months)": 832,
      "sheriff's deed (forced sale)": 12
     }
    }
