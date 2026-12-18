@@ -10,7 +10,7 @@
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2026-12-17",
+    "date": "2026-12-18",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -185,15 +185,15 @@
   "crime_through": "2026-11",
   "last_pull": {
    "Assessor parcel sales + parcel lookups": {
-    "date": "2026-12-15",
-    "fetched": 24404,
-    "kept": 14982,
+    "date": "2026-12-18",
+    "fetched": 24073,
+    "kept": 14767,
     "rejected": {
-     "deed covers several properties": 7685,
-     "duplicate of a sale within a year": 96,
+     "deed covers several properties": 7600,
+     "duplicate of a sale within a year": 93,
      "nominal price (under $10,000)": 40,
-     "non-market deed type (quit claim etc.)": 287,
-     "not a residential home type": 1161,
+     "non-market deed type (quit claim etc.)": 284,
+     "not a residential home type": 1136,
      "parking space or garage unit, not a home": 150,
      "price above $100M": 3
     }
@@ -203,7 +203,7 @@
   "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "safmr_checked": "2026-11-24",
   "safmr_year": "2027",
-  "sales_updated_at": 1797345020
+  "sales_updated_at": 1797533522
  },
  "norfolk": {
   "attention_month": "2026-11",
@@ -324,15 +324,15 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-17",
-    "fetched": 15848,
-    "kept": 8224,
+    "date": "2026-12-18",
+    "fetched": 15756,
+    "kept": 8173,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 12,
-     "deed covers several properties": 793,
-     "no matching property record": 2987,
-     "nominal price (under $10,000)": 3272,
-     "not a residential home type": 560
+     "deed covers several properties": 788,
+     "no matching property record": 2974,
+     "nominal price (under $10,000)": 3253,
+     "not a residential home type": 556
     }
    },
    "Latest sale per property record": {
@@ -346,14 +346,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-17",
-    "fetched": 6969,
-    "kept": 6107,
+    "date": "2026-12-18",
+    "fetched": 6910,
+    "kept": 6062,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
      "deed covers several properties": 13,
-     "older than the newest deeds (the deeds file is the record for those months)": 832,
+     "older than the newest deeds (the deeds file is the record for those months)": 818,
      "sheriff's deed (forced sale)": 12
     }
    }
