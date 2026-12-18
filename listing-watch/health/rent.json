@@ -1,17 +1,17 @@
 {
- "generatedAt": "2026-12-17T19:42:56+00:00",
+ "generatedAt": "2026-12-18T18:40:46+00:00",
  "minCleanDays": 4,
  "sources": [
   {
    "source": "3JT4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 5,
+   "cleanDays7": 4,
    "cleanDays30": 6,
    "lastClean": "2026-12-16T21:55:47+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-17T18:38:46+00:00",
-   "lastOutcome": "partial",
+   "lastRead": "2026-12-18T18:23:45+00:00",
+   "lastOutcome": "failed",
    "coolUntil": null,
    "warnings": []
   },
@@ -20,10 +20,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 10,
-   "lastClean": "2026-12-17T19:27:15+00:00",
+   "cleanDays30": 11,
+   "lastClean": "2026-12-18T18:25:28+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-17T19:27:15+00:00",
+   "lastRead": "2026-12-18T18:25:28+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -32,7 +32,7 @@
    "source": "CIX4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 3,
+   "cleanDays7": 2,
    "cleanDays30": 6,
    "lastClean": "2026-12-14T04:38:20+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
@@ -40,7 +40,7 @@
    "lastOutcome": "refused",
    "coolUntil": "2026-12-20T19:25:59.703172+00:00",
    "warnings": [
-    "read cleanly on 3 of the last 7 days"
+    "read cleanly on 2 of the last 7 days"
    ]
   },
   {
@@ -63,10 +63,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 6,
-   "cleanDays30": 10,
-   "lastClean": "2026-12-17T19:24:02+00:00",
+   "cleanDays30": 11,
+   "lastClean": "2026-12-18T18:23:48+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-17T19:24:02+00:00",
+   "lastRead": "2026-12-18T18:23:48+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
