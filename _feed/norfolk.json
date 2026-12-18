@@ -1,11 +1,11 @@
 {
  "city": "norfolk",
  "kind": "read",
- "readAt": "2026-12-17T13:07:10+00:00",
- "runId": "20261217T125027Z",
+ "readAt": "2026-12-18T15:54:49+00:00",
+ "runId": "20261218T155008Z",
  "samples": [
   {
-   "readAt": "2026-12-17T13:07:10+00:00",
+   "readAt": "2026-12-18T15:54:49+00:00",
    "records": [
     {
      "address": "410 Pinewell Dr",
@@ -491,7 +491,7 @@
    "source": "Property assessment and sales files (current and yearly copies)"
   },
   {
-   "readAt": "2026-12-17T13:07:10+00:00",
+   "readAt": "2026-12-18T15:54:49+00:00",
    "records": [
     {
      "address": "5809 Andrea Dr",
@@ -502,20 +502,20 @@
      "verdict": "keep"
     },
     {
-     "address": "1558 Shelton Av",
-     "date": "2026-12-03",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
      "address": "9422 Beach View St",
      "date": "2026-12-03",
      "kind": "Single family",
      "price": 349800,
      "reason": null,
      "verdict": "keep"
+    },
+    {
+     "address": "1558 Shelton Av",
+     "date": "2026-12-03",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
     },
     {
      "address": "1093 Norview Av",
@@ -662,22 +662,6 @@
      "verdict": "reject"
     },
     {
-     "address": "804 Forbes St",
-     "date": "2026-10-09",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1363 Tallwood St",
-     "date": "2026-10-09",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
      "address": "3745 Wedgefield Av",
      "date": "2026-10-09",
      "kind": "Single family",
@@ -687,6 +671,22 @@
     },
     {
      "address": "2100 Dean Dr",
+     "date": "2026-10-09",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "804 Forbes St",
+     "date": "2026-10-09",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "1363 Tallwood St",
      "date": "2026-10-09",
      "kind": "Single Family - Detached",
      "price": 0,
@@ -742,14 +742,6 @@
      "verdict": "reject"
     },
     {
-     "address": "7909 North Shore Rd",
-     "date": "2026-10-05",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
      "address": "2718 Mckann Av",
      "date": "2026-10-05",
      "kind": "Single family",
@@ -766,6 +758,14 @@
      "verdict": "reject"
     },
     {
+     "address": "7909 North Shore Rd",
+     "date": "2026-10-05",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
      "address": "861 Mayfield Av",
      "date": "2026-10-02",
      "kind": "Single Family - Detached",
@@ -774,7 +774,7 @@
      "verdict": "reject"
     },
     {
-     "address": "909 Fauquier St",
+     "address": "800 Mayfield Av",
      "date": "2026-10-02",
      "kind": "Single Family - Detached",
      "price": 0,
@@ -798,11 +798,19 @@
      "verdict": "reject"
     },
     {
-     "address": "800 Mayfield Av",
+     "address": "909 Fauquier St",
      "date": "2026-10-02",
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "2804 Westminster Av",
+     "date": "2026-10-01",
+     "kind": "Single Family - Detached",
+     "price": 150000,
+     "reason": "foreclosure or court-ordered sale (deed type)",
      "verdict": "reject"
     },
     {
@@ -814,28 +822,12 @@
      "verdict": "keep"
     },
     {
-     "address": "2804 Westminster Av",
-     "date": "2026-10-01",
-     "kind": "Single Family - Detached",
-     "price": 150000,
-     "reason": "foreclosure or court-ordered sale (deed type)",
-     "verdict": "reject"
-    },
-    {
      "address": "215 Brooke Av #802",
      "date": "2026-09-30",
      "kind": "Condo",
      "price": 785000,
      "reason": null,
      "verdict": "keep"
-    },
-    {
-     "address": "9565 24th Bay St",
-     "date": "2026-09-29",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
     },
     {
      "address": "3502 Norway Pl",
@@ -847,6 +839,14 @@
     },
     {
      "address": "5315 Argall Av",
+     "date": "2026-09-29",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "9565 24th Bay St",
      "date": "2026-09-29",
      "kind": "Single Family - Detached",
      "price": 0,
@@ -966,11 +966,11 @@
      "verdict": "reject"
     },
     {
-     "address": "",
+     "address": "942 Anna St",
      "date": "2026-09-16",
-     "kind": "",
-     "price": 659900,
-     "reason": "no current parcel record to place the sale",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     }
    ],
