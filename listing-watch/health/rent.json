@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-20T18:15:43+00:00",
+ "generatedAt": "2026-12-21T23:14:55+00:00",
  "minCleanDays": 4,
  "sources": [
   {
@@ -10,8 +10,8 @@
    "cleanDays30": 7,
    "lastClean": "2026-12-19T17:54:02+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-20T17:56:47+00:00",
-   "lastOutcome": "failed",
+   "lastRead": "2026-12-21T21:53:10+00:00",
+   "lastOutcome": "partial",
    "coolUntil": null,
    "warnings": [
     "read cleanly on 3 of the last 7 days"
@@ -22,10 +22,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 13,
-   "lastClean": "2026-12-20T17:58:52+00:00",
+   "cleanDays30": 14,
+   "lastClean": "2026-12-21T22:58:28+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-20T17:58:52+00:00",
+   "lastRead": "2026-12-21T22:58:28+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -34,15 +34,15 @@
    "source": "CIX4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 0,
-   "cleanDays30": 6,
-   "lastClean": "2026-12-14T04:38:20+00:00",
+   "cleanDays7": 1,
+   "cleanDays30": 7,
+   "lastClean": "2026-12-21T22:23:15+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
-   "lastRead": "2026-12-17T19:25:59+00:00",
-   "lastOutcome": "refused",
-   "coolUntil": "2026-12-20T19:25:59.703172+00:00",
+   "lastRead": "2026-12-21T22:23:15+00:00",
+   "lastOutcome": "clean",
+   "coolUntil": null,
    "warnings": [
-    "read cleanly on 0 of the last 7 days"
+    "read cleanly on 1 of the last 7 days"
    ]
   },
   {
@@ -64,11 +64,11 @@
    "source": "OBPH",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 6,
-   "cleanDays30": 13,
-   "lastClean": "2026-12-20T17:57:07+00:00",
+   "cleanDays7": 7,
+   "cleanDays30": 14,
+   "lastClean": "2026-12-21T22:21:32+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-20T17:57:07+00:00",
+   "lastRead": "2026-12-21T22:21:32+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
