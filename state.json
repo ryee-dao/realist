@@ -10,7 +10,7 @@
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2026-12-20",
+    "date": "2026-12-21",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -324,15 +324,15 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-20",
-    "fetched": 15535,
-    "kept": 8066,
+    "date": "2026-12-21",
+    "fetched": 15398,
+    "kept": 7989,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 12,
-     "deed covers several properties": 783,
-     "no matching property record": 2944,
-     "nominal price (under $10,000)": 3179,
-     "not a residential home type": 551
+     "deed covers several properties": 779,
+     "no matching property record": 2919,
+     "nominal price (under $10,000)": 3153,
+     "not a residential home type": 546
     }
    },
    "Latest sale per property record": {
@@ -346,14 +346,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-20",
-    "fetched": 6806,
-    "kept": 5981,
+    "date": "2026-12-21",
+    "fetched": 6732,
+    "kept": 5918,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
      "deed covers several properties": 13,
-     "older than the newest deeds (the deeds file is the record for those months)": 795,
+     "older than the newest deeds (the deeds file is the record for those months)": 784,
      "sheriff's deed (forced sale)": 12
     }
    }
