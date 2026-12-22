@@ -221,27 +221,27 @@
   },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
-    "date": "2026-12-21",
-    "fetched": 3830,
-    "kept": 2186,
+    "date": "2026-12-22",
+    "fetched": 3846,
+    "kept": 2194,
     "rejected": {
      "deed covers several properties": 390,
      "foreclosure or court-ordered sale (deed type)": 72,
      "no document number": 5,
-     "nominal price (under $10,000)": 1030,
-     "not a residential home type": 134,
+     "nominal price (under $10,000)": 1034,
+     "not a residential home type": 138,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13
     }
    },
    "Recorded transfers missing from the yearly files (assessor's table)": {
-    "date": "2026-12-21",
-    "fetched": 305,
-    "kept": 122,
+    "date": "2026-12-22",
+    "fetched": 311,
+    "kept": 126,
     "rejected": {
      "deed covers several properties": 11,
      "foreclosure or court-ordered sale (deed type)": 22,
      "no current parcel record to place the sale": 3,
-     "nominal price (under $10,000)": 143,
+     "nominal price (under $10,000)": 145,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 1,
      "same sale filed again under another document": 3
     }
@@ -252,7 +252,7 @@
   "records_pulled": "2026-12-17",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027",
-  "sales_updated_at": 1797856106
+  "sales_updated_at": 1797942087
  },
  "nyc": {
   "acris_reach": "2026-11-30",
@@ -326,13 +326,13 @@
    "Deed transfers + property records": {
     "date": "2026-12-22",
     "fetched": 15385,
-    "kept": 7983,
+    "kept": 7985,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 12,
      "deed covers several properties": 779,
      "no matching property record": 2917,
      "nominal price (under $10,000)": 3148,
-     "not a residential home type": 546
+     "not a residential home type": 544
     }
    },
    "Latest sale per property record": {
@@ -347,8 +347,8 @@
    },
    "Newest sales from property records": {
     "date": "2026-12-22",
-    "fetched": 6728,
-    "kept": 5914,
+    "fetched": 6729,
+    "kept": 5915,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
