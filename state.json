@@ -217,31 +217,32 @@
   "crime_unplaced": {
    "all": 5.8,
    "property": 5.5,
-   "violent": 9.0
+   "violent": 8.8
   },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
-    "date": "2026-12-22",
-    "fetched": 3846,
-    "kept": 2194,
+    "date": "2026-12-23",
+    "fetched": 3860,
+    "kept": 2202,
     "rejected": {
      "deed covers several properties": 390,
      "foreclosure or court-ordered sale (deed type)": 72,
      "no document number": 5,
-     "nominal price (under $10,000)": 1034,
+     "nominal price (under $10,000)": 1039,
      "not a residential home type": 138,
-     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13
+     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13,
+     "price under half the assessed value (deed type not on record)": 1
     }
    },
    "Recorded transfers missing from the yearly files (assessor's table)": {
-    "date": "2026-12-22",
-    "fetched": 311,
-    "kept": 126,
+    "date": "2026-12-23",
+    "fetched": 314,
+    "kept": 128,
     "rejected": {
      "deed covers several properties": 11,
      "foreclosure or court-ordered sale (deed type)": 22,
      "no current parcel record to place the sale": 3,
-     "nominal price (under $10,000)": 145,
+     "nominal price (under $10,000)": 146,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 1,
      "same sale filed again under another document": 3
     }
@@ -252,7 +253,7 @@
   "records_pulled": "2026-12-17",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027",
-  "sales_updated_at": 1797942087
+  "sales_updated_at": 1798028597
  },
  "nyc": {
   "acris_reach": "2026-11-30",
@@ -347,8 +348,8 @@
    },
    "Newest sales from property records": {
     "date": "2026-12-23",
-    "fetched": 6724,
-    "kept": 5910,
+    "fetched": 6723,
+    "kept": 5909,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
