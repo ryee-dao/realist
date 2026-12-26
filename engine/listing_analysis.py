@@ -3346,6 +3346,18 @@ PHOTO_NONE = ("none",     # the listing as harvested has no photo links
               "pending")  # queued: a later run tags it
 
 
+def past_retention(home, today):
+    """True when the home was listed more than RETENTION_DAYS before ``today``: apply_retention deletes its findings
+    in the run that makes them, so none are made (the tagging queue, the photo fetch and PHOTO_NONE "old" all ask
+    here). ``today`` is the run's UTC date, the one apply_retention counts from. A home with no readable list date is
+    not past it: its record is dated by the day it was analysed (_posted)."""
+    try:
+        posted = date.fromisoformat(str(home.get("date") or "")[:10])
+    except ValueError:
+        return False
+    return posted < today - timedelta(days=RETENTION_DAYS)
+
+
 def photo_none(home, subject, today, not_read=None):
     """The PHOTO_NONE code for a home with no stored photo tags. ``not_read`` is the store's ``notRead``."""
     n = len(subject.get("photos") or [])
@@ -3353,11 +3365,7 @@ def photo_none(home, subject, today, not_read=None):
         return "none"
     if n < MIN_PHOTOS:
         return "few"
-    try:
-        posted = date.fromisoformat(str(home.get("date") or "")[:10])
-    except ValueError:
-        posted = None
-    if posted and posted < today - timedelta(days=RETENTION_DAYS):
+    if past_retention(home, today):
         return "old"
     for u in [home.get("url"), *(home.get("urls") or [])]:
         if (not_read or {}).get(u) in PHOTO_NONE:
@@ -3448,6 +3456,8 @@ def _compact_photo(record, city, site_crops, facts=None, gallery_count=None, des
 # ---------------------------------------------------------------------------- scheduling: usage, mode, backends
 
 SLOW_LIMIT = 5                    # listings per run in slow mode
+CHANGED_TIER = 3.5                # queue tier of a home tagged before whose gallery or text changed: after every home
+                                  # never tagged (photo_priority, tiers 1-3), before the re-tags (tier 4)
 SLOW_5H, SLOW_7D = 0.60, 0.75     # slow down at 60% of the 5-hour or 75% of the weekly limit
 # How long a plan-usage reading from the CLI is trusted. A 5-hour reading only inside its own 5 hours; a weekly one up
 # to READING_MAX_AGE_HOURS (weekly use moves slowly, and a reading whose window has reset since is not used at all).
@@ -3792,7 +3802,7 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
     runlog.set_place(city)   # the run log's place for this city's lines (the photo passes below do not know it)
     report = {"planned": [], "results": [], "tagged": 0, "failed": 0, "calls": 0, "stopped": None, "usage": Counter(),
               "apiEquivalentUsd": 0.0, "seconds": [], "crops": 0, "mode": None, "modeReason": None,
-              "byBackend": Counter(), "withheld": Counter(), "failedWhy": Counter()}
+              "byBackend": Counter(), "withheld": Counter(), "failedWhy": Counter(), "pastRetention": 0, "queued": Counter()}
     ledger_path = cache_dir / "usage-ledger.jsonl"
     # image hosts the photo hold leaves alone now (robots.txt not usable, or a refusal cool-down): a home whose usual
     # gallery is on one is read from another site's copy of its photos when it has one (photo_gallery)
@@ -3830,6 +3840,13 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             subject = photo_subject(home, closed, stored_record(cache, home, by_key))
             if len(subject["photos"]) < MIN_PHOTOS:
                 continue
+            if past_retention(home, now.date()):
+                # The harvest drops a home's photo links by the place's own date (live_listings.SLIM_DAYS), which is
+                # hours behind the UTC date retention counts from: until the next harvest such a home still has a
+                # gallery here. Tagging it would be thrown away at the end of this very run (apply_retention), and
+                # again by every run until that harvest.
+                report["pastRetention"] += 1
+                continue
             requested = bool(urls) and bool(set(urls) & set(home.get("urls") or [home["url"]]))
             if urls and not requested:
                 continue
@@ -3851,15 +3868,30 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
             if not requested and (current or full):
                 # still valid under its older prompt version, or findings withheld: re-tagged after everything new
                 tier, rank, reason = 4, 0, retag or f"re-tag: tagged with {old.get('promptVersion') or 'an older prompt'}"
+                kind = "retag"
+            elif not requested and old:
+                # tagged before from a gallery or description the harvest has since changed: its card shows those
+                # findings meanwhile, so it waits behind every home that has none
+                tier, rank, reason, kind = CHANGED_TIER, 0, "tagged before; its photos or description changed", "changed"
             else:
                 tier, rank, reason = photo_priority(home, areas.compare(home, city), requested)
+                kind = "requested" if requested else "new"
+            if mode == "slow" and kind == "changed":
+                continue  # slow mode never spends usage on a home that already shows findings
             if mode == "slow" and not requested:
                 slow = slow_mode_priority(home, cards.get(home["url"]) or next(
                     (cards[u] for u in home.get("urls") or [] if u in cards), None))
                 if slow is None:
                     continue
                 (tier, rank), reason = slow[0], "slow mode: " + slow[1]
+            report["queued"][kind] += 1
             queue.append((tier, rank, home, subject, reason, chosen))
+        if queue or report["pastRetention"]:
+            # why each home is in the queue (counts only): how much of a run is new homes and how much is re-reading
+            log(f"{city}: tagging queue {len(queue)}: {report['queued']['new']} never tagged, "
+                f"{report['queued']['changed']} tagged before a change to their photos or description, "
+                f"{report['queued']['retag']} re-tags, {report['queued']['requested']} requested; "
+                f"{report['pastRetention']} past the {RETENTION_DAYS}-day retention left out")
         queue.sort(key=lambda q: q[2].get("date") or "", reverse=True)   # newest first within a tier
         if not capped:   # capped places: newest first, nothing else (the one-time re-tags after every new listing)
             queue.sort(key=lambda q: (q[0], q[1]))

@@ -546,6 +546,29 @@ class CropAndRetentionTests(unittest.TestCase):
             self.assertNotIn("photoUrls", line)
             self.assertEqual(list(Path(cache, "crops", "philadelphia").glob("*.jpg")), [])
 
+    def test_a_home_past_retention_is_not_tagged_while_the_harvest_still_holds_its_gallery(self):
+        """The harvest drops a home's photo links by the place's own date, hours after the UTC date retention counts
+        from, so on day 31 the home is still listed with its gallery. Tagging it would be deleted by the same run's
+        retention and made again by the next run: it is left out of the queue (and so out of the photo fetch plan)."""
+        rows = CityRunTests().rows()[:1]                          # listed 2026-11-23, three photos, never tagged
+        day30, day31 = datetime(2026, 12, 23, 23, tzinfo=timezone.utc), datetime(2026, 12, 24, 1, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root, cache = Path(tmp), Path(tmp, "store")
+            write_city(root, "philadelphia", rows)
+            backend = LocatingBackend([])
+            for dry in (True, False):                             # the fetch plan (dry run) and the tagging run
+                doc, report = la.analyse_city(root, "philadelphia", backend=backend, loader=lambda u: (JPEG, "jpg"),
+                                              cropper=la.pillow_cropper(FakeImage), now=day31, log=lambda *_: None,
+                                              cache_dir=cache, history=True, dry_run=dry)
+                self.assertEqual((report["planned"], report["tagged"], report["pastRetention"]), ([], 0, 1))
+            self.assertEqual(backend.prompts, [])                 # no call was made
+            self.assertEqual({r["url"]: r.get("photoNone") for r in doc["listings"]}, {"https://a.test/1": "old"})
+            self.assertFalse(Path(cache, "tag-history", "philadelphia.jsonl").exists())   # nothing made, nothing archived
+            # the day before, it is still tagged and kept
+            doc, report = self.run_city(root, rows, [ok(good_tags(1))], day30, cache_dir=cache, history=True)
+            self.assertEqual(report["tagged"], 1)
+            self.assertIn("https://a.test/1", json.loads(Path(cache, "philadelphia.json").read_text())["results"])
+
     def test_disabled_source_gets_no_crops(self):
         rows = [dict(r, source="Movoto") for r in CityRunTests().rows()[:1]]
         old = set(la.CROPS_DISABLED_SOURCES)
@@ -741,6 +764,32 @@ class PriorityTests(unittest.TestCase):
             self.assertEqual(planned[2][1], "newest first")
             self.assertFalse((root / "philadelphia" / "listing-tags.json").exists())
 
+    def test_a_home_never_tagged_goes_before_one_whose_photos_changed_since_it_was_tagged(self):
+        """A later harvest often returns another gallery or description for a home already tagged (another publisher's
+        copy, new links). Its card shows the earlier findings meanwhile, so it is read again only after every home
+        that has none, whatever its own priority; and not at all in slow mode. The run log counts both."""
+        rows = self.rows()
+        asis, new = rows[2], rows[0]                              # distress wording (tier 1); an ordinary home (tier 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            root, logged = Path(tmp), []
+            write_city(root, "philadelphia", [asis])
+            run = lambda backend=None, **kw: la.analyse_city(
+                root, "philadelphia", backend=backend, loader=lambda u: (JPEG, "jpg"), cropper=None, now=self.now,
+                log=logged.append, **kw)[1]
+            self.assertEqual(run(FakeBackend([ok(good_tags(4))]))["tagged"], 1)
+            # the next harvest: one more photo on the tagged home, and a new home
+            write_city(root, "philadelphia", [dict(asis, photos=asis["photos"] + ["https://img.test/asis-9.jpg"]), new])
+            report = run(dry_run=True)
+            self.assertEqual([(p["url"].rsplit("/", 1)[1], p["reason"]) for p in report["planned"]],
+                             [("new", "newest first"), ("asis", "tagged before; its photos or description changed")])
+            self.assertEqual(dict(report["queued"]), {"new": 1, "changed": 1})
+            self.assertIn("philadelphia: tagging queue 2: 1 never tagged, 1 tagged before a change to their photos or "
+                          "description, 0 re-tags, 0 requested; 0 past the 30-day retention left out", logged)
+            slow = run(dry_run=True, force_mode="slow", cards={new["url"]: {"estimate": {"vsPct": -30}}})
+            self.assertEqual([p["url"].rsplit("/", 1)[1] for p in slow["planned"]], ["new"])
+            self.assertEqual(run(FakeBackend([ok(good_tags(4)), ok(good_tags(4))]))["tagged"], 2)   # both are done
+            self.assertEqual(run(dry_run=True)["planned"], [])
+
     def test_url_only_and_retags_cached(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -767,11 +816,15 @@ class PriorityTests(unittest.TestCase):
     def test_dry_run_prints_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_city(Path(tmp), "philadelphia", self.rows())
-            buf = io.StringIO()
-            with redirect_stdout(buf):
+            buf, analyse = io.StringIO(), la.analyse_city
+            # on this test's clock: by the real one these homes are past their 30 days and are not queued at all
+            with redirect_stdout(buf), unittest.mock.patch.object(
+                    la, "analyse_city", lambda *a, **k: analyse(*a, now=self.now, **k)):
                 la.main(["--city", "philadelphia", "--dry-run", "--output", tmp])
             out = buf.getvalue()
             self.assertRegex(out, r"1\. listing [0-9a-f]{8} \(")   # a code: never an address in the log
+            self.assertIn("philadelphia: tagging queue 4: 4 never tagged, 0 tagged before a change to their photos or "
+                          "description, 0 re-tags, 0 requested; 0 past the 30-day retention left out", out)
             self.assertNotIn("Main St", out)
             self.assertIn("text: needs_work, as_is", out)
             with self.assertRaises(SystemExit):

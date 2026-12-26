@@ -229,11 +229,16 @@ def body(items, note="", run_url=""):
         + MARK % json.dumps(items, sort_keys=True)
 
 
-def alert(items, call, note="", run_url="", dry=False, log=print):
+def alert(items, call, note="", run_url="", dry=False, log=print, *, title=TITLE, write=None,
+          back="The engine tests pass again", changed="The list of tests changed; see above."):
     """Keep the one open issue titled TITLE in step with ``items``: open it, rewrite it when the list changed (with
     a comment), close it when the list is empty. ``call(method, path, body)`` is the API for the repository's
-    issues. Returns what it did: opened, updated, closed, unchanged or none."""
-    title = TITLE
+    issues. Returns what it did: opened, updated, closed, unchanged or none.
+
+    Another check keeps an issue of its own the same way (.github/scripts/fill_check.py): its ``title``, ``write``
+    (items, note, run_url -> the issue text, ending in MARK % the items as this module's ``body`` does) and the two
+    comments (``back`` on closing, ``changed`` on a rewrite)."""
+    write = write or body
     found = [i for i in call("GET", "?state=open&per_page=100", None)
              if i.get("title") == title and "pull_request" not in i]
     issue = found[0] if found else None
@@ -243,10 +248,10 @@ def alert(items, call, note="", run_url="", dry=False, log=print):
         log(f"closing issue #{issue['number']}")
         if not dry:
             call("POST", f"/{issue['number']}/comments",
-                 {"body": "The engine tests pass again" + (f" ([run]({run_url}))." if run_url else ".")})
+                 {"body": back + (f" ([run]({run_url}))." if run_url else ".")})
             call("PATCH", f"/{issue['number']}", {"state": "closed"})
         return "closed"
-    text = body(items, note, run_url)
+    text = write(items, note, run_url)
     if not issue:
         log(f"opening an issue: {title}\n{text}")
         if not dry:
@@ -257,7 +262,7 @@ def alert(items, call, note="", run_url="", dry=False, log=print):
     log(f"updating issue #{issue['number']}\n{text}")
     if not dry:
         call("PATCH", f"/{issue['number']}", {"body": text})
-        call("POST", f"/{issue['number']}/comments", {"body": "The list of tests changed; see above."})
+        call("POST", f"/{issue['number']}/comments", {"body": changed})
     return "updated"
 
 

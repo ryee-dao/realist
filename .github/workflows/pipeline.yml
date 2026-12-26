@@ -124,6 +124,9 @@ jobs:
       tests: ${{ steps.tests.outputs.state }}             # passed, recovered, outside or failed (test_gate.py)
       tests_failing: ${{ steps.tests.outputs.failing }}   # JSON: the tests failing with no change to the code
       tests_note: ${{ steps.tests.outputs.note }}
+      fill: ${{ steps.fill.outputs.state }}               # ok, waiting, late or recovered (fill_check.py)
+      fill_items: ${{ steps.fill.outputs.items }}         # JSON: what is late
+      fill_note: ${{ steps.fill.outputs.note }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
@@ -366,6 +369,16 @@ jobs:
             if [ "$city" != philadelphia ]; then rm -f "web/public/data/$city/sales.json"; fi
           done
 
+      # Do the summaries and the photo findings keep up? Philadelphia and Norfolk cards still "pending" (our own work
+      # owed; every other reason is final for the listing) are timed from the first build that showed them waiting,
+      # in store/build-state/fill.json (saved by "Record what this build read" below). One waiting more than 8 hours
+      # is a warning here and an issue from the fill-alert job (.github/scripts/fill_check.py). Never stops the build.
+      - id: fill
+        name: Fill check
+        if: steps.mode.outputs.mode != 'fast'
+        continue-on-error: true
+        run: python .github/scripts/fill_check.py check web/public/data store
+
       # Sold feed: Trulia sold cards have no date, so match them to the recorded sale by address + sold price.
       # Daily/manual only: the store is needed for the match, and sold data changes slowly.
       # The sold readers need the browser driver; the step above installs it only for an emergency refill, so it is
@@ -596,6 +609,34 @@ jobs:
           NOTE: ${{ needs.run.outputs.tests_note }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 .github/scripts/test_gate.py alert
+
+  # Tells the owner when Philadelphia or Norfolk homes have waited more than 8 hours for their summary or photo
+  # findings (the "Fill check" step above), and takes it back at the first build where none has: one issue, opened,
+  # rewritten when what is late changes, closed (.github/scripts/fill_check.py alert). Only on those two outcomes.
+  # Its own job for the same reason as tests-alert: the token that can write issues runs none of the engine.
+  fill-alert:
+    needs: run
+    if: always() && (needs.run.outputs.fill == 'late' || needs.run.outputs.fill == 'recovered')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/fill_check.py
+            .github/scripts/test_gate.py
+          sparse-checkout-cone-mode: false
+      - name: Open, update or close the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ITEMS: ${{ needs.run.outputs.fill == 'late' && needs.run.outputs.fill_items || '[]' }}
+          NOTE: ${{ needs.run.outputs.fill_note }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/fill_check.py alert
 
   # Deploys in its own job: the site artifact is only reliably visible to the deploy step once the job that
   # uploaded it has finished.
