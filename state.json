@@ -10,7 +10,7 @@
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2026-12-23",
+    "date": "2026-12-26",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -178,7 +178,7 @@
   "attention_month": "2026-11",
   "attention_version": "\"ca4c01465d86d929e061dc765cfad93a-23\"",
   "backfilled": true,
-  "census_rents_checked": "2026-11-24",
+  "census_rents_checked": "2026-12-26",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
   "crime_change_through": "2026-11",
@@ -201,7 +201,7 @@
   },
   "listings_month": "2026-11",
   "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
-  "safmr_checked": "2026-11-24",
+  "safmr_checked": "2026-12-26",
   "safmr_year": "2027",
   "sales_updated_at": 1797533522
  },
@@ -217,32 +217,31 @@
   "crime_unplaced": {
    "all": 5.8,
    "property": 5.5,
-   "violent": 8.8
+   "violent": 8.9
   },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
-    "date": "2026-12-23",
-    "fetched": 3860,
-    "kept": 2202,
+    "date": "2026-12-26",
+    "fetched": 3830,
+    "kept": 2176,
     "rejected": {
-     "deed covers several properties": 390,
-     "foreclosure or court-ordered sale (deed type)": 72,
+     "deed covers several properties": 388,
+     "foreclosure or court-ordered sale (deed type)": 78,
      "no document number": 5,
-     "nominal price (under $10,000)": 1039,
-     "not a residential home type": 138,
-     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13,
-     "price under half the assessed value (deed type not on record)": 1
+     "nominal price (under $10,000)": 1033,
+     "not a residential home type": 137,
+     "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13
     }
    },
    "Recorded transfers missing from the yearly files (assessor's table)": {
-    "date": "2026-12-23",
-    "fetched": 314,
-    "kept": 128,
+    "date": "2026-12-26",
+    "fetched": 308,
+    "kept": 116,
     "rejected": {
-     "deed covers several properties": 11,
+     "deed covers several properties": 10,
      "foreclosure or court-ordered sale (deed type)": 22,
      "no current parcel record to place the sale": 3,
-     "nominal price (under $10,000)": 146,
+     "nominal price (under $10,000)": 153,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 1,
      "same sale filed again under another document": 3
     }
@@ -250,10 +249,10 @@
   },
   "listings_month": "2026-11",
   "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
-  "records_pulled": "2026-12-17",
+  "records_pulled": "2026-12-26",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027",
-  "sales_updated_at": 1798028597
+  "sales_updated_at": 1798287671
  },
  "nyc": {
   "acris_reach": "2026-11-30",
@@ -264,7 +263,7 @@
   "attention_version": "\"ca4c01465d86d929e061dc765cfad93a-23\"",
   "backfill_start": "2019-01-01",
   "backfilled": true,
-  "census_rents_checked": "2026-11-24",
+  "census_rents_checked": "2026-12-26",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
   "crime_change_through": "2026-06",
@@ -301,7 +300,7 @@
   "listings_month": "2026-11",
   "listings_version": "\"8bb69509a40b10bbd9b52c416c568de2-2\"|\"33e838ffc338d96d79c263231c66501e\"|\"56484f2932c2e9a7545d0e579bb9d8b5\"|\"b497c6163ccecedac0948cc5b094b7f1-2\"",
   "rolling_updated_at": 1797357296,
-  "safmr_checked": "2026-11-24",
+  "safmr_checked": "2026-12-26",
   "safmr_year": "2027"
  },
  "philadelphia": {
@@ -309,11 +308,11 @@
   "attention_month": "2026-11",
   "attention_version": "\"ca4c01465d86d929e061dc765cfad93a-23\"",
   "backfilled": true,
-  "census_rents_checked": "2026-11-24",
+  "census_rents_checked": "2026-12-26",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
-  "characteristics_pulled": "2026-12-17",
-  "condo_pulled": "2026-12-17",
+  "characteristics_pulled": "2026-12-26",
+  "condo_pulled": "2026-12-26",
   "condo_tax_year": "2027",
   "crime_change_through": "2026-11",
   "crime_through": "2026-11",
@@ -325,15 +324,15 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-23",
-    "fetched": 15375,
-    "kept": 7981,
+    "date": "2026-12-26",
+    "fetched": 14961,
+    "kept": 7771,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 12,
-     "deed covers several properties": 781,
-     "no matching property record": 2914,
-     "nominal price (under $10,000)": 3143,
-     "not a residential home type": 544
+     "deed covers several properties": 759,
+     "no matching property record": 2837,
+     "nominal price (under $10,000)": 3055,
+     "not a residential home type": 527
     }
    },
    "Latest sale per property record": {
@@ -347,14 +346,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-23",
-    "fetched": 6723,
-    "kept": 5909,
+    "date": "2026-12-26",
+    "fetched": 6501,
+    "kept": 5729,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
      "deed covers several properties": 13,
-     "older than the newest deeds (the deeds file is the record for those months)": 784,
+     "older than the newest deeds (the deeds file is the record for those months)": 742,
      "sheriff's deed (forced sale)": 12
     }
    }
