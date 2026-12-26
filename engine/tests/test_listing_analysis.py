@@ -1952,10 +1952,13 @@ class LocateTests(unittest.TestCase):
             self.assertIn("4 points found", buf.getvalue())
             self.assertFalse(backend.prompts)                            # no tagging call
             from engine import listing_cards
-            refresh = listing_cards.refresh
-            # the cards from this test's own folder only: not the checkout's store/ (slow, and not this test's data)
+            refresh, analyse = listing_cards.refresh, la.analyse_city
+            # the cards from this test's own folder only: not the checkout's store/ (slow, and not this test's data);
+            # and on the tagging run's clock: by the real one the home is past its 30 days and its findings are deleted
             with redirect_stdout(io.StringIO()), unittest.mock.patch.object(
-                    listing_cards, "refresh", lambda root, cities: refresh(root, cities, store_dir=None)):
+                    listing_cards, "refresh", lambda root, cities: refresh(root, cities, store_dir=None)), \
+                    unittest.mock.patch.object(la, "analyse_city", lambda *a, **k: analyse(
+                        *a, now=datetime(2026, 11, 24, tzinfo=timezone.utc), **k)):
                 la.main(["--city", "philadelphia", "--output", tmp, "--no-photos"], make_backend=lambda **k: backend)
             tags = json.loads(Path(root, "philadelphia", "listing-tags.json").read_text())
             findings = tags["listings"][0]["photo"]["findings"]

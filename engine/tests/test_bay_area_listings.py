@@ -241,6 +241,8 @@ class LuxuryPresenceTests(unittest.TestCase):
 
     def test_unchanged_pages_are_reused_and_reads_are_capped(self):
         site = luxury_presence.Site("Test", self.HOST, ("san-francisco",))
+        links = site.detail_links    # the harvester gives it no clock: by the real one the sitemap days pass the lookback
+        site.detail_links = lambda page, city: links(page, city, NOW)
         entries = [(f"8540{i:03d}-{i}-Main-Street", "2026-12-0" + str(1 + i % 2)) for i in range(15)]
         urls = {f"{self.HOST}/home-search/listings/{slug}": day for slug, day in entries}
         known = next(u for u, d in urls.items() if d == "2026-12-01")

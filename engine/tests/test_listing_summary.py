@@ -19,6 +19,14 @@ TEXT = ("Sold strictly as-is. New roof installed in 2023 and a newer gas furnace
 NOW = datetime(2026, 12, 7, tzinfo=timezone.utc)
 
 
+def main_at_now(argv, **kw):
+    """``ls.main`` on the tests' clock (NOW). By the real clock a fixture's fixed list dates pass the headline window
+    (30 days), then the keep (180 days), and the test fails from that day on."""
+    run = ls.CityRun
+    with mock.patch.object(ls, "CityRun", lambda *a, **k: run(*a, now=NOW, **k)):
+        return ls.main(argv, **kw)
+
+
 def item(fact, quote, kind="feature"):
     return {"fact": fact, "kind": kind, "quote": quote}
 
@@ -1341,8 +1349,8 @@ class HeadlineRun(unittest.TestCase):
     def test_the_command_flag_turns_the_pass_on(self):
         be = self.backend()
         with mock.patch.object(ls, "HEADLINE_MAX", 2), contextlib.redirect_stdout(io.StringIO()):
-            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--city", "nyc", "--headlines"],
-                    make_backend=lambda **kw: be)
+            main_at_now(["--output", str(self.root), "--cache-dir", str(self.cache), "--city", "nyc", "--headlines"],
+                        make_backend=lambda **kw: be)
         self.assertEqual(sum(len(m["listings"]) for m in be.headline_messages), 2)
 
     def test_a_description_change_clears_the_headline(self):
@@ -2237,8 +2245,8 @@ class VersionChange(unittest.TestCase):
         be = FakeBackend(facts_from_text)
         out = io.StringIO()
         with mock.patch.object(ls, "PROMPT_VERSION", V14), contextlib.redirect_stdout(out):
-            ls.main(["--output", str(self.root), "--cache-dir", str(self.cache), "--batch", "1",
-                     "--version-reasks", "1"], make_backend=lambda **kw: be)
+            main_at_now(["--output", str(self.root), "--cache-dir", str(self.cache), "--batch", "1",
+                         "--version-reasks", "1"], make_backend=lambda **kw: be)
         asked = [(re.search(r"Home (\d)", m["listings"][0]["text"]).group(1)) for m in be.messages]
         self.assertEqual(asked, ["5", "3"])          # nyc's new listing, then Philadelphia's failing record (the cap: 1)
         store = ls.load_store(self.cache, "philadelphia")
