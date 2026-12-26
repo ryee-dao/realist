@@ -3101,9 +3101,17 @@ def record_valid(record, subject):
     return record.get("key") == cache_key(subject, record.get("model", DEFAULT_MODEL), version)
 
 
+def queue_group(tier):
+    """The tagging queue's groups, in order: 0 requested with --url, 1 never tagged (photo_priority's tiers 1-3 as
+    one group), CHANGED_TIER tagged before a change to the gallery or text, 4 re-tags. A normal run reads each group
+    newest list date first; the tier and rank only order homes listed on the same date."""
+    return 1 if 1 <= tier <= 3 else tier
+
+
 def photo_priority(home, compare, requested=False):
     """(tier, rank within tier, reason): requested listings, then distress wording, then priced well below the
-    area's recorded median, then everything else (newest first)."""
+    area's recorded median, then everything else. Among homes never tagged the list date comes before the tier
+    (queue_group): a tier puts a home ahead of the others listed the same day, not ahead of newer homes."""
     if requested:
         return 0, 0, "requested with --url"
     flags = [s for s in DISTRESS_SIGNALS if s in text_signals(text_of(home))]
@@ -3892,11 +3900,20 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 f"{report['queued']['changed']} tagged before a change to their photos or description, "
                 f"{report['queued']['retag']} re-tags, {report['queued']['requested']} requested; "
                 f"{report['pastRetention']} past the {RETENTION_DAYS}-day retention left out")
-        queue.sort(key=lambda q: q[2].get("date") or "", reverse=True)   # newest first within a tier
-        if not capped:   # capped places: newest first, nothing else (the one-time re-tags after every new listing)
+        newest = lambda q: q[2].get("date") or ""
+        if capped:   # capped places: newest first, nothing else (the one-time re-tags after every new listing)
+            queue.sort(key=newest, reverse=True)
+            queue.sort(key=lambda q: q[0] == 4)
+        elif mode == "slow":   # a handful of homes a run, by what they are worth (slow_mode_priority), then newest
+            queue.sort(key=newest, reverse=True)
             queue.sort(key=lambda q: (q[0], q[1]))
         else:
-            queue.sort(key=lambda q: q[0] == 4)
+            # Each group newest list date first: last night's homes are tagged before last week's, whatever their
+            # wording or price. Within one list date: distress wording, then priced well below the area's median,
+            # then the rest (photo_priority's tiers and ranks).
+            queue.sort(key=lambda q: (q[0], q[1]))
+            queue.sort(key=newest, reverse=True)
+            queue.sort(key=lambda q: queue_group(q[0]))
         started, over = clock_start, None
         for tier, rank, home, subject, reason, chosen in queue:
             # Runs may be uncapped (large --limit): the guards are the clock and the plan usage the CLI reports.

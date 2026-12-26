@@ -758,11 +758,28 @@ class PriorityTests(unittest.TestCase):
             write_city(root, "philadelphia", self.rows())
             doc, report = la.analyse_city(root, "philadelphia", dry_run=True, now=self.now, log=lambda *_: None)
             planned = [(p["url"].rsplit("/", 1)[1], p["reason"]) for p in report["planned"]]
-            self.assertEqual([u for u, _ in planned], ["asis", "cheap", "new", "old"])
-            self.assertEqual(planned[0][1], "text: needs_work, as_is")
+            # newest list date first, whatever the wording or the price
+            self.assertEqual([u for u, _ in planned], ["new", "cheap", "asis", "old"])
+            self.assertEqual(planned[0][1], "newest first")
             self.assertTrue(planned[1][1].startswith("price 62% below Old City"))
-            self.assertEqual(planned[2][1], "newest first")
+            self.assertEqual(planned[2][1], "text: needs_work, as_is")
             self.assertFalse((root / "philadelphia" / "listing-tags.json").exists())
+
+    def test_homes_listed_the_same_day_go_by_wording_then_price_then_the_rest(self):
+        day = lambda name: next(dict(r, date="2026-11-23") for r in self.rows() if r["url"].endswith("/" + name))
+        older = next(dict(r, date="2026-11-22") for r in self.rows() if r["url"].endswith("/asis"))
+        older.update(url="https://a.test/older", address="3 Main St Philadelphia, PA 19123")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_city(root, "philadelphia", [day("old"), older, day("cheap"), day("new"), day("asis")])
+            run = lambda **kw: [p["url"].rsplit("/", 1)[1] for p in la.analyse_city(
+                root, "philadelphia", dry_run=True, now=self.now, log=lambda *_: None, **kw)[1]["planned"]]
+            # the day's distress wording, then its low price, then its others (in the harvest's order); only
+            # then the day before, distress wording or not
+            self.assertEqual(run(), ["asis", "cheap", "old", "new", "older"])
+            # slow mode keeps its own order: the few homes it tags are chosen by what they are worth
+            cards = {day("new")["url"]: {"estimate": {"vsPct": -12}}, older["url"]: {"estimate": {"vsPct": -40}}}
+            self.assertEqual(run(force_mode="slow", cards=cards), ["older", "new", "asis"])
 
     def test_a_home_never_tagged_goes_before_one_whose_photos_changed_since_it_was_tagged(self):
         """A later harvest often returns another gallery or description for a home already tagged (another publisher's
