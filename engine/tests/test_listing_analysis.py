@@ -1372,7 +1372,12 @@ class BackendTests(unittest.TestCase):
             self.assertIn("::notice::Codex login expired — reseed CODEX_AUTH_JSON", out.getvalue())
             self.assertEqual(len(codex.prompts), 1)
             self.assertEqual(report["byBackend"]["codex"], 0)
-            self.assertEqual(report["tagged"], len(rows) - 1)        # the rest ran on Claude
+            self.assertEqual(report["tagged"], len(rows))            # all of them on Claude, the refused one too
+            self.assertEqual({p["backend"] for p in report["planned"]}, {"claude"})
+            # the next run hands the same listings to Codex again (a hash of the link): with the login still expired
+            # nothing may be left waiting for it
+            self.assertEqual(json.loads((root / "analysis" / "philadelphia.json").read_text())["results"].keys(),
+                             {r["url"] for r in rows})
 
     def test_codex_share_in_run_and_fallback(self):
         rows = [dict(r, url=f"https://a.test/p{i}") for i, r in enumerate(PriorityTests().rows() * 3)]
@@ -1390,7 +1395,7 @@ class BackendTests(unittest.TestCase):
             store = json.loads((root / "analysis" / "philadelphia.json").read_text())["results"]
             by_backend = Counter(r["backend"] for r in store.values())
             self.assertEqual(by_backend["codex"], 1)                 # then Codex hit its limit
-            self.assertEqual(len(store), len(rows) - 1)              # the limited listing waits for the next run
+            self.assertEqual(len(store), len(rows))                  # the limited listing is tagged by Claude at once
             first_codex = next(r for r in store.values() if r["backend"] == "codex")
             self.assertEqual((first_codex["model"], first_codex["promptVersion"]), ("gpt-test", la.PROMPT_VERSION))
             self.assertTrue(all(r["backend"] == "claude" and r["model"] == la.DEFAULT_MODEL

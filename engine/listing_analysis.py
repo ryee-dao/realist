@@ -3933,8 +3933,32 @@ def analyse_city(root, city, *, backend=None, model=DEFAULT_MODEL, limit=20, max
                 prior = stored_record(cache, home, by_key)
                 compare = prior is None or bool(prior.get("compareVersion"))
                 # Codex has no locate or find pass: the Claude backend checks its photo references and crops
-                record = analyse_photos(subject, active, k, home_loader, crop_store, cropper, per_call, crop_confidence,
-                                        checker=backends.get("claude") if chosen == "codex" else None, compare=compare)
+                tag = lambda name: analyse_photos(
+                    subject, backends[name], k, home_loader, crop_store, cropper, per_call, crop_confidence,
+                    checker=backends.get("claude") if name == "codex" else None, compare=compare)
+                try:
+                    record = tag(chosen)
+                except (UsageLimit, BackendUnavailable) as exc:
+                    if chosen != "codex" or getattr(exc, "record", None) is not None or backends.get("claude") is None:
+                        raise
+                    # Codex cannot take it (its limit, or its login has expired): Claude tags this same listing now,
+                    # and the rest of the run. Left for the next run it would be handed to Codex again (the choice
+                    # is a hash of the link), so while the login stayed expired the first Codex listing in the queue
+                    # was never tagged at all.
+                    at_limit = isinstance(exc, UsageLimit)
+                    if at_limit:
+                        ledger_append(ledger_path, {"at": now.isoformat(), "backend": chosen, "calls": needed,
+                                                    "limitHit": True, "resetsAt": exc.resets_at,
+                                                    "message": str(exc)[:200]}, now)
+                    elif os.environ.get("GITHUB_ACTIONS"):
+                        print("::notice::Codex login expired — reseed CODEX_AUTH_JSON", flush=True)
+                    why = "usage_limit" if at_limit else "unavailable"
+                    runlog.event("photos.analyse", None, "ai", why, city, chosen, "tag")
+                    ai_health.note("photos.analyse", city, ("ai", why))
+                    backends["codex"] = None
+                    chosen, active = "claude", backends["claude"]
+                    report["planned"][-1]["backend"] = chosen
+                    record = tag(chosen)
                 late_limit = None
             except UsageLimit as exc:
                 late_limit = exc   # from the locate pass, after tagging: the record is attached and kept below
