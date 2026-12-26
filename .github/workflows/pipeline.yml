@@ -121,6 +121,9 @@ jobs:
       pages: read       # configure-pages and the listing source status step read the Pages settings
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
+      tests: ${{ steps.tests.outputs.state }}             # passed, recovered, outside or failed (test_gate.py)
+      tests_failing: ${{ steps.tests.outputs.failing }}   # JSON: the tests failing with no change to the code
+      tests_note: ${{ steps.tests.outputs.note }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
         with:
@@ -209,9 +212,15 @@ jobs:
         run: pip install duckdb || echo "::warning::duckdb not installed; the Explore page will read the CSV files"
 
       # Skipped on the fast path, which is taken only when no Python file changed.
-      - name: Engine tests
+      # The tests stop this build when a change broke them, not when the calendar did (.github/scripts/test_gate.py):
+      # a run that passes records the files it tested (store/build-state/tests.json, saved with the harvest store
+      # below); when a test then fails though those files are the same (a date in a test has passed, as on
+      # 2026-12-24, when that stopped every build for two and a half days), the build goes on with a warning and the
+      # tests-alert job below opens an issue. A change that fails a test, or any doubt, stops the build as before.
+      - id: tests
+        name: Engine tests
         if: steps.mode.outputs.mode != 'fast'
-        run: python -m unittest discover -s engine/tests -v
+        run: python .github/scripts/test_gate.py run store
 
       - name: Harvest, validate and build analytics
         if: steps.mode.outputs.mode != 'fast'
@@ -560,6 +569,33 @@ jobs:
             sleep $((attempt * 10))
           done
           echo "::warning::Could not record the build; the next Photo tags or Listing summaries run rebuilds"
+
+  # Tells the owner when the engine tests fail with no change to the code (the build above went on: see its "Engine
+  # tests" step), and takes it back when they pass again: one issue, opened, rewritten when the list of tests changes,
+  # closed (.github/scripts/test_gate.py alert). Only on those two outcomes, so an ordinary run starts no job here.
+  # Its own job: the token that can write issues is in no job that runs the engine or the tests.
+  tests-alert:
+    needs: run
+    if: always() && (needs.run.outputs.tests == 'outside' || needs.run.outputs.tests == 'recovered')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/test_gate.py
+          sparse-checkout-cone-mode: false
+      - name: Open, update or close the issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          KIND: outside
+          ITEMS: ${{ needs.run.outputs.tests == 'outside' && needs.run.outputs.tests_failing || '[]' }}
+          NOTE: ${{ needs.run.outputs.tests_note }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/test_gate.py alert
 
   # Deploys in its own job: the site artifact is only reliably visible to the deploy step once the job that
   # uploaded it has finished.
