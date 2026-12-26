@@ -22,10 +22,13 @@ When the tests fail:
 
 When they pass again the record is cleared and the issue closed (state recovered). Any doubt (no key, no record, an
 unreadable record, output it cannot read) stops the build: the build goes on only when the same files are known to
-have passed. The companion check (.github/scripts/clock_check.py) finds such tests before their date comes.
+have passed.
 
-Standard library only. `alert` needs GITHUB_TOKEN (issues: write) and GITHUB_REPOSITORY, and reads KIND (outside or
-clock), ITEMS (JSON: the failing tests, [] to close) and optionally NOTE and RUN_URL.
+The repair. The record's `outside` list is also what the Reader repair job reads (engine/repair, target "tests"): on
+its daily run it drafts a fix of the named tests, in the test files only, and opens a pull request for the owner.
+
+Standard library only. `alert` needs GITHUB_TOKEN (issues: write) and GITHUB_REPOSITORY, and reads ITEMS (JSON: the
+failing tests, [] to close) and optionally NOTE and RUN_URL.
 """
 import hashlib
 import importlib.util
@@ -44,8 +47,7 @@ TESTS = [sys.executable, "-m", "unittest", "discover", "-s", "engine/tests", "-v
 OUTSIDE_MAX = 10          # more failing tests than this on unchanged files is not a dated fixture: stop
 NOT_LOADED = "unittest.loader._FailedTest"     # a test file that could not be imported
 API = "https://api.github.com"
-TITLES = {"outside": "Engine tests fail though the code did not change (the site still publishes)",
-          "clock": "Engine tests that will start failing on a coming date"}
+TITLE = "Engine tests fail though the code did not change (the site still publishes)"
 MARK = "<!-- test-gate: %s -->"
 
 
@@ -211,31 +213,27 @@ def run(store, command=None, now=None, env=None, repo="."):
 
 # --- the owner's issue ------------------------------------------------------------------------------------------------
 
-def body(kind, items, note="", run_url=""):
-    """The issue text. ``items``: test ids (outside) or [id, first failing date] pairs (clock)."""
-    listed = "".join(f"- `{i[0]}` from {i[1]}\n" if isinstance(i, list) else f"- `{i}`\n" for i in items)
+def body(items, note="", run_url=""):
+    """The issue text. ``items``: the failing tests' ids."""
+    listed = "".join(f"- `{i}`\n" for i in items)
     seen = f" ([run]({run_url}))" if run_url else ""
-    if kind == "outside":
-        text = ("The Data pipeline's engine tests are failing" + seen + ", but not because of a change"
-                + (f": {note}" if note else "") + ". The cause is outside the code, most often a date written into "
-                "a test that the calendar has now passed. **The pipeline did not stop: the site is still built and "
-                "published.**\n\nFailing:\n" + listed +
-                "\nTo fix: give the test a fixed clock instead of the real one (README, \"Tests and the "
-                "calendar\"). Until then any change that fails another test still stops the build.\n")
-    else:
-        text = ("These engine tests pass today and fail with the clock moved forward" + seen + ". From the date shown, "
-                "each would fail in the Data pipeline with no change to the code.\n\n" + listed +
-                "\nTo fix: give the test a fixed clock instead of the real one (README, \"Tests and the "
-                "calendar\"). To see one fail: `python .github/scripts/clock_check.py --at DATE --only TEST`.\n")
-    return text + "\nThis issue is kept by `.github/scripts/test_gate.py` and closes itself when the list is empty.\n\n" \
+    text = ("The Data pipeline's engine tests are failing" + seen + ", but not because of a change"
+            + (f": {note}" if note else "") + ". The cause is outside the code, most often a date written into "
+            "a test that the calendar has now passed. **The pipeline did not stop: the site is still built and "
+            "published.**\n\nFailing:\n" + listed +
+            "\nThe Reader repair job drafts a fix on its next daily run and opens a pull request (the tests only, "
+            "never the code they test; at most 3 tries). Merge it, or fix the test by hand: give it a fixed clock "
+            "instead of the real one (README, \"Tests and the calendar\"). Until then any change that fails "
+            "another test still stops the build.\n")
+    return text + "\nThis issue is kept by `.github/scripts/test_gate.py` and closes itself when the tests pass.\n\n" \
         + MARK % json.dumps(items, sort_keys=True)
 
 
-def alert(kind, items, call, note="", run_url="", dry=False, log=print):
-    """Keep the one open issue titled TITLES[kind] in step with ``items``: open it, rewrite it when the list
-    changed (with a comment), close it when the list is empty. ``call(method, path, body)`` is the API for the
-    repository's issues. Returns what it did: opened, updated, closed, unchanged or none."""
-    title = TITLES[kind]
+def alert(items, call, note="", run_url="", dry=False, log=print):
+    """Keep the one open issue titled TITLE in step with ``items``: open it, rewrite it when the list changed (with
+    a comment), close it when the list is empty. ``call(method, path, body)`` is the API for the repository's
+    issues. Returns what it did: opened, updated, closed, unchanged or none."""
+    title = TITLE
     found = [i for i in call("GET", "?state=open&per_page=100", None)
              if i.get("title") == title and "pull_request" not in i]
     issue = found[0] if found else None
@@ -245,11 +243,10 @@ def alert(kind, items, call, note="", run_url="", dry=False, log=print):
         log(f"closing issue #{issue['number']}")
         if not dry:
             call("POST", f"/{issue['number']}/comments",
-                 {"body": "The engine tests pass" + (" on every coming date checked" if kind == "clock" else " again")
-                  + (f" ([run]({run_url}))." if run_url else ".")})
+                 {"body": "The engine tests pass again" + (f" ([run]({run_url}))." if run_url else ".")})
             call("PATCH", f"/{issue['number']}", {"state": "closed"})
         return "closed"
-    text = body(kind, items, note, run_url)
+    text = body(items, note, run_url)
     if not issue:
         log(f"opening an issue: {title}\n{text}")
         if not dry:
@@ -282,10 +279,10 @@ def main(argv):
     if argv and argv[0] == "alert":
         env = os.environ
         items = json.loads(env.get("ITEMS") or "[]")
-        if env.get("KIND") not in TITLES or not isinstance(items, list):
-            print("::error::alert: KIND or ITEMS not understood")
+        if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+            print("::error::alert: ITEMS not understood")
             return 1
-        did = alert(env["KIND"], items, issues_api(env["GITHUB_REPOSITORY"], env["GITHUB_TOKEN"]),
+        did = alert(items, issues_api(env["GITHUB_REPOSITORY"], env["GITHUB_TOKEN"]),
                     env.get("NOTE", ""), env.get("RUN_URL", ""), dry="--dry-run" in argv)
         print(f"issue: {did}" + (" (dry run: nothing was written)" if "--dry-run" in argv else ""))
         return 0

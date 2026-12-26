@@ -20,14 +20,17 @@ loads patched code; the patched code runs only in `sanity` and in the unit suite
 Order, static first (none of these runs patched code, so a patch cannot game them):
   1. paths      the diff touches only the target's paths (a reader: engine/listing_sources/<folder>/** and
                 engine/tests/**; the repair job itself: SELF_EDITABLE; an AI job, ai:photos.analyse or ai:summary:
-                AI_EDITABLE and engine/tests/**), never PROTECTED; text files only, no symlink, no mode change, no
-                binary
+                AI_EDITABLE and engine/tests/**; the engine tests, "tests": the test modules engine/tests/**.py and
+                nothing they test), never PROTECTED; text files only, no symlink, no mode change, no binary
   2. secrets    no credential shapes in the added lines
   3. leak       no run of LEAK_RUN (40) characters of the saved pages' prose or listing links, and no street address
                 from them, in the added lines (markup and key names are fine: fixtures must be hand-made)
   4. weakening  existing test files: no test method removed, no assertion removed or changed, no new skip; existing
                 non-Python test files untouched; a changed existing test file is named in the PR; no test module
                 (new or changed) gains a hook into the runner (load_tests, assignments into unittest, sys, builtins)
+  4a. dates     (the engine tests) no added line holds a calendar date the file did not hold before: a test that
+                fails because the calendar passed a date in it is given a clock of its own, not a newer date that
+                fails again later
   4b. purity    (AI targets) engine/ai_answers.py still parses and stays pure: imports json and re only, no import
                 from, no exec/eval/open/getattr-style builtins, no dunder attribute; so a patch there cannot reach the
                 prompts, the checks or the publishing rules in the big files
@@ -36,7 +39,8 @@ Then, in the sandbox:
   6. sanity     the patched reader on the saved pages returns at least MIN_ROWS rows (1 for a reader that reads
                 listing pages, of which one was saved), MIN_WELL_FORMED of them with a price, an address in the right
                 place and (for sale and sold) a date, and MIN_IN_WINDOW of the dated rows inside the harvest's window
-                (the repair job itself: its canary run passes; an AI job: the saved failing output, replayed through
+                (the repair job itself and the engine tests: the canary run passes; an AI job: the saved failing
+                output, replayed through
                 the job's own code path with the patch, gives a well-formed record that passes the publish guard;
                 no AI call is made)
 Results 5 and 6 come from running the patch, so a hostile patch could fake them; 1-4 and the owner's review cannot be.
@@ -71,6 +75,9 @@ SELF_EDITABLE = ("engine/repair/candidates.py", "engine/repair/fetch.py", "engin
 # the checks and the publishing rules (engine/listing_analysis.py, engine/listing_summary.py).
 AI_TARGETS = {"ai:photos.analyse": "photos.analyse", "ai:summary": "summary"}
 AI_EDITABLE = ("engine/ai_answers.py",)
+# The engine tests themselves (target "tests"): tests that fail though no code changed, named by the Data pipeline's
+# record (.github/scripts/test_gate.py). Test modules only: never the code they test, never a fixture file.
+TESTS_TARGET = "tests"
 PURE_IMPORTS = {"json", "re"}
 IMPURE_NAMES = {"exec", "eval", "compile", "__import__", "open", "globals", "locals", "vars", "setattr", "getattr",
                 "delattr", "breakpoint", "input", "memoryview", "__builtins__", "__loader__", "__spec__", "importlib"}
@@ -172,8 +179,8 @@ def parse_diff(text):
 
 
 def target_folder(target):
-    """'reader:<folder>' -> folder; 'self' or an AI target -> None. ValueError for anything else."""
-    if target == "self" or target in AI_TARGETS:
+    """'reader:<folder>' -> folder; 'self', 'tests' or an AI target -> None. ValueError for anything else."""
+    if target in ("self", TESTS_TARGET) or target in AI_TARGETS:
         return None
     kind, _, folder = str(target).partition(":")
     if kind != "reader" or not FOLDER.fullmatch(folder):
@@ -194,6 +201,8 @@ def path_allowed(path, target):
         return False
     if target in AI_TARGETS:
         return path in AI_EDITABLE or (path.startswith(TEST_DIR) and path.endswith(TEXT_SUFFIXES))
+    if target == TESTS_TARGET:
+        return path.startswith(TEST_DIR) and path.endswith(".py")
     folder = target_folder(target)
     if folder is None:
         return path in SELF_EDITABLE
@@ -423,6 +432,31 @@ def check_existing_tests(changes, base_file, new_file):
             if added:
                 problems.append(f"{c.path}: changes how the tests run ({', '.join(sorted(added))})")
     return problems, changed
+
+
+DATE_TEXT = re.compile(r"(?<!\d)(20\d\d)-(\d\d)-(\d\d)(?!\d)")
+DATE_CALL = re.compile(r"\b(?:datetime|date)\(\s*(20\d\d)\s*,\s*(\d{1,2})\s*,\s*(\d{1,2})\b")
+
+
+def dates_in(text):
+    """The calendar dates written in a piece of Python: "2026-11-23", date(2026, 11, 23), datetime(2026, 11, 23, ...)."""
+    return {tuple(int(v) for v in m.groups()) for rule in (DATE_TEXT, DATE_CALL) for m in rule.finditer(text)}
+
+
+def check_dates(changes, base_file):
+    """Problems when a changed existing test module gains a calendar date it did not hold (the engine tests target).
+    A test that fails because the calendar passed a date in it is repaired by giving it a clock (one of its own
+    dates); a newer date would only fail again later."""
+    problems = []
+    for c in changes:
+        base = base_file(c.path) if c.path.startswith(TEST_DIR) else None
+        if base is None:
+            continue   # a new file: nothing in it can make an existing test pass
+        new = sorted(dates_in("\n".join(c.added)) - dates_in(base))
+        if new:
+            problems.append(f"{c.path}: adds {len(new)} calendar date(s) the file did not hold "
+                            f"({', '.join('%04d-%02d-%02d' % d for d in new[:3])}): give the test a clock, not new dates")
+    return problems
 
 
 def check_purity(changes, new_file):
@@ -811,6 +845,8 @@ def static_checks(changes, target, base_file, new_file, pages_dir=None, secrets=
         results["leak"] = check_leaks(changes, pages_dir, base_text)
     weak, changed = check_existing_tests(changes, base_file, new_file)
     results["weakening"] = weak
+    if target == TESTS_TARGET:
+        results["dates"] = check_dates(changes, base_file)
     if target in AI_TARGETS:
         results["purity"] = check_purity(changes, new_file)
     return results, changed, loosening_hints(changes, folder)
@@ -846,7 +882,7 @@ def judge(repo, target, patch_path, pages_dir, base_ref="HEAD", canary_cmd=None)
         report["problems"].append("the working tree does not match the patch")
         return report
     results, changed, hints = static_checks(changes, target, base_file, new_file,
-                                            pages_dir if target != "self" else None, repo=repo)
+                                            pages_dir if target not in ("self", TESTS_TARGET) else None, repo=repo)
     report["checks"] = {name: ("pass" if not found else "fail") for name, found in results.items()}
     report["changedTests"], report["loosening"] = changed, hints
     for found in results.values():
@@ -867,7 +903,8 @@ def judge(repo, target, patch_path, pages_dir, base_ref="HEAD", canary_cmd=None)
             return report
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    if target == "self":
+    canary = target in ("self", TESTS_TARGET)   # both were picked because the canary fails: it must pass again
+    if canary:
         cmd, timeout, extra = canary_cmd or ["python3", "-m", "engine.repair.job", "canary"], CANARY_TIMEOUT, None
     elif target in AI_TARGETS:
         cmd = ["python3", "-m", "engine.repair.gate", "ai-sanity", "--evidence", "_pages", "--out", "_out/sanity.json"]
@@ -877,7 +914,7 @@ def judge(repo, target, patch_path, pages_dir, base_ref="HEAD", canary_cmd=None)
         timeout, extra = SANITY_TIMEOUT, {"_pages": pages_dir}
     code, out, level, work = run_sandboxed(repo, cmd, timeout, extra)
     try:
-        if target == "self":
+        if canary:
             report["sanity"] = {"canary": "pass" if code == 0 else "fail"}
             report["checks"]["sanity"] = report["sanity"]["canary"]
             if code != 0:

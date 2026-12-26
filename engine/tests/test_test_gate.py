@@ -235,40 +235,32 @@ class Issues:
 class AlertTests(unittest.TestCase):
     def test_one_issue_opened_kept_in_step_and_closed(self):
         api = Issues({"number": 24, "state": "open", "title": "Fix map view", "body": ""},
-                     {"number": 30, "state": "open", "title": tg.TITLES["outside"], "body": "", "pull_request": {}})
+                     {"number": 30, "state": "open", "title": tg.TITLE, "body": "", "pull_request": {}})
         log = []
-        self.assertEqual(tg.alert("outside", [], api, log=log.append), "none")
-        self.assertEqual(tg.alert("outside", [PHOTO], api, "the same files passed", "https://x/run/1", log=log.append),
-                         "opened")
+        self.assertEqual(tg.alert([], api, log=log.append), "none")
+        self.assertEqual(tg.alert([PHOTO], api, "the same files passed", "https://x/run/1", log=log.append), "opened")
         issue = api.issues[-1]
-        self.assertEqual(issue["title"], tg.TITLES["outside"])
+        self.assertEqual(issue["title"], tg.TITLE)
         self.assertIn(f"- `{PHOTO}`", issue["body"])
         self.assertIn("still built and published", issue["body"])
+        self.assertIn("opens a pull request", issue["body"])                      # the Reader repair job's fix
         self.assertIn("(https://x/run/1)", issue["body"])
-        self.assertEqual(tg.alert("outside", [PHOTO], api, "another run's note", "https://x/run/2", log=log.append),
-                         "unchanged")
-        self.assertEqual(tg.alert("outside", [PHOTO, "a.B.c"], api, log=log.append), "updated")
+        self.assertEqual(tg.alert([PHOTO], api, "another run's note", "https://x/run/2", log=log.append), "unchanged")
+        self.assertEqual(tg.alert([PHOTO, "a.B.c"], api, log=log.append), "updated")
         self.assertIn("- `a.B.c`", issue["body"])
-        self.assertEqual(tg.alert("clock", [], api, log=log.append), "none")           # the other kind's issue is its own
-        self.assertEqual(tg.alert("outside", [], api, log=log.append), "closed")
+        self.assertEqual(tg.alert([], api, log=log.append), "closed")
         self.assertEqual(issue["state"], "closed")
         self.assertEqual([i["state"] for i in api.issues[:2]], ["open", "open"])       # nobody else's issue is touched
 
-    def test_the_clock_issue_names_each_test_and_its_date(self):
-        api = Issues()
-        tg.alert("clock", [["a.B.c", "2027-01-02"]], api, log=lambda m: None)
-        self.assertEqual(api.issues[0]["title"], tg.TITLES["clock"])
-        self.assertIn("- `a.B.c` from 2027-01-02", api.issues[0]["body"])
-
     def test_a_dry_run_writes_nothing(self):
         api = Issues()
-        self.assertEqual(tg.alert("outside", [PHOTO], api, dry=True, log=lambda m: None), "opened")
+        self.assertEqual(tg.alert([PHOTO], api, dry=True, log=lambda m: None), "opened")
         self.assertEqual(api.calls, [("GET", "?state=open&per_page=100")])
 
 
 class WorkflowTests(unittest.TestCase):
     PIPELINE = (WF / "pipeline.yml").read_text()
-    CLOCK = (WF / "clock-check.yml").read_text()
+    REPAIR = (WF / "reader-repair.yml").read_text()
 
     def job(self, text, name):
         return re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.S | re.M)[1]
@@ -283,39 +275,26 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(run.index("Check out the harvest store"), run.index("name: Engine tests"))   # the record's home
         self.assertLess(run.index("name: Engine tests"), run.index("name: Save the harvest store"))  # and its save
 
-    def test_the_issue_jobs_can_write_issues_and_nothing_else(self):
-        for text, needs in ((self.PIPELINE, "run"), (self.CLOCK, "check")):
-            job = self.job(text, "tests-alert")
-            self.assertIn(f"    needs: {needs}\n", job)
-            self.assertIn("    permissions:\n      contents: read", job)
-            self.assertEqual(sorted(re.findall(r"^      ([a-z-]+): (?:read|write)", job, re.M)), ["contents", "issues"])
-            self.assertIn("python3 .github/scripts/test_gate.py alert", job)
-            self.assertNotIn("pip install", job)                      # no outside package runs with the issues token
-            self.assertNotIn("${{ needs", job[job.index("run: "):])   # values reach the script through env only
-        alert = self.job(self.PIPELINE, "tests-alert")
-        self.assertIn("needs.run.outputs.tests == 'outside' || needs.run.outputs.tests == 'recovered'", alert)
+    def test_the_issue_job_can_write_issues_and_nothing_else(self):
+        job = self.job(self.PIPELINE, "tests-alert")
+        self.assertIn("    needs: run\n", job)
+        self.assertIn("    permissions:\n      contents: read", job)
+        self.assertEqual(sorted(re.findall(r"^      ([a-z-]+): (?:read|write)", job, re.M)), ["contents", "issues"])
+        self.assertIn("python3 .github/scripts/test_gate.py alert", job)
+        self.assertNotIn("pip install", job)                      # no outside package runs with the issues token
+        self.assertNotIn("${{ needs", job[job.index("run: "):])   # values reach the script through env only
+        self.assertIn("needs.run.outputs.tests == 'outside' || needs.run.outputs.tests == 'recovered'", job)
 
-    def test_the_clock_check_is_pinned_and_can_never_stop_a_build(self):
-        self.assertIn("permissions: {}", self.CLOCK)
-        check = self.job(self.CLOCK, "check")
-        self.assertEqual(re.findall(r"^      ([a-z-]+): (?:read|write)", check, re.M), ["contents"])
-        self.assertIn("pip install --require-hashes -r .github/scripts/requirements-clock.txt", check)
-        pinned = {}
-        for f in WF.glob("*.yml"):
-            if f.name != "clock-check.yml":
-                for action, sha in re.findall(r"uses: ([\w./-]+)@([0-9a-f]{40})", f.read_text()):
-                    pinned.setdefault(action, set()).add(sha)
-        uses = re.findall(r"uses: (\S+)", self.CLOCK)
-        self.assertTrue(uses)
-        for u in uses:
-            action, _, sha = u.partition("@")
-            self.assertIn(sha, pinned.get(action, ()), u)              # the same SHA the other workflows use
-        for f in WF.glob("*.yml"):                                     # nothing waits for it or is started by it
-            if f.name != "clock-check.yml":
-                self.assertNotIn("Test clock check", f.read_text(), f.name)
-        for line in (ROOT / ".github/scripts/requirements-clock.txt").read_text().splitlines():
-            if line.strip() and not line.startswith("#"):
-                self.assertRegex(line, r"^[\w.-]+==[\w.]+ --hash=sha256:[0-9a-f]{64}$")
+    def test_the_repair_job_reads_the_same_record(self):
+        """The record this step writes is the one the Reader repair job picks its tests repair from."""
+        self.assertIn(f'git show FETCH_HEAD:{tg.RECORD} > "$RUNNER_TEMP/repair/tests-record.json"', self.REPAIR)
+        self.assertIn('--tests-record "$RUNNER_TEMP/repair/tests-record.json"', self.REPAIR)
+        from engine.repair import candidates
+        self.assertEqual(candidates.TESTS_MAX, tg.OUTSIDE_MAX)
+        with tempfile.TemporaryDirectory() as tmp:
+            _, _, save = tg.decide(False, [PHOTO], "k1", PASSED, NOW)
+            Path(tmp, "tests.json").write_text(json.dumps(save))
+            self.assertEqual(candidates.failing_tests(Path(tmp, "tests.json")), ([PHOTO], "2026-12-24"))
 
 
 if __name__ == "__main__":

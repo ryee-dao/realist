@@ -573,6 +573,7 @@ jobs:
   # Tells the owner when the engine tests fail with no change to the code (the build above went on: see its "Engine
   # tests" step), and takes it back when they pass again: one issue, opened, rewritten when the list of tests changes,
   # closed (.github/scripts/test_gate.py alert). Only on those two outcomes, so an ordinary run starts no job here.
+  # The fix itself is drafted by the Reader repair job's daily run, as a pull request (reader-repair.yml).
   # Its own job: the token that can write issues is in no job that runs the engine or the tests.
   tests-alert:
     needs: run
@@ -591,7 +592,6 @@ jobs:
       - name: Open, update or close the issue
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          KIND: outside
           ITEMS: ${{ needs.run.outputs.tests == 'outside' && needs.run.outputs.tests_failing || '[]' }}
           NOTE: ${{ needs.run.outputs.tests_note }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

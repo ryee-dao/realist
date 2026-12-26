@@ -18,7 +18,10 @@ name: Reader repair
 #            its tests, the error and the saved pages or output, and the gate (engine/repair/gate.py: paths, secrets,
 #            leak, test weakening, purity for AI targets, then the unit suite and a sanity read or replay inside a
 #            sandbox with no network and no secrets) judges the change. On the daily run, a failing canary instead
-#            drafts a fix of the repair job's non-gate code, judged by the same unchanged gate.
+#            drafts a fix of the repair job's non-gate code, judged by the same unchanged gate; or, when the canary
+#            fails because engine tests fail though the code did not change (the Data pipeline's record,
+#            build-state/tests.json on the data branch: .github/scripts/test_gate.py; most often a date in a test that
+#            the calendar has passed), a fix of those tests: test modules only, never the code they test.
 #   open-pr  contents and pull-requests write, nothing else: takes the vetted patch as an artifact, re-checks it with
 #            the base tree's gate (static checks only: no code from the patch runs here), applies it on
 #            reader-repair/<site> and opens the PR.
@@ -154,6 +157,18 @@ jobs:
           else
             rm -f "$RUNNER_TEMP/repair/ai-health.json"; echo "No AI health record on the data branch."
           fi
+      # The Data pipeline's record of its engine tests (.github/scripts/test_gate.py): the tests that fail though the
+      # code did not change, if any. Test names and dates only.
+      - name: Read the engine tests' record, if there is one
+        if: env.TARGET_MODE == 'self'
+        continue-on-error: true
+        run: |
+          if git fetch --quiet --depth 1 origin data 2>/dev/null \
+              && git show FETCH_HEAD:build-state/tests.json > "$RUNNER_TEMP/repair/tests-record.json" 2>/dev/null; then
+            echo "Read the engine tests' record."
+          else
+            rm -f "$RUNNER_TEMP/repair/tests-record.json"; echo "No engine tests record on the data branch."
+          fi
       - name: List open pull requests
         env:
           GH_TOKEN: ${{ github.token }}
@@ -174,6 +189,7 @@ jobs:
           python -m engine.repair.job select --target "$TARGET_MODE" --site "$SITE_INPUT" \
             --store "$RUNNER_TEMP/repair-memory/state.json" --out "$RUNNER_TEMP/repair/selection.json" \
             --listings harvested-listings --watch "$RUNNER_TEMP/watch" --ai-health "$RUNNER_TEMP/repair/ai-health.json" \
+            --tests-record "$RUNNER_TEMP/repair/tests-record.json" \
             --open-branches "$RUNNER_TEMP/repair/open-branches.txt" || true
           # the failure records hold publishers' links and text: gone before anything else runs
           rm -rf harvested-listings sealed "$RUNNER_TEMP/watch" "$RUNNER_TEMP/vault"
@@ -200,17 +216,25 @@ jobs:
       - name: Run the canary again for the self-repair's prompt
         if: steps.select.outputs.target == 'self'
         run: python -m engine.repair.job canary > "$RUNNER_TEMP/repair/canary.log" 2>&1 || true
+      - name: Run the failing engine tests again for the tests repair's prompt
+        if: steps.select.outputs.target == 'tests'
+        timeout-minutes: 20
+        run: |
+          python -m engine.repair.job tests-log --selection "$RUNNER_TEMP/repair/selection.json" \
+            --out "$RUNNER_TEMP/repair/canary.log" || true
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4.4.0
         if: >-
           steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
-          steps.select.outputs.target == 'self' || startsWith(steps.select.outputs.target, 'ai:'))
+          steps.select.outputs.target == 'self' || steps.select.outputs.target == 'tests' ||
+          startsWith(steps.select.outputs.target, 'ai:'))
         with:
           node-version: 22
       - name: Install Claude Code
         if: >-
           steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
-          steps.select.outputs.target == 'self' || startsWith(steps.select.outputs.target, 'ai:'))
+          steps.select.outputs.target == 'self' || steps.select.outputs.target == 'tests' ||
+          startsWith(steps.select.outputs.target, 'ai:'))
         # the exact version Photo tags and Listing summaries use (.github/claude-code-version; README "Listing tags")
         run: npm install -g "@anthropic-ai/claude-code@$(tr -d '[:space:]' < .github/claude-code-version)" || echo "::warning::Claude Code could not be installed"
       # An AI job: ONE call on a hand-made listing through the job's own code, prompts and flags; its raw output stays
@@ -231,7 +255,8 @@ jobs:
       - id: ready
         if: >-
           steps.select.outputs.site != '' && (steps.fetch.outputs.fetched == 'saved' ||
-          steps.select.outputs.target == 'self' || steps.evidence.outputs.evidence == 'saved')
+          steps.select.outputs.target == 'self' || steps.select.outputs.target == 'tests' ||
+          steps.evidence.outputs.evidence == 'saved')
         run: |
           mkdir -p "$RUNNER_TEMP/base"
           git archive HEAD engine .github/scripts | tar -x -C "$RUNNER_TEMP/base"
@@ -247,7 +272,7 @@ jobs:
           TARGET: ${{ steps.select.outputs.target }}
         run: |
           extra=()
-          if [ "$TARGET" = self ]; then extra=(--canary-log "$RUNNER_TEMP/repair/canary.log")
+          if [ "$TARGET" = self ] || [ "$TARGET" = tests ]; then extra=(--canary-log "$RUNNER_TEMP/repair/canary.log")
           else extra=(--pages "$RUNNER_TEMP/repair/pages"); fi
           (cd "$RUNNER_TEMP/base" && python -m engine.repair.job claude --repo "$GITHUB_WORKSPACE" \
             --selection "$RUNNER_TEMP/repair/selection.json" --store "$RUNNER_TEMP/repair-memory/state.json" \

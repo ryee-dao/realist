@@ -56,6 +56,9 @@ REFUSED_REST_HOURS = 24
 KINDS = ("for_sale", "sold", "rent")
 BRANCH_PREFIX = "reader-repair/"
 SELF = "self"
+TESTS = "tests"                  # the engine tests (gate.TESTS_TARGET): its site key, branch reader-repair/tests
+TESTS_MAX = 10                   # as many failing tests as the pipeline lets through (test_gate.py OUTSIDE_MAX)
+TEST_ID = re.compile(r"test_[a-z0-9_]{1,60}(?:\.[A-Za-z_][A-Za-z0-9_]{0,120}){1,2}")
 
 REFUSAL = runlog.REFUSAL_TEXT    # the run log's words (engine/runlog.py), one definition for every job
 NETWORK = runlog.NETWORK_TEXT
@@ -295,6 +298,22 @@ def pick(records, now, store, open_branches, station_of, paused=(), requested=No
 
 # component -> (repair target, public name: the branch reader-repair/<name>, the PR and the log)
 AI_TARGETS = {"photos.analyse": ("ai:photos.analyse", "ai_photos"), "summary": ("ai:summary", "ai_summary")}
+
+
+def failing_tests(path):
+    """(test ids, the day they began to fail) from the Data pipeline's record of its engine tests
+    (build-state/tests.json on the data branch, .github/scripts/test_gate.py): the tests that fail though the code
+    did not change, which the pipeline lets through. ([], None) when there is no record, nothing fails that way, or
+    anything in it is not of the expected shape (an id is a test module, class and method name, nothing else)."""
+    try:
+        outside = json.loads(Path(path).read_text()).get("outside")
+        tests, since = outside["tests"], str(outside["since"])[:10]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return [], None
+    if (not isinstance(tests, list) or not 0 < len(tests) <= TESTS_MAX or not re.fullmatch(r"\d{4}-\d\d-\d\d", since)
+            or not all(isinstance(t, str) and TEST_ID.fullmatch(t) for t in tests)):
+        return [], None
+    return sorted(set(tests)), since
 AI_CODE = re.compile(r"(?:ai|internal|parse)/[A-Za-z][A-Za-z0-9_]{0,63}")
 
 

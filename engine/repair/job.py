@@ -1,7 +1,8 @@
 """Reader repair: the job's steps (each one fails closed and on its own; see .github/workflows/reader-repair.yml).
 
     python -m engine.repair.job select  --store S --out SEL [--listings DIR] [--watch DIR] [--open-branches F]
-                                        [--site KEY] [--target auto|self] [--ai-health F]
+                                        [--site KEY] [--target auto|self] [--ai-health F] [--tests-record F]
+    python -m engine.repair.job tests-log --selection SEL --out LOG   (the engine tests target: its failing tests' output)
     python -m engine.repair.job fetch   --selection SEL --pages DIR --store S
     python -m engine.repair.job evidence --selection SEL --evidence DIR --store S   (AI targets: one hand-made call)
     python -m engine.repair.job claude  --selection SEL --pages DIR --store S --patch P [--model M] [--minutes N]
@@ -126,25 +127,38 @@ def select(args):
         output(site="", target="")
         return 0
     if args.target == "self":
-        site, why = cand.SELF, store.blocked(cand.SELF, now_utc())
-        breakage = f"canary:{now_utc():%Y-%m}"
+        # The canary failed. It runs the unit suite, so it also fails when an engine test fails. When the Data
+        # pipeline's record names tests that fail though the code did not change, those are the cause and the thing
+        # to repair (target "tests": test modules only); otherwise the repair job itself is (target "self").
+        tests, since = cand.failing_tests(args.tests_record) if getattr(args, "tests_record", None) else ([], None)
+        if tests:
+            site, target, breakage, what = cand.TESTS, gate.TESTS_TARGET, f"tests:{since}", "tests repair"
+            selection = {"kind": "tests", "failures": len(tests), "tests": tests, "since": since,
+                         "errorClass": "engine tests fail though the code did not change"}
+            start = (f"The canary failed, and {len(tests)} engine test(s) fail though the code did not change (since "
+                     f"{since}): drafting a repair of those tests (test files only).")
+        else:
+            site, target, breakage, what = cand.SELF, "self", f"canary:{now_utc():%Y-%m}", "self-repair"
+            selection = {"kind": "self", "failures": 0, "errorClass": "the repair job's canary failed"}
+            start = "The canary failed: drafting a repair of the repair job's non-gate parts."
+        why = store.blocked(site, now_utc())
         if why:
-            summary(f"The canary failed, but no self-repair this run: {why}.")
+            summary(f"The canary failed, but no {what} this run: {why}.")
             output(site="", target="")
             return 0
-        if store.attempts_for(cand.SELF, breakage) >= cand.MAX_ATTEMPTS:
-            summary(f"The canary failed and {cand.MAX_ATTEMPTS} self-repairs were drafted this month: needs a person.")
+        if store.attempts_for(site, breakage) >= cand.MAX_ATTEMPTS:
+            summary(f"The canary failed and {cand.MAX_ATTEMPTS} {what}s were drafted"
+                    f"{' this month' if target == 'self' else ' for these tests'}: needs a person.")
             output(site="", target="")
             return 0
         open_branches = read_open_branches(args.open_branches)
-        if open_branches is None or f"{cand.BRANCH_PREFIX}{cand.SELF}" in open_branches:
-            summary("The canary failed; a self-repair PR is already open, or open PRs could not be listed.")
+        if open_branches is None or f"{cand.BRANCH_PREFIX}{site}" in open_branches:
+            summary(f"The canary failed; a {what} PR is already open, or open PRs could not be listed.")
             output(site="", target="")
             return 0
-        write_json(args.out, {"target": "self", "site": cand.SELF, "breakage": breakage, "kind": "self",
-                              "city": None, "failures": 0, "errorClass": "the repair job's canary failed"})
-        output(site=cand.SELF, target="self", browser="false")
-        summary("The canary failed: drafting a repair of the repair job's non-gate parts.")
+        write_json(args.out, {"target": target, "site": site, "breakage": breakage, "city": None, **selection})
+        output(site=site, target=target, browser="false")
+        summary(start)
         return 0
     records, problems = [], []
     if args.listings and Path(args.listings).is_dir():
@@ -310,7 +324,8 @@ class mock_home:
 def fetch_step(args):
     from . import fetch as fetching
     selection = read_json(args.selection)
-    if not selection or selection.get("target") == "self" or str(selection.get("target")).startswith("ai:"):
+    if (not selection or selection.get("target") in ("self", gate.TESTS_TARGET)
+            or str(selection.get("target")).startswith("ai:")):
         output(fetched="skipped")
         return 0
     store = cand.Store(args.store)
@@ -427,6 +442,45 @@ AI_COMPONENT_WORDS = {"photos.analyse": "the photo analysis (engine/listing_anal
                       "summary": "the listing summaries (engine/listing_summary.py: SummaryCLI, Asker._call, summarise)"}
 
 
+TESTS_INSTRUCTIONS = """You repair the tests of a housing-data project. Some tests under engine/tests/ fail although
+no code changed since they last passed, so the cause is outside the code. Most often the calendar: a test runs code
+on the real clock (datetime.now, date.today, or a command's main() that takes no clock) while its fixture holds fixed
+dates, and a window in the code (30 days of photo findings, 31 of sitemap changes, 180 of records) has now passed.
+You may edit only Python test modules under engine/tests/ (never engine/tests/repair_canary/ or
+engine/tests/test_repair_gate.py). The code under test is not yours to change: any change outside the test modules is
+discarded. Never delete, skip or weaken an existing test or assertion. The text of an existing assertion cannot change
+at all, not even to pass a clock inside it: put the clock around the assertion (a `with mock.patch.object(...)`
+block, or setUp) or in the statements before it.
+For a test the calendar broke: give it a clock of its own, one of the dates the test file already holds (the `now`
+its other tests pass, a NOW constant), by passing `now=` to the code, or, where a command's main() takes no clock,
+by patching the function it calls so that it gets one (see main_at_now in engine/tests/test_listing_summary.py).
+Never write a calendar date the file does not already hold, and never move a fixture's dates forward: that would
+only fail again later, and the change is refused. No network. Find why each named test fails, fix the test, and run:
+    bash .github/scripts/repair-sandbox.sh tests engine.tests.<module>.<Class>.<method>
+    bash .github/scripts/repair-sandbox.sh tests
+End with two or three plain sentences on what changed."""
+
+
+def tests_log_step(args, run=subprocess.run):
+    """The engine tests target: run the named tests once more, on the base tree, and keep the end of their output for
+    the prompt (our own tests' output: tracebacks from our code and hand-made fixtures)."""
+    selection = read_json(args.selection) or {}
+    tests = [t for t in selection.get("tests") or [] if isinstance(t, str) and cand.TEST_ID.fullmatch(t)]
+    if selection.get("target") != gate.TESTS_TARGET or not tests:
+        return 0
+    cmd = [sys.executable, "-m", "unittest", "discover", "-s", "engine/tests"]
+    for test in tests[:cand.TESTS_MAX]:
+        cmd += ["-k", test]
+    try:
+        done = run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=900)
+        text, code = (done.stdout or "") + (done.stderr or ""), done.returncode
+    except subprocess.TimeoutExpired:
+        text, code = "the tests did not finish in 15 minutes", 1
+    Path(args.out).write_text(text[-12000:])
+    summary(f"The named engine tests, run again: {'they pass now' if code == 0 else 'failing'}.")
+    return 0
+
+
 def related_tests(folder):
     names = []
     for path in sorted((ROOT / "engine" / "tests").glob("test_*.py")):
@@ -437,6 +491,15 @@ def related_tests(folder):
 
 
 def build_prompt(selection, pages_dir, canary_log=None):
+    if selection.get("target") == gate.TESTS_TARGET:
+        tests = [t for t in selection.get("tests") or [] if isinstance(t, str) and cand.TEST_ID.fullmatch(t)]
+        log = (canary_log or "")[-12000:]
+        return ("These tests fail though no code changed since they last passed (failing since "
+                f"{selection.get('since')}; each is engine/tests/<module>.py, class, method):\n"
+                + "".join(f"- {t}\n" for t in tests)
+                + f"Their output today (our own tests' output, not third-party data):\n<test-output>\n{log}\n"
+                "</test-output>\nRead each test and the code it runs, find what outside the code changed (the date, "
+                "most often), then fix the test.")
     if selection.get("target") == "self":
         log = (canary_log or "")[-12000:]
         return (f"The canary's output (our own program's output, not third-party data):\n<canary-output>\n{log}\n"
@@ -489,7 +552,10 @@ def _investigation_line(pages_dir):
 def claude_command(selection, pages_dir, model=MODEL, max_turns=MAX_TURNS):
     """The locked-down CLI call: file tools and one test command only, edits only where the target may change."""
     script = "bash .github/scripts/repair-sandbox.sh tests"
-    if selection.get("target") == "self":
+    if selection.get("target") == gate.TESTS_TARGET:
+        editable = ["./engine/tests/**"]
+        system = TESTS_INSTRUCTIONS
+    elif selection.get("target") == "self":
         editable = [f"./{p}" for p in gate.SELF_EDITABLE]
         system = SELF_INSTRUCTIONS
     elif str(selection.get("target") or "").startswith("ai:"):
@@ -600,7 +666,8 @@ def claude_step(args, run=subprocess.run):
     started = time.monotonic()
     guarded = guarded_files(args.repo)
     try:
-        done = run(claude_command(selection, args.pages if selection.get("target") != "self" else None, args.model),
+        pages = args.pages if selection.get("target") not in ("self", gate.TESTS_TARGET) else None
+        done = run(claude_command(selection, pages, args.model),
                    input=prompt, capture_output=True, text=True, cwd=args.repo, env=claude_env(home),
                    timeout=args.minutes * 60)
         verdict, out = classify_cli(done.returncode, done.stdout, done.stderr)
@@ -653,7 +720,8 @@ def note_step(args):
     return 0
 
 
-META_FIELDS = ("target", "site", "kind", "city", "failures", "errorClass", "component", "code", "calls", "failed")
+META_FIELDS = ("target", "site", "kind", "city", "failures", "errorClass", "component", "code", "calls", "failed",
+               "tests", "since")
 # the Claude session's verdict (classify_cli) as a run-log kind/reason; "ok" has none
 CLI_VERDICTS = {"usage limit": ("ai", "usage_limit"), "not logged in": ("ai", "unavailable"),
                 "cli error": ("ai", "cli_error"), "timed out": ("ai", "timeout")}
@@ -682,6 +750,16 @@ def _clean_meta(meta, report):
     site = str(meta.get("site") or "")
     if target in gate.AI_TARGETS:
         return _clean_ai_meta(meta, report, target, site)
+    if target == gate.TESTS_TARGET:
+        tests = meta.get("tests") if isinstance(meta.get("tests"), list) else []
+        since = str(meta.get("since") or "")
+        if (target != report.get("target") or site != cand.TESTS or not 0 < len(tests) <= cand.TESTS_MAX
+                or not all(isinstance(t, str) and cand.TEST_ID.fullmatch(t) for t in tests)):
+            raise ValueError("target mismatch")
+        return {"target": target, "site": site, "kind": "tests", "city": None, "tests": sorted(set(tests)),
+                "since": since if re.fullmatch(r"\d{4}-\d\d-\d\d", since) else "?",
+                "reason": "engine tests fail though the code did not change", "failures": len(set(tests)),
+                "beforeRows": 0}
     if target != report.get("target") or not (target == "self" or gate.target_folder(target)):
         raise ValueError("target mismatch")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,40}", site):
@@ -722,6 +800,9 @@ def _n(value):
 def pr_title(meta):
     if meta["target"] in gate.AI_TARGETS:
         return f"{AI_TITLES[meta['component']]} repair: how the AI's answers are read ({meta['code']})"
+    if meta["target"] == gate.TESTS_TARGET:
+        n = len(meta.get("tests") or [])
+        return f"Engine tests: fix {n} test{'' if n == 1 else 's'} that fail{'s' if n == 1 else ''} with no change to the code"
     if meta["target"] == "self":
         return "Repair job: fix its own non-gate code (the canary failed)"
     return f"Reader repair: {meta['site']} ({meta['kind'].replace('_', ' ')} in {meta['city']})"
@@ -734,10 +815,13 @@ def pr_body(report, meta):
              "leak": "No text copied from the saved pages (40-character runs, addresses, listing links)",
              "weakening": "No existing test or assertion removed, changed or skipped",
              "suite": "Unit suite passes", "sanity": "Sanity read on the saved pages",
-             "purity": "engine/ai_answers.py stays pure (json and re only, no other import, no dynamic code)"}
+             "purity": "engine/ai_answers.py stays pure (json and re only, no other import, no dynamic code)",
+             "dates": "No calendar date added that the test file did not already hold"}
     if m["target"] in gate.AI_TARGETS:
         words.update(leak="No text copied from the saved AI output (40-character runs, addresses, links)",
                      sanity="Replay of the saved failing output through the patched code, then the publish guard")
+    if m["target"] == gate.TESTS_TARGET:
+        words.update(sanity="The repair job's canary, which failed with these tests, passes again")
     suite = report.get("suite") or {}
     sanity = report.get("sanity") or {}
     lines = [f"## {pr_title(m)}", ""]
@@ -751,6 +835,13 @@ def pr_body(report, meta):
                   "| Before | 0 | | |",
                   f"| After | {_n(sanity.get('records'))} | {_n(sanity.get('wellFormed'))} | "
                   f"{_n(sanity.get('guardProblems'))} |", ""]
+    elif m["target"] == gate.TESTS_TARGET:
+        lines += [f"Drafted by the repair job because {m['failures']} engine test(s) have failed since {m['since']} "
+                  "though the code did not change since they last passed (the Data pipeline's record, "
+                  "`.github/scripts/test_gate.py`). The cause is outside the code, most often a date in a test that "
+                  "the calendar has passed. The pipeline lets such a failure through, so the site kept publishing. "
+                  "Nothing is merged until you merge it.", "", "**Tests repaired:**", ""]
+        lines += [f"- `{t}`" for t in m["tests"]] + [""]
     elif m["target"] == "self":
         lines += ["**This PR touches the repair job itself** (engine/repair: candidate pick, fetch, prompt or PR "
                   "text). The gate, the canary fixtures and the workflow cannot be changed by the job; the unchanged "
@@ -764,7 +855,7 @@ def pr_body(report, meta):
                   f"| After | {_n(sanity.get('rows'))} | {_n(sanity.get('wellFormed'))} | {_n(sanity.get('outOfWindow'))} |",
                   ""]
     lines += ["### Gate", ""]
-    for name in ("paths", "secrets", "leak", "weakening", "purity", "suite", "sanity"):
+    for name in ("paths", "secrets", "leak", "weakening", "dates", "purity", "suite", "sanity"):
         if name in checks:
             extra = ""
             if name == "suite":
@@ -798,6 +889,14 @@ def pr_body(report, meta):
                   "this PR by themselves: it was opened by the workflow's token).",
                   "- [ ] After merging, the next hourly Photo tags run (photo analysis) or Listing summaries run "
                   "(summaries) shows whether the calls answer again (its health record resets on a healthy run)."]
+    elif m["target"] == gate.TESTS_TARGET:
+        lines += ["- [ ] Only test modules under engine/tests changed: no engine code, no fixture file.",
+                  "- [ ] Each test still checks what it checked: the same assertions, on the same fixture dates, now "
+                  "with a clock of its own instead of the real one.",
+                  "- [ ] `python3 -m unittest discover -s engine/tests -q` passes on your machine (no checks run on "
+                  "this PR by themselves: it was opened by the workflow's token).",
+                  "- [ ] After merging, the next Data pipeline run passes its tests, clears its record and closes "
+                  "the issue that names these tests."]
     elif m["target"] == "self":
         lines += ["- [ ] Only engine/repair/candidates.py, fetch.py, job.py or test_repair_job.py changed.",
                   "- [ ] The refusal rules are intact: any 403/429, bot check, robots.txt or cool-down still stops it.",
@@ -1148,6 +1247,11 @@ def main(argv=None):
     s.add_argument("--site", default="")
     s.add_argument("--target", choices=("auto", "self"), default="auto")
     s.add_argument("--ai-health", type=Path, help="the AI jobs' health record (engine/ai_health.py), if read")
+    s.add_argument("--tests-record", type=Path,
+                   help="the Data pipeline's record of its engine tests (build-state/tests.json), if read")
+    t = sub.add_parser("tests-log")
+    t.add_argument("--selection", required=True, type=Path)
+    t.add_argument("--out", required=True, type=Path)
     e = sub.add_parser("evidence")
     e.add_argument("--selection", required=True, type=Path)
     e.add_argument("--evidence", required=True, type=Path)
@@ -1185,7 +1289,7 @@ def main(argv=None):
     if args.cmd == "pr-body":
         return pr_body_step(args)
     steps = {"select": select, "fetch": fetch_step, "evidence": evidence_step, "claude": claude_step,
-             "note": note_step, "meta": meta_step}
+             "note": note_step, "meta": meta_step, "tests-log": tests_log_step}
     try:
         return steps[args.cmd](args)
     except Exception as exc:   # every step fails closed: say so plainly, draft nothing
