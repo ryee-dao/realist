@@ -1,13 +1,11 @@
 {
- "checkedAt": "2026-12-27T06:39:59.336612+00:00",
+ "checkedAt": "2026-12-27T06:48:37.336636+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
    "photoNone": {},
-   "summaryNone": {
-    "715 KENOSHA AVE 23509": "2026-12-27T06:07:25.565696+00:00"
-   }
+   "summaryNone": {}
   },
   "philadelphia": {
    "photoNone": {},
