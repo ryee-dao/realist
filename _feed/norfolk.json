@@ -1,11 +1,11 @@
 {
  "city": "norfolk",
  "kind": "read",
- "readAt": "2026-12-26T16:55:52+00:00",
- "runId": "20261226T164259Z",
+ "readAt": "2026-12-27T14:06:21+00:00",
+ "runId": "20261227T140238Z",
  "samples": [
   {
-   "readAt": "2026-12-26T16:55:52+00:00",
+   "readAt": "2026-12-27T14:06:21+00:00",
    "records": [
     {
      "address": "300 Pefley Dr",
@@ -491,19 +491,11 @@
    "source": "Property assessment and sales files (current and yearly copies)"
   },
   {
-   "readAt": "2026-12-26T16:55:52+00:00",
+   "readAt": "2026-12-27T14:06:21+00:00",
    "records": [
     {
      "address": "9629 11th Bay St",
      "date": "2026-12-15",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "3014 Vimy Ridge Av",
-     "date": "2026-12-11",
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "nominal price (under $10,000)",
@@ -518,8 +510,8 @@
      "verdict": "reject"
     },
     {
-     "address": "817 B Av",
-     "date": "2026-12-10",
+     "address": "3014 Vimy Ridge Av",
+     "date": "2026-12-11",
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "nominal price (under $10,000)",
@@ -534,6 +526,22 @@
      "verdict": "reject"
     },
     {
+     "address": "817 B Av",
+     "date": "2026-12-10",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "813 B Av",
+     "date": "2026-12-10",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
      "address": "5548 Brookville Rd",
      "date": "2026-12-10",
      "kind": "Single family",
@@ -542,8 +550,16 @@
      "verdict": "keep"
     },
     {
-     "address": "813 B Av",
-     "date": "2026-12-10",
+     "address": "5809 Andrea Dr",
+     "date": "2026-12-09",
+     "kind": "Single family",
+     "price": 225000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2463 Jasper Ct",
+     "date": "2026-12-09",
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "nominal price (under $10,000)",
@@ -558,18 +574,10 @@
      "verdict": "reject"
     },
     {
-     "address": "2463 Jasper Ct",
-     "date": "2026-12-09",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "5809 Andrea Dr",
-     "date": "2026-12-09",
+     "address": "9422 Beach View St",
+     "date": "2026-12-03",
      "kind": "Single family",
-     "price": 225000,
+     "price": 349800,
      "reason": null,
      "verdict": "keep"
     },
@@ -590,14 +598,6 @@
      "verdict": "reject"
     },
     {
-     "address": "9422 Beach View St",
-     "date": "2026-12-03",
-     "kind": "Single family",
-     "price": 349800,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
      "address": "1093 Norview Av",
      "date": "2026-12-01",
      "kind": "Single Family - Detached",
@@ -606,17 +606,17 @@
      "verdict": "reject"
     },
     {
-     "address": "817 B Av",
+     "address": "752 A Av",
      "date": "2026-11-30",
-     "kind": "Single Family - Detached",
+     "kind": "Duplex",
      "price": 0,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
-     "address": "752 A Av",
+     "address": "817 B Av",
      "date": "2026-11-30",
-     "kind": "Duplex",
+     "kind": "Single Family - Detached",
      "price": 0,
      "reason": "nominal price (under $10,000)",
      "verdict": "reject"
@@ -782,6 +782,14 @@
      "verdict": "reject"
     },
     {
+     "address": "3745 Wedgefield Av",
+     "date": "2026-10-09",
+     "kind": "Single family",
+     "price": 230000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
      "address": "2100 Dean Dr",
      "date": "2026-10-09",
      "kind": "Single Family - Detached",
@@ -806,12 +814,12 @@
      "verdict": "reject"
     },
     {
-     "address": "3745 Wedgefield Av",
-     "date": "2026-10-09",
-     "kind": "Single family",
-     "price": 230000,
-     "reason": null,
-     "verdict": "keep"
+     "address": "8156 Debbie Cir",
+     "date": "2026-10-07",
+     "kind": "Single Family - Detached",
+     "price": 268960,
+     "reason": "foreclosure or court-ordered sale (deed type)",
+     "verdict": "reject"
     },
     {
      "address": "2400 Shafer St",
@@ -830,12 +838,12 @@
      "verdict": "reject"
     },
     {
-     "address": "8156 Debbie Cir",
-     "date": "2026-10-07",
-     "kind": "Single Family - Detached",
-     "price": 268960,
-     "reason": "foreclosure or court-ordered sale (deed type)",
-     "verdict": "reject"
+     "address": "1644 Columbia Av",
+     "date": "2026-10-06",
+     "kind": "Single family",
+     "price": 440000,
+     "reason": null,
+     "verdict": "keep"
     },
     {
      "address": "1819 Lightwood La",
@@ -846,27 +854,11 @@
      "verdict": "reject"
     },
     {
-     "address": "1644 Columbia Av",
-     "date": "2026-10-06",
-     "kind": "Single family",
-     "price": 440000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
      "address": "4201 Gosnold Av",
      "date": "2026-10-05",
      "kind": "Single Family - Detached",
      "price": 137000,
      "reason": "not an ordinary sale (gift, quitclaim, correction or other deed type)",
-     "verdict": "reject"
-    },
-    {
-     "address": "7909 North Shore Rd",
-     "date": "2026-10-05",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
      "verdict": "reject"
     },
     {
@@ -886,32 +878,8 @@
      "verdict": "reject"
     },
     {
-     "address": "909 Fauquier St",
-     "date": "2026-10-02",
-     "kind": "Single Family - Detached",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "9535 15th Bay St",
-     "date": "2026-10-02",
-     "kind": "Duplex",
-     "price": 0,
-     "reason": "nominal price (under $10,000)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1820 Norview Av",
-     "date": "2026-10-02",
-     "kind": "Single family",
-     "price": 170000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "874 Rugby St",
-     "date": "2026-10-02",
+     "address": "7909 North Shore Rd",
+     "date": "2026-10-05",
      "kind": "Single Family - Detached",
      "price": 0,
      "reason": "nominal price (under $10,000)",
@@ -934,12 +902,36 @@
      "verdict": "reject"
     },
     {
+     "address": "9535 15th Bay St",
+     "date": "2026-10-02",
+     "kind": "Duplex",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
+     "address": "874 Rugby St",
+     "date": "2026-10-02",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
+    },
+    {
      "address": "1820 Norview Av",
-     "date": "2026-10-01",
+     "date": "2026-10-02",
      "kind": "Single family",
-     "price": 67000,
+     "price": 170000,
      "reason": null,
      "verdict": "keep"
+    },
+    {
+     "address": "909 Fauquier St",
+     "date": "2026-10-02",
+     "kind": "Single Family - Detached",
+     "price": 0,
+     "reason": "nominal price (under $10,000)",
+     "verdict": "reject"
     },
     {
      "address": "2804 Westminster Av",
@@ -950,6 +942,14 @@
      "verdict": "reject"
     },
     {
+     "address": "1820 Norview Av",
+     "date": "2026-10-01",
+     "kind": "Single family",
+     "price": 67000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
      "address": "215 Brooke Av #802",
      "date": "2026-09-30",
      "kind": "Condo",
@@ -958,7 +958,7 @@
      "verdict": "keep"
     },
     {
-     "address": "5315 Argall Av",
+     "address": "3502 Norway Pl",
      "date": "2026-09-29",
      "kind": "Single Family - Detached",
      "price": 0,
@@ -966,7 +966,7 @@
      "verdict": "reject"
     },
     {
-     "address": "9565 24th Bay St",
+     "address": "5315 Argall Av",
      "date": "2026-09-29",
      "kind": "Single Family - Detached",
      "price": 0,
