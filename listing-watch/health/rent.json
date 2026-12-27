@@ -1,31 +1,29 @@
 {
- "generatedAt": "2026-12-26T19:15:25+00:00",
+ "generatedAt": "2026-12-27T19:29:18+00:00",
  "minCleanDays": 4,
  "sources": [
   {
    "source": "3JT4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 3,
-   "cleanDays30": 10,
-   "lastClean": "2026-12-26T18:21:44+00:00",
+   "cleanDays7": 4,
+   "cleanDays30": 11,
+   "lastClean": "2026-12-27T18:36:12+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-26T18:21:44+00:00",
+   "lastRead": "2026-12-27T18:36:12+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
-   "warnings": [
-    "read cleanly on 3 of the last 7 days"
-   ]
+   "warnings": []
   },
   {
    "source": "6ZN6",
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 19,
-   "lastClean": "2026-12-26T18:59:28+00:00",
+   "cleanDays30": 20,
+   "lastClean": "2026-12-27T19:12:49+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-26T18:59:28+00:00",
+   "lastRead": "2026-12-27T19:12:49+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -34,11 +32,11 @@
    "source": "CIX4",
    "city": "philadelphia",
    "mode": "rent",
-   "cleanDays7": 5,
-   "cleanDays30": 11,
-   "lastClean": "2026-12-26T18:23:38+00:00",
+   "cleanDays7": 6,
+   "cleanDays30": 12,
+   "lastClean": "2026-12-27T18:38:25+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
-   "lastRead": "2026-12-26T18:23:38+00:00",
+   "lastRead": "2026-12-27T18:38:25+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -51,9 +49,9 @@
    "cleanDays30": 0,
    "lastClean": null,
    "firstRead": "2026-12-08T04:17:00+00:00",
-   "lastRead": "2026-12-20T18:15:37+00:00",
+   "lastRead": "2026-12-27T19:28:51+00:00",
    "lastOutcome": "refused",
-   "coolUntil": "2026-12-27T18:15:37.283426+00:00",
+   "coolUntil": "2027-01-03T19:28:51.582343+00:00",
    "warnings": [
     "read cleanly on 0 of the last 7 days"
    ]
@@ -63,10 +61,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 19,
-   "lastClean": "2026-12-26T18:21:58+00:00",
+   "cleanDays30": 20,
+   "lastClean": "2026-12-27T18:36:27+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-26T18:21:58+00:00",
+   "lastRead": "2026-12-27T18:36:27+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
