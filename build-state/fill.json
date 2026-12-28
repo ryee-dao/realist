@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-28T03:28:46.552743+00:00",
+ "checkedAt": "2026-12-28T06:11:36.370898+00:00",
  "hours": 8,
  "late": false,
  "places": {
@@ -8,7 +8,9 @@
    "summaryNone": {}
   },
   "philadelphia": {
-   "photoNone": {},
+   "photoNone": {
+    "925 S 60 ST 19143": "2026-12-28T06:11:36.370898+00:00"
+   },
    "summaryNone": {}
   }
  }
