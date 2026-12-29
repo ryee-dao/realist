@@ -10,7 +10,7 @@
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2026-12-28",
+    "date": "2026-12-29",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -221,27 +221,27 @@
   },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
-    "date": "2026-12-28",
-    "fetched": 3776,
-    "kept": 2141,
+    "date": "2026-12-29",
+    "fetched": 3815,
+    "kept": 2168,
     "rejected": {
-     "deed covers several properties": 388,
-     "foreclosure or court-ordered sale (deed type)": 78,
-     "no document number": 5,
-     "nominal price (under $10,000)": 1018,
-     "not a residential home type": 133,
+     "deed covers several properties": 390,
+     "foreclosure or court-ordered sale (deed type)": 77,
+     "no document number": 4,
+     "nominal price (under $10,000)": 1027,
+     "not a residential home type": 136,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 13
     }
    },
    "Recorded transfers missing from the yearly files (assessor's table)": {
-    "date": "2026-12-28",
-    "fetched": 299,
-    "kept": 111,
+    "date": "2026-12-29",
+    "fetched": 306,
+    "kept": 113,
     "rejected": {
      "deed covers several properties": 10,
-     "foreclosure or court-ordered sale (deed type)": 22,
+     "foreclosure or court-ordered sale (deed type)": 23,
      "no current parcel record to place the sale": 3,
-     "nominal price (under $10,000)": 149,
+     "nominal price (under $10,000)": 153,
      "not an ordinary sale (gift, quitclaim, correction or other deed type)": 1,
      "same sale filed again under another document": 3
     }
@@ -252,7 +252,7 @@
   "records_pulled": "2026-12-26",
   "safmr_checked": "2026-12-10",
   "safmr_year": "2027",
-  "sales_updated_at": 1798460944
+  "sales_updated_at": 1798547010
  },
  "nyc": {
   "acris_reach": "2026-11-30",
@@ -324,14 +324,14 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2026-12-28",
-    "fetched": 14624,
-    "kept": 7571,
+    "date": "2026-12-29",
+    "fetched": 14607,
+    "kept": 7565,
     "rejected": {
      "condo (the city's records do not identify condo sales consistently)": 12,
      "deed covers several properties": 750,
-     "no matching property record": 2783,
-     "nominal price (under $10,000)": 2993,
+     "no matching property record": 2780,
+     "nominal price (under $10,000)": 2985,
      "not a residential home type": 515
     }
    },
@@ -346,14 +346,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2026-12-28",
-    "fetched": 6326,
-    "kept": 5569,
+    "date": "2026-12-29",
+    "fetched": 6321,
+    "kept": 5565,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
      "deed covers several properties": 13,
-     "older than the newest deeds (the deeds file is the record for those months)": 727,
+     "older than the newest deeds (the deeds file is the record for those months)": 726,
      "sheriff's deed (forced sale)": 12
     }
    }
