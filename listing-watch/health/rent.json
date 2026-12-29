@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-29T00:28:27+00:00",
+ "generatedAt": "2026-12-29T22:03:04+00:00",
  "minCleanDays": 4,
  "sources": [
   {
@@ -10,7 +10,7 @@
    "cleanDays30": 11,
    "lastClean": "2026-12-27T18:36:12+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-28T23:31:52+00:00",
+   "lastRead": "2026-12-29T21:07:16+00:00",
    "lastOutcome": "partial",
    "coolUntil": null,
    "warnings": []
@@ -20,10 +20,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 21,
-   "lastClean": "2026-12-29T00:11:45+00:00",
+   "cleanDays30": 22,
+   "lastClean": "2026-12-29T21:46:53+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-29T00:11:45+00:00",
+   "lastRead": "2026-12-29T21:46:53+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -33,10 +33,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 6,
-   "cleanDays30": 13,
-   "lastClean": "2026-12-28T23:37:38+00:00",
+   "cleanDays30": 14,
+   "lastClean": "2026-12-29T21:11:33+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
-   "lastRead": "2026-12-28T23:37:38+00:00",
+   "lastRead": "2026-12-29T21:11:33+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -61,10 +61,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 21,
-   "lastClean": "2026-12-28T23:35:54+00:00",
+   "cleanDays30": 22,
+   "lastClean": "2026-12-29T21:08:50+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-28T23:35:54+00:00",
+   "lastRead": "2026-12-29T21:08:50+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -77,9 +77,9 @@
    "cleanDays30": 0,
    "lastClean": null,
    "firstRead": "2026-12-08T03:22:16+00:00",
-   "lastRead": "2026-12-22T20:45:32+00:00",
+   "lastRead": "2026-12-29T21:10:27+00:00",
    "lastOutcome": "refused",
-   "coolUntil": "2026-12-29T20:45:32.548740+00:00",
+   "coolUntil": "2027-01-05T21:10:27.463195+00:00",
    "warnings": [
     "read cleanly on 0 of the last 7 days"
    ]
