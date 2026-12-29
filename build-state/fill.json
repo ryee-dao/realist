@@ -1,5 +1,5 @@
 {
- "checkedAt": "2026-12-29T14:23:01.206540+00:00",
+ "checkedAt": "2026-12-29T14:33:31.074557+00:00",
  "hours": 8,
  "late": false,
  "places": {
@@ -9,9 +9,7 @@
   },
   "philadelphia": {
    "photoNone": {},
-   "summaryNone": {
-    "5918 WALNUT ST 19139": "2026-12-29T13:08:41.825440+00:00"
-   }
+   "summaryNone": {}
   }
  }
 }
