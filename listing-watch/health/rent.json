@@ -1,5 +1,5 @@
 {
- "generatedAt": "2026-12-27T19:29:18+00:00",
+ "generatedAt": "2026-12-29T00:28:27+00:00",
  "minCleanDays": 4,
  "sources": [
   {
@@ -10,8 +10,8 @@
    "cleanDays30": 11,
    "lastClean": "2026-12-27T18:36:12+00:00",
    "firstRead": "2026-12-02T02:14:31+00:00",
-   "lastRead": "2026-12-27T18:36:12+00:00",
-   "lastOutcome": "clean",
+   "lastRead": "2026-12-28T23:31:52+00:00",
+   "lastOutcome": "partial",
    "coolUntil": null,
    "warnings": []
   },
@@ -20,10 +20,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 20,
-   "lastClean": "2026-12-27T19:12:49+00:00",
+   "cleanDays30": 21,
+   "lastClean": "2026-12-29T00:11:45+00:00",
    "firstRead": "2026-12-08T03:59:24+00:00",
-   "lastRead": "2026-12-27T19:12:49+00:00",
+   "lastRead": "2026-12-29T00:11:45+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -33,10 +33,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 6,
-   "cleanDays30": 12,
-   "lastClean": "2026-12-27T18:38:25+00:00",
+   "cleanDays30": 13,
+   "lastClean": "2026-12-28T23:37:38+00:00",
    "firstRead": "2026-12-08T03:23:27+00:00",
-   "lastRead": "2026-12-27T18:38:25+00:00",
+   "lastRead": "2026-12-28T23:37:38+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
@@ -61,10 +61,10 @@
    "city": "philadelphia",
    "mode": "rent",
    "cleanDays7": 7,
-   "cleanDays30": 20,
-   "lastClean": "2026-12-27T18:36:27+00:00",
+   "cleanDays30": 21,
+   "lastClean": "2026-12-28T23:35:54+00:00",
    "firstRead": "2026-12-02T02:14:03+00:00",
-   "lastRead": "2026-12-27T18:36:27+00:00",
+   "lastRead": "2026-12-28T23:35:54+00:00",
    "lastOutcome": "clean",
    "coolUntil": null,
    "warnings": []
