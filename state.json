@@ -217,7 +217,7 @@
   "crime_unplaced": {
    "all": 5.8,
    "property": 5.5,
-   "violent": 8.9
+   "violent": 8.7
   },
   "last_pull": {
    "Property assessment and sales files (current and yearly copies)": {
@@ -347,8 +347,8 @@
    },
    "Newest sales from property records": {
     "date": "2026-12-30",
-    "fetched": 6321,
-    "kept": 5565,
+    "fetched": 6322,
+    "kept": 5566,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
