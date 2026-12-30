@@ -1,13 +1,11 @@
 {
- "checkedAt": "2026-12-30T06:55:01.696596+00:00",
+ "checkedAt": "2026-12-30T07:02:13.257151+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
    "photoNone": {},
-   "summaryNone": {
-    "2810 CHURCH ST 23504": "2026-12-30T06:55:01.696596+00:00"
-   }
+   "summaryNone": {}
   },
   "philadelphia": {
    "photoNone": {
@@ -17,16 +15,7 @@
     "610 N 55 ST 19131": "2026-12-30T06:55:01.696596+00:00",
     "https://www.coldwellbankerhomes.com/pa/philadelphia/address-not-provided/pid_75217909/": "2026-12-30T06:55:01.696596+00:00"
    },
-   "summaryNone": {
-    "11111 DORA DR 19154": "2026-12-30T06:55:01.696596+00:00",
-    "11615 DEPUE AVE 19116": "2026-12-30T06:55:01.696596+00:00",
-    "1419 W STILES ST #R 19121": "2026-12-30T06:55:01.696596+00:00",
-    "3811 N DARIEN ST 19140": "2026-12-30T06:55:01.696596+00:00",
-    "5335 PINE ST 19143": "2026-12-30T06:55:01.696596+00:00",
-    "610 N 55 ST 19131": "2026-12-30T06:55:01.696596+00:00",
-    "6713 SYLVESTER ST 19149": "2026-12-30T06:55:01.696596+00:00",
-    "https://www.coldwellbankerhomes.com/pa/philadelphia/address-not-provided/pid_75217909/": "2026-12-30T06:55:01.696596+00:00"
-   }
+   "summaryNone": {}
   }
  }
 }
