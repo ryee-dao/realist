@@ -1,14 +1,11 @@
 {
- "checkedAt": "2026-12-30T18:30:48.644423+00:00",
+ "checkedAt": "2026-12-30T19:34:23.224393+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
    "photoNone": {},
-   "summaryNone": {
-    "2622 BALLENTINE BLVD 23509": "2026-12-30T17:18:16.047179+00:00",
-    "3916 KRICK ST 23513": "2026-12-30T17:18:16.047179+00:00"
-   }
+   "summaryNone": {}
   },
   "philadelphia": {
    "photoNone": {},
