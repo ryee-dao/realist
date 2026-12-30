@@ -1,13 +1,11 @@
 {
- "checkedAt": "2026-12-30T03:04:21.730867+00:00",
+ "checkedAt": "2026-12-30T03:36:53.495774+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
    "photoNone": {},
-   "summaryNone": {
-    "5015 S CAPE HENRY AVE 23502": "2026-12-30T02:54:09.021949+00:00"
-   }
+   "summaryNone": {}
   },
   "philadelphia": {
    "photoNone": {},
