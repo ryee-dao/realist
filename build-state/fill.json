@@ -1,13 +1,11 @@
 {
- "checkedAt": "2026-12-30T20:09:38.412613+00:00",
+ "checkedAt": "2026-12-30T22:32:48.097195+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
    "photoNone": {},
-   "summaryNone": {
-    "6238 GLENOAK DR 23513": "2026-12-30T19:53:13.016360+00:00"
-   }
+   "summaryNone": {}
   },
   "philadelphia": {
    "photoNone": {},
