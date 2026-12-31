@@ -1,11 +1,11 @@
 {
  "city": "alameda",
  "kind": "read",
- "readAt": "2026-12-31T10:35:06+00:00",
- "runId": "20261231T103237Z",
+ "readAt": "2026-12-31T17:22:08+00:00",
+ "runId": "20261231T172001Z",
  "samples": [
   {
-   "readAt": "2026-12-31T10:35:06+00:00",
+   "readAt": "2026-12-31T17:22:08+00:00",
    "records": [
     {
      "address": "868 Berryessa Ct",
