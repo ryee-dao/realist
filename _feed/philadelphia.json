@@ -1,11 +1,11 @@
 {
  "city": "philadelphia",
  "kind": "read",
- "readAt": "2027-01-01T12:10:06+00:00",
- "runId": "20270101T120957Z",
+ "readAt": "2027-01-01T17:34:57+00:00",
+ "runId": "20270101T173452Z",
  "samples": [
   {
-   "readAt": "2027-01-01T12:09:59+00:00",
+   "readAt": "2027-01-01T17:34:54+00:00",
    "records": [
     {
      "address": "3117 N 17th St",
@@ -491,7 +491,7 @@
    "source": "Deed transfers + property records"
   },
   {
-   "readAt": "2027-01-01T12:10:06+00:00",
+   "readAt": "2027-01-01T17:34:57+00:00",
    "records": [
     {
      "address": "3323 Glenview St",
