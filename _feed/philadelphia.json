@@ -1,11 +1,11 @@
 {
  "city": "philadelphia",
  "kind": "read",
- "readAt": "2027-01-02T09:48:37+00:00",
- "runId": "20270102T094833Z",
+ "readAt": "2027-01-02T16:24:47+00:00",
+ "runId": "20270102T162442Z",
  "samples": [
   {
-   "readAt": "2027-01-02T09:48:34+00:00",
+   "readAt": "2027-01-02T16:24:44+00:00",
    "records": [
     {
      "address": "3117 N 17th St",
@@ -491,7 +491,7 @@
    "source": "Deed transfers + property records"
   },
   {
-   "readAt": "2027-01-02T09:48:37+00:00",
+   "readAt": "2027-01-02T16:24:47+00:00",
    "records": [
     {
      "address": "3323 Glenview St",
@@ -542,14 +542,6 @@
      "verdict": "keep"
     },
     {
-     "address": "3210 N 2nd St",
-     "date": "2026-10-08",
-     "kind": "Single family",
-     "price": 20000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
      "address": "5214 Hawthorne St",
      "date": "2026-10-08",
      "kind": "Single family",
@@ -558,10 +550,10 @@
      "verdict": "keep"
     },
     {
-     "address": "7151 Vandike St",
+     "address": "3210 N 2nd St",
      "date": "2026-10-08",
      "kind": "Single family",
-     "price": 200000,
+     "price": 20000,
      "reason": null,
      "verdict": "keep"
     },
@@ -574,10 +566,26 @@
      "verdict": "keep"
     },
     {
+     "address": "7151 Vandike St",
+     "date": "2026-10-08",
+     "kind": "Single family",
+     "price": 200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
      "address": "322 E Sterner St",
      "date": "2026-10-07",
      "kind": "Single family",
      "price": 200000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1533 Rosalie St",
+     "date": "2026-10-07",
+     "kind": "Single family",
+     "price": 189000,
      "reason": null,
      "verdict": "keep"
     },
@@ -588,6 +596,14 @@
      "price": 675000,
      "reason": null,
      "verdict": "keep"
+    },
+    {
+     "address": "3605 Biscayne Pl",
+     "date": "2026-10-07",
+     "kind": "Single Family",
+     "price": 208100,
+     "reason": "sheriff's deed (forced sale)",
+     "verdict": "reject"
     },
     {
      "address": "1121 Solly Ave",
@@ -614,22 +630,6 @@
      "verdict": "keep"
     },
     {
-     "address": "3605 Biscayne Pl",
-     "date": "2026-10-07",
-     "kind": "Single Family",
-     "price": 208100,
-     "reason": "sheriff's deed (forced sale)",
-     "verdict": "reject"
-    },
-    {
-     "address": "1533 Rosalie St",
-     "date": "2026-10-07",
-     "kind": "Single family",
-     "price": 189000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
      "address": "5504 Jane St",
      "date": "2026-10-06",
      "kind": "Single family",
@@ -642,6 +642,14 @@
      "date": "2026-10-06",
      "kind": "Single family",
      "price": 190000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2720 Alresford St",
+     "date": "2026-10-06",
+     "kind": "Single family",
+     "price": 285000,
      "reason": null,
      "verdict": "keep"
     },
@@ -678,18 +686,10 @@
      "verdict": "keep"
     },
     {
-     "address": "2720 Alresford St",
+     "address": "1031 Hartel Ave",
      "date": "2026-10-06",
      "kind": "Single family",
-     "price": 285000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1317 S 22nd St",
-     "date": "2026-10-06",
-     "kind": "Single family",
-     "price": 305000,
+     "price": 313000,
      "reason": null,
      "verdict": "keep"
     },
@@ -698,30 +698,6 @@
      "date": "2026-10-06",
      "kind": "Single family",
      "price": 285000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2846 Normandy Dr",
-     "date": "2026-10-06",
-     "kind": "Single family",
-     "price": 370000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "2637 N Bancroft St",
-     "date": "2026-10-06",
-     "kind": "Single family",
-     "price": 44000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1031 Hartel Ave",
-     "date": "2026-10-06",
-     "kind": "Single family",
-     "price": 313000,
      "reason": null,
      "verdict": "keep"
     },
@@ -742,6 +718,30 @@
      "verdict": "keep"
     },
     {
+     "address": "1317 S 22nd St",
+     "date": "2026-10-06",
+     "kind": "Single family",
+     "price": 305000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2846 Normandy Dr",
+     "date": "2026-10-06",
+     "kind": "Single family",
+     "price": 370000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "2637 N Bancroft St",
+     "date": "2026-10-06",
+     "kind": "Single family",
+     "price": 44000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
      "address": "119 Sparks St",
      "date": "2026-10-05",
      "kind": "Single family",
@@ -750,18 +750,18 @@
      "verdict": "keep"
     },
     {
-     "address": "1206 S Millick St",
-     "date": "2026-10-05",
-     "kind": "Single family",
-     "price": 140000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
      "address": "2200 Berwyn Pl",
      "date": "2026-10-05",
      "kind": "Single family",
      "price": 400000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1206 S Millick St",
+     "date": "2026-10-05",
+     "kind": "Single family",
+     "price": 140000,
      "reason": null,
      "verdict": "keep"
     },
@@ -782,10 +782,10 @@
      "verdict": "keep"
     },
     {
-     "address": "6831 N Broad St",
+     "address": "2204 S Bonsall St",
      "date": "2026-10-05",
-     "kind": "Multi-family",
-     "price": 175000,
+     "kind": "Single family",
+     "price": 100000,
      "reason": null,
      "verdict": "keep"
     },
@@ -798,18 +798,10 @@
      "verdict": "keep"
     },
     {
-     "address": "2204 S Bonsall St",
+     "address": "6831 N Broad St",
      "date": "2026-10-05",
-     "kind": "Single family",
-     "price": 100000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "12626 Chilton Rd",
-     "date": "2026-10-05",
-     "kind": "Single family",
-     "price": 350000,
+     "kind": "Multi-family",
+     "price": 175000,
      "reason": null,
      "verdict": "keep"
     },
@@ -818,6 +810,22 @@
      "date": "2026-10-05",
      "kind": "Single family",
      "price": 530000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "1849 Fuller St",
+     "date": "2026-10-05",
+     "kind": "Single family",
+     "price": 136276,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "12626 Chilton Rd",
+     "date": "2026-10-05",
+     "kind": "Single family",
+     "price": 350000,
      "reason": null,
      "verdict": "keep"
     },
@@ -834,14 +842,6 @@
      "date": "2026-10-05",
      "kind": "Single family",
      "price": 369000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "1849 Fuller St",
-     "date": "2026-10-05",
-     "kind": "Single family",
-     "price": 136276,
      "reason": null,
      "verdict": "keep"
     },
@@ -902,10 +902,26 @@
      "verdict": "keep"
     },
     {
-     "address": "817 S Leithgow St",
+     "address": "1027 S 50th St",
      "date": "2026-10-02",
      "kind": "Single family",
-     "price": 336500,
+     "price": 380000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4424 N 8th St",
+     "date": "2026-10-02",
+     "kind": "Single family",
+     "price": 120000,
+     "reason": null,
+     "verdict": "keep"
+    },
+    {
+     "address": "4418 Saint Davids St",
+     "date": "2026-10-02",
+     "kind": "Single family",
+     "price": 327000,
      "reason": null,
      "verdict": "keep"
     },
@@ -918,18 +934,18 @@
      "verdict": "keep"
     },
     {
-     "address": "1027 S 50th St",
+     "address": "817 S Leithgow St",
      "date": "2026-10-02",
      "kind": "Single family",
-     "price": 380000,
+     "price": 336500,
      "reason": null,
      "verdict": "keep"
     },
     {
-     "address": "4418 Saint Davids St",
+     "address": "8221 Forrest Ave",
      "date": "2026-10-02",
      "kind": "Single family",
-     "price": 327000,
+     "price": 110000,
      "reason": null,
      "verdict": "keep"
     },
@@ -946,22 +962,6 @@
      "date": "2026-10-02",
      "kind": "Single family",
      "price": 380000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "8221 Forrest Ave",
-     "date": "2026-10-02",
-     "kind": "Single family",
-     "price": 110000,
-     "reason": null,
-     "verdict": "keep"
-    },
-    {
-     "address": "4424 N 8th St",
-     "date": "2026-10-02",
-     "kind": "Single family",
-     "price": 120000,
      "reason": null,
      "verdict": "keep"
     },
