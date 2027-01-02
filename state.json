@@ -3,14 +3,14 @@
   "attention_month": "2026-11",
   "attention_version": "\"ca4c01465d86d929e061dc765cfad93a-23\"",
   "backfilled": true,
-  "census_rents_checked": "2026-12-03",
+  "census_rents_checked": "2027-01-02",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
   "crime_change_through": "2026-08",
   "crime_through": "2026-08",
   "last_pull": {
    "Ownership transfer list (recorded prices)": {
-    "date": "2027-01-01",
+    "date": "2027-01-02",
     "fetched": 24727,
     "kept": 22961,
     "rejected": {
@@ -168,7 +168,7 @@
     "transfers": 27899
    }
   },
-  "safmr_checked": "2026-12-03",
+  "safmr_checked": "2027-01-02",
   "safmr_year": "2027",
   "transfers_edited": 1793909008712,
   "transfers_first": "2024-04-01",
@@ -311,8 +311,8 @@
   "census_rents_checked": "2026-12-26",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
-  "characteristics_pulled": "2026-12-26",
-  "condo_pulled": "2026-12-26",
+  "characteristics_pulled": "2027-01-02",
+  "condo_pulled": "2027-01-02",
   "condo_tax_year": "2027",
   "crime_change_through": "2026-12",
   "crime_through": "2026-12",
@@ -324,15 +324,15 @@
     "rejected": {}
    },
    "Deed transfers + property records": {
-    "date": "2027-01-01",
-    "fetched": 14382,
-    "kept": 7453,
+    "date": "2027-01-02",
+    "fetched": 14253,
+    "kept": 7395,
     "rejected": {
-     "condo (the city's records do not identify condo sales consistently)": 12,
-     "deed covers several properties": 740,
-     "no matching property record": 2746,
-     "nominal price (under $10,000)": 2929,
-     "not a residential home type": 502
+     "condo (the city's records do not identify condo sales consistently)": 11,
+     "deed covers several properties": 730,
+     "no matching property record": 2720,
+     "nominal price (under $10,000)": 2903,
+     "not a residential home type": 494
     }
    },
    "Latest sale per property record": {
@@ -346,14 +346,14 @@
     }
    },
    "Newest sales from property records": {
-    "date": "2027-01-01",
-    "fetched": 6215,
-    "kept": 5472,
+    "date": "2027-01-02",
+    "fetched": 6160,
+    "kept": 5424,
     "rejected": {
      "already in the deeds file under another document": 3,
      "condo (the city's records do not identify condo sales consistently)": 2,
      "deed covers several properties": 13,
-     "older than the newest deeds (the deeds file is the record for those months)": 713,
+     "older than the newest deeds (the deeds file is the record for those months)": 706,
      "sheriff's deed (forced sale)": 12
     }
    }
@@ -367,11 +367,11 @@
   "attention_month": "2026-11",
   "attention_version": "\"ca4c01465d86d929e061dc765cfad93a-23\"",
   "backfilled": true,
-  "census_rents_checked": "2026-12-03",
+  "census_rents_checked": "2027-01-02",
   "census_rents_version": "2024|Thu, 29 Jan 2026 13:13:09 GMT",
   "census_rents_year": 2024,
-  "crime_change_through": "2026-10",
-  "crime_through": "2026-11",
+  "crime_change_through": "2026-11",
+  "crime_through": "2026-12",
   "last_pull": {
    "Assessor tax rolls (sale prices inferred)": {
     "date": "2026-12-03",
@@ -549,7 +549,7 @@
    }
   },
   "rolls_updated_at": 1782514236,
-  "safmr_checked": "2026-12-03",
+  "safmr_checked": "2027-01-02",
   "safmr_year": "2027"
  }
 }
