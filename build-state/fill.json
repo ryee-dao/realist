@@ -1,13 +1,10 @@
 {
- "checkedAt": "2027-01-02T16:22:50.616876+00:00",
+ "checkedAt": "2027-01-02T16:46:33.571855+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
-   "photoNone": {
-    "2804 KELLER AVE 23509": "2027-01-02T16:22:50.616876+00:00",
-    "829 ROUND BAY CIR 23502": "2027-01-02T16:22:50.616876+00:00"
-   },
+   "photoNone": {},
    "summaryNone": {}
   },
   "philadelphia": {
