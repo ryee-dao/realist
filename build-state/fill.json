@@ -1,13 +1,11 @@
 {
- "checkedAt": "2027-01-02T07:29:49.527298+00:00",
+ "checkedAt": "2027-01-02T08:01:01.225369+00:00",
  "hours": 8,
  "late": false,
  "places": {
   "norfolk": {
    "photoNone": {},
-   "summaryNone": {
-    "1064 EARL ST 23503": "2027-01-02T06:55:08.625173+00:00"
-   }
+   "summaryNone": {}
   },
   "philadelphia": {
    "photoNone": {},
